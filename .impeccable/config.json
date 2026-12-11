@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "extension/panel.html"
+        ],
+        "createdAt": "2026-12-08T15:26:33.992Z",
+        "reason": "Цвет фона #edebe6 взят с сайта finmayak.com по запросу пользователя согласовать оформление панели с сайтом."
+      }
+    ]
+  }
+}
