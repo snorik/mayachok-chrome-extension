@@ -1,0 +1,56 @@
+let worker;
+let failed = false;
+let sequence = 0;
+const pending = new Map();
+let state = { phase: 'idle' };
+let generationId = null;
+function publish() { void chrome.runtime.sendMessage({ target: 'runtime-state', state }).catch(() => {}); }
+function stopGeneration(message) {
+  if (generationId === null) return false;
+  generationId = null;
+  worker.terminate();
+  for (const respond of pending.values()) respond({ error: message });
+  pending.clear();
+  startWorker();
+  state = { phase: 'error', error: 'interrupted' };
+  publish();
+  return true;
+}
+function startWorker() {
+  worker = new Worker('model-bundle.js', { type: 'module' });
+  failed = false;
+  worker.onmessage = ({ data }) => {
+    if (data.state) { state = data.state; publish(); return; }
+    const request = pending.get(data.id);
+    if (!request) return;
+    pending.delete(data.id);
+    if (data.id === generationId) generationId = null;
+    request(data.error ? { error: data.error } : { result: data.result });
+  };
+  worker.onerror = () => {
+    generationId = null;
+    failed = true;
+    state = { phase: 'error', error: 'resources' };
+    for (const respond of pending.values()) respond({ error: 'Не удалось запустить модель. Повторите попытку.' });
+    pending.clear(); publish();
+  };
+}
+startWorker();
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || message.target !== 'model-runtime') return;
+  if (message.action === 'state') { respond({ result: state }); return; }
+  if (message.action === 'cancel') { respond({ result: stopGeneration('Подготовка ответа остановлена. Повторите запуск модели.') }); return; }
+  if (failed) {
+    if ((message.action === 'prepare' && message.retry) || message.action === 'clear') {
+      worker.terminate(); startWorker();
+    } else { respond({ error: 'Модель недоступна. Повторите подготовку.' }); return; }
+  }
+  const id = ++sequence;
+  pending.set(id, respond);
+  if (message.action === 'generate') {
+    if (generationId !== null) { pending.delete(id); respond({ error: 'Модель уже готовит ответ.' }); return; }
+    generationId = id;
+  }
+  worker.postMessage({ ...message, id });
+  return true;
+});

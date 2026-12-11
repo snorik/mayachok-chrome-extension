@@ -1,0 +1,42 @@
+# Publish only the project files listed below. Local notes, agent state and
+# new top-level files stay private until deliberately added to this list.
+/*
+!/.gitignore
+!/README.md
+!/extension/
+!/experiments/
+
+/extension/*
+!/extension/*.mjs
+!/extension/*.js
+!/extension/*.html
+!/extension/*.css
+!/extension/manifest.json
+!/extension/logo.png
+/extension/bundle.js
+/extension/model-bundle.js
+/extension/ort/
+
+/experiments/*
+!/experiments/lfm3-mv3/
+/experiments/lfm3-mv3/*
+!/experiments/lfm3-mv3/.gitignore
+!/experiments/lfm3-mv3/package.json
+!/experiments/lfm3-mv3/package-lock.json
+!/experiments/lfm3-mv3/build.mjs
+!/experiments/lfm3-mv3/tool-call.mjs
+!/experiments/lfm3-mv3/tool-call.test.mjs
+!/experiments/lfm3-mv3/background.js
+!/experiments/lfm3-mv3/test.js
+!/experiments/lfm3-mv3/index.html
+!/experiments/lfm3-mv3/manifest.json
+
+# Never add local credentials or configuration accidentally.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/node_modules/
+**/.DS_Store

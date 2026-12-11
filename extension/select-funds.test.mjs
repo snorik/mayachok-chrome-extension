@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';
+import { parseSelection } from './select-funds.mjs';
+const candidates = [{id:1},{id:2},{id:3}];
+const p = (key, value) => `<parameter=${key}>${value}</parameter>`;
+const wrap = (value) => `<tool_call><function=select_funds>${value}</function></tool_call>`;
+assert.deepEqual(parseSelection(wrap(p('first',2)+p('second',1)), candidates).map(x=>x.id), [2,1]);
+for (const x of [wrap(p('first',4)),wrap(p('first',1)+p('second',1)),wrap(p('first',1)+p('third',2)),wrap(p('first',1)+p('first',2)),wrap(p('first',1))+' extra',wrap(p('first','1.5'))]) assert.throws(()=>parseSelection(x,candidates));
+console.log('Проверки выбора кандидатов моделью пройдены');
