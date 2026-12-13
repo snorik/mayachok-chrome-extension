@@ -48,6 +48,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (markerAt >= 0 && question.startsWith('Контекст: ')) {
     try { previous = validPreferences(JSON.parse(question.slice('Контекст: '.length, markerAt)).conditions); } catch { previous = {}; }
   }
+  const directComparison = /^\s*сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(userMessage);
+  if (tools.length > 1 && directComparison && directComparison[1].toUpperCase() !== directComparison[2].toUpperCase() && tools.some(item => item.function.name === 'compare_named_funds')) {
+    return [{ generated_text:[{ content:serializeCall('compare_named_funds', { first_query:directComparison[1].toUpperCase(), second_query:directComparison[2].toUpperCase() }) }] }];
+  }
   const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
   const priorHolding = correction && previous.holdings?.find(holding => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'));
   if (tools.length > 1 && priorHolding && tools.some(item => item.function.name === 'update_preferences')) {

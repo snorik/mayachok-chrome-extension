@@ -29,6 +29,11 @@ test('прямой ответ о возможности отложить вых�
   const result = await generatePanelCall({},[{role:'user',content:context}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного ответа выбор не нужен');}});
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{liquidity:'flexible'}});
 });
+test('прямое сравнение двух тикеров не теряет один из названных фондов', async () => {
+  const comparison = {type:'function',function:{name:'compare_named_funds',parameters:{type:'object',properties:{}}}};
+  const result = await generatePanelCall({},[{role:'user',content:'Сравни LQDT и SBMX'}],{tools:[comparison,tool]}, {choose:async()=>{throw Error('Для явного сравнения выбор не нужен');}});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'compare_named_funds',params:{first_query:'LQDT',second_query:'SBMX'}});
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});
