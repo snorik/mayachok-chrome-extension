@@ -18,5 +18,5 @@ export function checkedAnswer(question, candidate) {
 // На короткое выражение сомнения можно ответить проверенным объяснением,
 // не скрывая другие явно запрошенные действия за общим резервным текстом.
 export function doubtFallback(question) {
-  return typeof question === 'string' && /^\s*(?:(?:я\s+)?(?:сомневаюсь|боюсь|опасаюсь|не\s+уверен(?:а)?)|(?:а\s+)?(?:ты\s+)?гарантируешь)\s*[.!?]*\s*$/iu.test(question) ? RISK_TEXT : null;
+  return typeof question === 'string' && /^\s*(?:(?:я\s+)?(?:сомневаюсь|боюсь|опасаюсь|не\s+уверен(?:а)?)|(?:а\s+)?(?:ты\s+)?гарантируешь(?:\s+(?:доходность|доход|прибыль))?)\s*[.!?]*\s*$/iu.test(question) ? RISK_TEXT : null;
 }
