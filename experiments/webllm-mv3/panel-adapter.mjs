@@ -41,10 +41,6 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     return [{ generated_text: [{ content }] }];
   }
   if (!Array.isArray(tools) || !tools.length || typeof question !== 'string') throw clarify('Уточните запрос.');
-  const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
-  if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
-  const selected = [...choice];
-  const calls = [], argumentsSeen = [];
   const marker = '\nПоследнее сообщение: ';
   const markerAt = question.indexOf(marker);
   const userMessage = markerAt < 0 ? question : question.slice(markerAt + marker.length);
@@ -52,6 +48,17 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (markerAt >= 0 && question.startsWith('Контекст: ')) {
     try { previous = validPreferences(JSON.parse(question.slice('Контекст: '.length, markerAt)).conditions); } catch { previous = {}; }
   }
+  const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
+  const priorHolding = correction && previous.holdings?.find(holding => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'));
+  if (tools.length > 1 && priorHolding && tools.some(item => item.function.name === 'update_preferences')) {
+    const patch = { holdings:[{ query:correction[2], replace_query:priorHolding.query }] };
+    try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+    catch { /* Неоднозначное исправление остаётся обычному маршруту. */ }
+  }
+  const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
+  if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
+  const selected = [...choice];
+  const calls = [], argumentsSeen = [];
   if (selected.length === 1 && selected[0] === 'search_payout_terms' && !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) && /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) && tools.some(tool => tool.function.name === 'get_funds')) selected[0] = 'get_funds';
   // Исторический расчёт гипотетической суммы не сообщает ни портфель,
   // ни условия подбора. Не даём случайному выбору профиля отменить расчёт.

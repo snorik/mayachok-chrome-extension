@@ -11,6 +11,13 @@ test('обычный разговор возвращает текст модел
   expect(await answer('Доходность будет 20%.')).toContain('Спасибо, что спросили');
   expect(await answer('Читайте https://example.com')).toContain('Спасибо, что спросили');
 });
+test('точное исправление неоднозначного имеющегося фонда сохраняет остальные вложения', async () => {
+  const previous = { holdings:[{query:'LQDT'},{query:'фонд российских акций'}] };
+  const message = `Контекст: ${JSON.stringify({conditions:previous})}\nПоследнее сообщение: Фонд российских акций — SBMX`;
+  const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+  const result = await generatePanelCall({},[{role:'user',content:message}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для точного исправления выбор не нужен');}});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{holdings:[{query:'SBMX',replace_query:'фонд российских акций'}]}});
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});

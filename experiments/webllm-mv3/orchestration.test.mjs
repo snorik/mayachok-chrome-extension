@@ -17,6 +17,14 @@ test('план содержит все проверенные действия �
   expect(result.clarifications).toEqual([]);
 });
 
+test('вопрос о дополнении портфеля не превращается в запрос каталога', async () => {
+  const result = await planVerifiedCalls({ question:'Есть 300 тысяч рублей на два года, готов к снижению на 10%, уже держу LQDT. Куда можно добавить?', request:scripted([
+    {actions:['conditions','risk','holdings','funds']}, {amount:300000,horizon_months:24}, {risk:'accept',risk_loss_percent:10}, {holdings:[{query:'LQDT'}]},
+  ]) });
+  expect(result.calls.map(call=>call.action)).toEqual(['conditions','risk','holdings']);
+  expect(result.preferences.holdings).toEqual([{query:'LQDT'}]);
+});
+
 test('выдуманная цель требует уточнения и не теряет подтверждённую сумму', async () => {
   const result = await planVerifiedCalls({ question: 'Подбери фонд на 100000 рублей и три месяца.', request: scripted([
     { actions: ['conditions'] }, { amount: 100000, horizon_months: 3, goal: 'preserve' },

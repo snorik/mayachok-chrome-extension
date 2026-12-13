@@ -75,8 +75,11 @@ export async function planVerifiedCalls({ engine, question, previous = {}, reque
   if (typeof question !== 'string' || !question.trim()) throw new Error('Уточните запрос.');
   const choice = request === requestStructuredCall ? await chooseActions(engine, question, previous) : await request(engine, planTool, question);
   if (choice.kind !== 'call') throw new Error('Уточните, что вы хотите узнать.');
-  const selected = choice.params.actions;
+  let selected = choice.params.actions;
   if (!Array.isArray(selected) || !selected.length || selected.some(action => !actions.includes(action)) || new Set(selected).size !== selected.length || (selected.includes('other') && selected.length > 1)) throw new Error('Уточните, что вы хотите узнать.');
+  // «Куда добавить?» обсуждает условия и имеющийся портфель. Это не просьба
+  // вывести каталог, если отдельный поиск пользователь не попросил.
+  if (selected.includes('holdings') && selected.includes('funds') && /куда\s+(?:можно\s+|мне\s+)?добав/iu.test(question) && !/найди|найти|покажи|показать|перечисли|список/iu.test(question)) selected = selected.filter(action => action !== 'funds');
   const calls = [];
   const clarifications = [];
   let preferences = previous;
