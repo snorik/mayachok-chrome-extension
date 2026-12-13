@@ -231,7 +231,7 @@ $('#form').addEventListener('submit', async (event) => {
       pendingConditional = null;
       awaitingConfirmation = false;
       const last = messages.filter(message => message.role === 'assistant').at(-1)?.content || '';
-      const afterComparison = /^(?:Сравнение внутри группы на |Для начала изучения среди показанных)/u.test(last);
+      const afterComparison = /^(?:Сравнение внутри группы на |Для начала изучения среди показанных|Фонды относятся к одной указанной группе:|Группы фондов различаются или не указаны:)/u.test(last);
       let candidates = [];
       if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3) {
         setWork(describeTool('get_funds'));
