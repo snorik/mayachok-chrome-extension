@@ -18,6 +18,11 @@ test('точное исправление неоднозначного имею�
   const result = await generatePanelCall({},[{role:'user',content:message}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для точного исправления выбор не нужен');}});
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{holdings:[{query:'SBMX',replace_query:'фонд российских акций'}]}});
 });
+test('прямой ответ на вопрос о цели сохраняется без угадывания остальных условий', async () => {
+  const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+  const result = await generatePanelCall({},[{role:'user',content:'Хочу растить капитал'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явной цели выбор не нужен');}});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{goal:'growth'}});
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});

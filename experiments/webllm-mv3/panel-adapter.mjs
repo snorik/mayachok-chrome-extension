@@ -55,6 +55,13 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Неоднозначное исправление остаётся обычному маршруту. */ }
   }
+  const shortGoal = /^\s*(?:(?:хочу|цель)\s+)?(сохранить\s+деньги|получать\s+выплаты|растить\s+капитал)\s*[.!?]*\s*$/iu.exec(userMessage);
+  if (tools.length > 1 && shortGoal && tools.some(item => item.function.name === 'update_preferences')) {
+    const goal = /^сохранить/iu.test(shortGoal[1]) ? 'preserve' : /^получать/iu.test(shortGoal[1]) ? 'income' : 'growth';
+    const patch = { goal };
+    try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+    catch { /* Другие формулировки обрабатывает модель. */ }
+  }
   const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
   const selected = [...choice];
