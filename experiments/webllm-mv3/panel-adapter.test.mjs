@@ -3,6 +3,14 @@ import { generatePanelCall, serializeCall } from './panel-adapter.mjs';
 import { parseToolCall, parseToolCalls } from '../../extension/intent.mjs';
 
 const tool = { type:'function', function:{ name:'get_fund_details', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } };
+test('обычный разговор возвращает текст модели и отклоняет неподтверждённые финансовые утверждения', async () => {
+  const engine = content => ({chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content}}]})}}});
+  const messages = [{role:'user',content:'Как дела?'}];
+  const answer = async content => (await generatePanelCall(engine(content),messages,{tools:[]}))[0].generated_text[0].content;
+  expect(await answer('Всё хорошо, спасибо! Чем могу помочь?')).toBe('Всё хорошо, спасибо! Чем могу помочь?');
+  expect(await answer('Доходность будет 20%.')).toContain('помогу разобраться');
+  expect(await answer('Читайте https://example.com')).toContain('помогу разобраться');
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});

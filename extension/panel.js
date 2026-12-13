@@ -237,7 +237,9 @@ $('#form').addEventListener('submit', async (event) => {
       prompt[0].content += ' Для списка групп и категорий фондов используй get_fund_groups. Для сведений о явно названной управляющей компании используй get_company_details. Для сравнения показателей двух или трёх явно названных фондов используй compare_named_funds, для пересечений их составов — compare_fund_holdings. Для объяснения общего термина о фондах используй explain_fund_term. На приветствия и обычные вопросы отвечай своим текстом, без инструментов. Вопрос «куда вложить» с суммой — это условия подбора, а не запрос списка фондов: используй update_preferences. 50к рублей означает 50000 рублей.';
       const tools = [tool, getFundsTool, getFundDetailsTool, conditionalTool, historicalTool, historicalPeriodTool, sequenceTool, expensesTool, marketTool, payoutSearchTool, groupsTool, companyTool, namedComparisonTool, overlapTool, educationTool];
       await requireSite(epoch);
-      const result = await generator(prompt, { tools, max_new_tokens: 512, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } });
+      const casual = /^\s*(?:как\s+(?:твои\s+)?дела|как\s+ты|кто\s+ты|что\s+ты\s+умеешь|спасибо|благодарю|доброй\s+ночи|пока)[!?.,\s]*$/iu.test(question);
+      const conversationPrompt = [{ role: 'system', content: 'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски. Не приводи финансовые факты, числа, ссылки и советы.' }, { role: 'user', content: question }];
+      const result = await generator(casual ? conversationPrompt : prompt, { tools: casual ? [] : tools, max_new_tokens: 512, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } });
       await requireSite(epoch);
       const text = result?.[0]?.generated_text?.at(-1)?.content;
       let calls;

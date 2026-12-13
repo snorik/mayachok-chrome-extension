@@ -29,6 +29,14 @@ export function serializeCall(name, params) {
 export async function generatePanelCall(engine, messages, options, { choose = chooseToolNames, request = requestStructuredCall, plan = planVerifiedCalls, profileChooser = chooseActions } = {}) {
   const tools = options?.tools;
   const question = messages?.at(-1)?.content;
+  if (Array.isArray(tools) && tools.length === 0 && typeof question === 'string') {
+    const result = await engine.chat.completions.create({ messages, temperature: 0.6, max_tokens: 160 });
+    const choice = result?.choices?.[0];
+    const content = choice?.message?.content?.trim();
+    // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
+    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доходност|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск/iu.test(content)) return [{ generated_text: [{ content: 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?' }] }];
+    return [{ generated_text: [{ content }] }];
+  }
   if (!Array.isArray(tools) || !tools.length || typeof question !== 'string') throw clarify('Уточните запрос.');
   const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
