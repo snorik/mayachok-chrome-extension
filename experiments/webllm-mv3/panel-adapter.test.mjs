@@ -23,6 +23,12 @@ test('прямой ответ на вопрос о цели сохраняетс
   const result = await generatePanelCall({},[{role:'user',content:'Хочу растить капитал'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явной цели выбор не нужен');}});
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{goal:'growth'}});
 });
+test('прямой ответ о возможности отложить выход не изменяет вложения', async () => {
+  const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+  const context = `Контекст: ${JSON.stringify({conditions:{holdings:[{query:'LQDT'}]}})}\nПоследнее сообщение: Могу отложить выход`;
+  const result = await generatePanelCall({},[{role:'user',content:context}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного ответа выбор не нужен');}});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{liquidity:'flexible'}});
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});

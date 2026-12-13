@@ -62,6 +62,11 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Другие формулировки обрабатывает модель. */ }
   }
+  if (tools.length > 1 && /^\s*(?:я\s+)?(?:могу|готов(?:а)?)\s+отложить\s+выход\s*[.!?]*\s*$/iu.test(userMessage) && tools.some(item => item.function.name === 'update_preferences')) {
+    const patch = { liquidity:'flexible' };
+    try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+    catch { /* Не сохраняем неподтверждённое условие. */ }
+  }
   const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
   const selected = [...choice];
