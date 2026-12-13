@@ -1,4 +1,5 @@
 import { checkPreferenceEvidence } from './preferences.mjs';
+import { simpleInvestmentAmount } from './conversation.mjs';
 import { routeCategories, describeGuidance } from './category-rules.mjs';
 import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from './answer-status.mjs';
@@ -220,6 +221,11 @@ $('#form').addEventListener('submit', async (event) => {
         answer = describeComparison({ comparison, selected, fallback });
         nextSuggestions = selected;
       }
+    } else if (simpleInvestmentAmount(question) !== null) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      preferences = checkPreferenceEvidence({ amount: simpleInvestmentAmount(question) }, question, preferences);
+      answer = describeGuidance(preferences).text;
     } else {
       pendingConditional = null;
       awaitingConfirmation = false;
