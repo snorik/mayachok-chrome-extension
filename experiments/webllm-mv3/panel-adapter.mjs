@@ -34,7 +34,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     const choice = result?.choices?.[0];
     const content = choice?.message?.content?.trim();
     // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
-    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доходност|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск/iu.test(content)) return [{ generated_text: [{ content: 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?' }] }];
+    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доходност|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск/iu.test(content)) {
+      const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(question) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /спасибо|благодарю/iu.test(question) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
+      return [{ generated_text: [{ content: fallback }] }];
+    }
     return [{ generated_text: [{ content }] }];
   }
   if (!Array.isArray(tools) || !tools.length || typeof question !== 'string') throw clarify('Уточните запрос.');

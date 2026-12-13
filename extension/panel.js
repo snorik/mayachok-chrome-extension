@@ -225,7 +225,7 @@ $('#form').addEventListener('submit', async (event) => {
       pendingConditional = null;
       awaitingConfirmation = false;
       preferences = checkPreferenceEvidence({ amount: simpleInvestmentAmount(question) }, question, preferences);
-      answer = describeGuidance(preferences).text;
+      answer = describeGuidance(preferences).text.replace(/^Сообщённая сумма: [^\n]+/u, `Сообщённая сумма: ${preferences.amount.toLocaleString('ru-RU')} ₽.`);
     } else {
       pendingConditional = null;
       awaitingConfirmation = false;
@@ -382,16 +382,19 @@ $('#form').addEventListener('submit', async (event) => {
         const catalog = await readCatalog();
         transient = true;
         const group = call.params.group ? GROUPS[call.params.group] : call.params.group_name || null;
-        const result = queryFunds(catalog, { group, query: call.params.query, sort: call.params.sort });
+        const broadMoney = /^Фонд денежного рынка/u.test(group || '') && /денежн[а-яё]*\s+рын/iu.test(question) && !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
+        const searchCatalog = broadMoney ? catalog.filter(fund => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group)) : catalog;
+        const result = queryFunds(searchCatalog, { group: broadMoney ? null : group, query: call.params.query, sort: call.params.sort });
         if (!result.funds.length) answer = 'В актуальном каталоге нет фондов по указанным условиям.';
         else {
           const sortLabels = { return_1y_desc:'доходность за год', return_2y_desc:'доходность за два года', return_3y_desc:'доходность за три года', return_4y_desc:'доходность за четыре года', fee_asc:'фактические расходы', nav_desc:'СЧА' };
           const basis = result.sort === 'name' ? 'Порядок по названию, это не рейтинг.' : `Сортировка: ${sortLabels[result.sort]}; учтены ${result.funds.length} из ${result.matched} найденных фондов${result.asOf ? ` с одинаковой датой доходности ${result.asOf}` : ' с доступным показателем'}. Сортировка не означает прогноз или рекомендацию.`;
           const count = result.funds.length;
+          const displayed = /(?<![а-яё])(?:все|весь)(?![а-яё])|полный\s+список/iu.test(question) ? result.funds : result.funds.slice(0, 3);
           const noun = { one: 'фонд', few: 'фонда', many: 'фондов', other: 'фонда' }[new Intl.PluralRules('ru').select(count)];
-          const intro = `Актуальный каталог ФинМаяка${group ? `, группа: ${group}` : ''}. Найдено ${count} ${noun}. ${basis} Прошлая доходность не гарантирует будущую, стоимость пая может снижаться. Даты СЧА и расходов не подтверждены.\nНе является инвестиционной рекомендацией`;
-          answer = [intro, ...result.funds.map(describeFund)].join('\n\n');
-          nextSuggestions = result.funds;
+          const intro = `Актуальный каталог ФинМаяка${broadMoney ? ', фонды денежного рынка в разных валютах' : group ? `, группа: ${group}` : ''}. Найдено ${count} ${noun}.${displayed.length < count ? ` Для начала показываю ${displayed.length}; остальные можно изучить в каталоге.` : ''} ${basis} Прошлая доходность не гарантирует будущую, стоимость пая может снижаться. Даты СЧА и расходов не подтверждены.\nНе является инвестиционной рекомендацией`;
+          answer = [intro, ...displayed.map(describeFund)].join('\n\n');
+          nextSuggestions = displayed;
         }
         }
       } else if (call?.name === 'update_preferences') {
