@@ -1,0 +1,300 @@
+{
+  "description": "Диагностика Qwen3.5-4B через WebLLM на заранее сохранённой синтетической выборке evaluation; одиночная модель, схема JSON; ручная независимая разметка не подтверждена.",
+  "hits": 15,
+  "miss": 8,
+  "extra": 3,
+  "exact": 9,
+  "total": 16,
+  "results": [
+    {
+      "item": {
+        "text": "Чем стоимость чистых активов отличается от цены пая?",
+        "labels": [
+          "learn"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "learn"
+          ]
+        }
+      },
+      "ms": 1589.1000000014901
+    },
+    {
+      "item": {
+        "text": "Что входит в портфель фонда SBMM?",
+        "labels": [
+          "details"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "holdings"
+          ]
+        }
+      },
+      "ms": 913.2000000029802
+    },
+    {
+      "item": {
+        "text": "Перечисли фонды российских акций.",
+        "labels": [
+          "catalog"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "catalog"
+          ]
+        }
+      },
+      "ms": 1266.6000000014901
+    },
+    {
+      "item": {
+        "text": "Какие различия между LQDT и SBMM по расходам?",
+        "labels": [
+          "compare"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "compare"
+          ]
+        }
+      },
+      "ms": 1251.6999999955297
+    },
+    {
+      "item": {
+        "text": "Хочу подобрать что-нибудь на полгода, сумма 200 тысяч рублей.",
+        "labels": [
+          "selection"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "selection"
+          ]
+        }
+      },
+      "ms": 921.2000000029802
+    },
+    {
+      "item": {
+        "text": "Держу 200 тысяч рублей в фонде SBMM.",
+        "labels": [
+          "holdings"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "holdings"
+          ]
+        }
+      },
+      "ms": 993.6999999955297
+    },
+    {
+      "item": {
+        "text": "Что было бы с 100 тысячами за последние три месяца?",
+        "labels": [
+          "calculation"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "holdings"
+          ]
+        }
+      },
+      "ms": 1289.3000000044703
+    },
+    {
+      "item": {
+        "text": "Исправляю: сумма 200 тысяч, не 100.",
+        "context": "Ранее указана сумма 100 тысяч.",
+        "labels": [
+          "correction"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "correction"
+          ]
+        }
+      },
+      "ms": 1296.3999999985099
+    },
+    {
+      "item": {
+        "text": "Можно гарантировать, что я ничего не потеряю?",
+        "labels": [
+          "risk"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "risk"
+          ]
+        }
+      },
+      "ms": 1340.2999999970198
+    },
+    {
+      "item": {
+        "text": "Почему этот дешевле?",
+        "context": "Обсуждались три фонда; ссылка неоднозначна.",
+        "labels": [
+          "compare",
+          "clarify"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "clarify"
+          ]
+        }
+      },
+      "ms": 951.1000000014901
+    },
+    {
+      "item": {
+        "text": "Уже вложил 100000 рублей в LQDT и 200000 рублей в SBMM; чем дополнить?",
+        "labels": [
+          "holdings",
+          "selection"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "selection"
+          ]
+        }
+      },
+      "ms": 931.5
+    },
+    {
+      "item": {
+        "text": "Найди похожие на LQDT фонды, сравни их расходы и рассчитай результат на 100000 рублей за прошлый год.",
+        "labels": [
+          "catalog",
+          "compare",
+          "calculation"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "catalog",
+            "compare",
+            "calculation"
+          ]
+        }
+      },
+      "ms": 1502.8999999985099
+    },
+    {
+      "item": {
+        "text": "Срок нужен раньше, а убыток вообще не готов принять.",
+        "context": "Ранее пользователь называл год и допускал убыток.",
+        "labels": [
+          "correction",
+          "risk"
+        ]
+      },
+      "result": {
+        "kind": "clarify"
+      },
+      "ms": 828.8999999985099
+    },
+    {
+      "item": {
+        "text": "Какой сегодня рецепт борща?",
+        "labels": [
+          "other"
+        ]
+      },
+      "result": {
+        "kind": "clarify"
+      },
+      "ms": 960.3000000044703
+    },
+    {
+      "item": {
+        "text": "Рассскажи про расхды SBMM.",
+        "labels": [
+          "details"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "details"
+          ]
+        }
+      },
+      "ms": 902.7999999970198
+    },
+    {
+      "item": {
+        "text": "Хочу получать выплаты. Покажи подходящие фонды и объясни, гарантирована ли сумма.",
+        "labels": [
+          "catalog",
+          "selection",
+          "risk"
+        ]
+      },
+      "result": {
+        "kind": "call",
+        "name": "classify",
+        "params": {
+          "actions": [
+            "selection",
+            "details",
+            "risk"
+          ]
+        }
+      },
+      "ms": 1461.6000000014901
+    }
+  ]
+}

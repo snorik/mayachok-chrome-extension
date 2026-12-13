@@ -5,7 +5,7 @@
 ## 1. Исходники и инструменты
 
 1. Проверь `git status --short`, наличие `openspec/`, `.agents/skills/`, `.codex/hooks.json` и `.impeccable/config.json`. Убедись, что проект находится внутри файловой системы WSL, например в `~/projects/`. Незакоммиченные изменения со старой машины через Git не переносятся.
-2. Проверь `node --version`, `npm --version`, `git --version`, `codex --version` и `openspec --version`. Установи недостающие инструменты, сохраняя существующие пользовательские настройки. Для OpenSpec нужен Node.js 22.20 или новее; рекомендуется актуальный Node.js LTS. Bun можно использовать дополнительно, но для команд ниже предполагается Node.js и npm.
+2. Проверь `bun --version`, `git --version`, `codex --version` и `openspec --version`. Bun — основная среда проекта для установки зависимостей, сборки и тестов. Установи недостающие инструменты, сохраняя существующие пользовательские настройки. Для установки и запуска OpenSpec может потребоваться Node.js 22.20 или новее и npm; проверь их версии при необходимости.
 3. Если OpenSpec CLI отсутствует, установи его:
 
    ```sh
@@ -20,12 +20,12 @@
 Из корня проекта:
 
 ```sh
-cd experiments/lfm3-mv3
-npm ci
+cd experiments/webllm-mv3
+bun install --frozen-lockfile
 cd ../../extension
-node build.mjs
+bun build.mjs
 cd ..
-node --test extension/*.test.mjs experiments/lfm3-mv3/*.test.mjs
+bun test extension/*.test.mjs experiments/lfm3-mv3/*.test.mjs experiments/webllm-mv3/*.test.mjs
 ```
 
 Сборка создаёт игнорируемые файлы в `extension/`. Не переноси и не коммить `node_modules`, сборки и кэши. Если сеть или права не позволяют установить зависимости, сообщи пользователю, какие шаги не выполнены.

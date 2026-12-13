@@ -29,7 +29,7 @@ export async function fetchCatalog({ fetchPage = fetch, ensureSite, signal }) {
       if (!Number.isSafeInteger(fund.id) || fund.id <= 0 || seen.has(fund.id) || typeof fund.full_name !== 'string') throw new Error('Некорректные данные каталога.');
       seen.add(fund.id);
       all.push({
-        id: fund.id, name: fund.full_name, type: nullableString(fund.fund_type), group: nullableString(fund.rating_group), manager: nullableString(fund.management_company), status: nullableString(fund.status),
+        id: fund.id, name: fund.full_name, type: nullableString(fund.fund_type), group: nullableString(fund.rating_group), manager: nullableString(fund.management_company), managerId: Number.isSafeInteger(fund.management_company_id) && fund.management_company_id > 0 ? fund.management_company_id : null, status: nullableString(fund.status),
         ticker: nullableString(fund.ticker), isin: nullableString(fund.isin),
         return1y: nullableNumber(fund.return_1y), return2y: nullableNumber(fund.return_2y), return3y: nullableNumber(fund.return_3y), return4y: nullableNumber(fund.return_4y), returnsAsOf: date(fund.returns_as_of),
         ratingAsOf: date(fund.rating_as_of), stars: nullableNumber(fund.stars_overall), ratingDivision: nullableString(fund.rating_division),
@@ -67,4 +67,8 @@ function validPagination(page, number) {
 }
 function nullableString(value) { return typeof value === 'string' && value.trim() ? value : null; }
 function nullableNumber(value) { return typeof value === 'number' && Number.isFinite(value) ? value : null; }
-function date(value) { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null; }
+function date(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+}

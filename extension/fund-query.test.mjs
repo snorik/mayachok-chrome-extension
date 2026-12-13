@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import { queryFunds, describeFund } from './fund-query.mjs';
+import { queryFunds, describeFund, checkFundQueryEvidence } from './fund-query.mjs';
 const f = (id, name, group, date, ret, fee) => ({ id, name, group, returnsAsOf:date, return1y:ret, actualFeePercent:fee, ticker: id===1?'LQDT':null, url:`https://finmayak.com/funds/${id}` });
 const data = [f(1,'Ликвидность','Фонд денежного рынка — RUB','2026-12-01',0.15,0.2), f(2,'Альфа','Фонд денежного рынка — RUB','2026-12-01',0.18,null), f(3,'Бета','Фонд денежного рынка — RUB','2026-11-30',0.5,0.1), f(4,'Акции','Акции','2026-12-01',0.9,0.4)];
 data[2].isin = 'RU000A10F6R9'; data[2].manager = 'Финам Менеджмент';
 assert.equal(queryFunds(data).funds.length,4);
 assert.equal(queryFunds(data,{query:'lqdt'}).funds[0].id,1);
+assert.doesNotThrow(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди LQDT'));
+assert.throws(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди SBMM'), /названные фонды/);
+assert.throws(() => checkFundQueryEvidence({}, 'Найди LQDT'), /названные фонды/);
+assert.throws(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди LQDT и SBMM'), /названные фонды/);
+assert.throws(() => checkFundQueryEvidence({sort:'return_3y_desc'}, 'Покажи фонды'), /сортировать/);
+assert.throws(() => checkFundQueryEvidence({sort:'return_3y_desc'}, 'Отсортируй по доходности за год'), /период/);
+assert.doesNotThrow(() => checkFundQueryEvidence({sort:'return_3y_desc'}, 'Отсортируй по доходности за три года'));
 assert.equal(queryFunds(data,{query:'ликвидность'}).funds[0].id,1);
 assert.equal(queryFunds(data,{query:'RU000A10F6R9'}).funds[0].id,3);
 assert.equal(queryFunds(data,{query:'финам менеджмент'}).funds[0].id,3);

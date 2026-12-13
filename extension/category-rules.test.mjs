@@ -6,6 +6,12 @@ test('Короткий рублёвый и юаневый сценарии не 
  assert.deepEqual(routeCategories(base).groups,[GROUPS.money_rub]);assert.deepEqual(routeCategories({...base,currency:'CNY'}).groups,[GROUPS.money_cny]);assert.deepEqual(routeCategories({...base,currency:'USD'}).groups,[]);
  assert.match(describeGuidance(base).text,/не гарантия/);assert.match(describeGuidance(base).text,/Не является инвестиционной рекомендацией/);
 });
+test('Диапазон срока отображается полностью и сохраняется в условиях подбора',()=>{
+ const state={...base,horizon_min_months:2,horizon_months:3};
+ assert.match(describeGuidance(state).text,/Срок: 2–3 мес\./);
+ assert.match(describeGuidance(state).text,/более ранняя граница/);
+ assert.deepEqual(routeCategories(state).groups,[GROUPS.money_rub]);
+});
 test('Нет гарантированного соответствия при нулевом риске и жёстком лимите',()=>{
  for(const p of [{...base,risk:'no'},{...base,hard_loss_limit:true}]){assert.equal(routeCategories(p).status,'unmatched');assert.deepEqual(routeCategories(p).groups,[]);}
  assert.equal(routeCategories({...base,risk:'unknown'}).status,'clarify');
@@ -17,6 +23,8 @@ test('Нет кандидатов: отсутствующие данные не 
  assert.match(describeGuidance(base,[]).text,/нет фондов/);
  const text=describeGuidance(base,[{id:1,name:'А',group:GROUPS.money_rub,url:'https://finmayak.com/funds/1'}]).text;
  assert.match(text,/не рейтинг/);assert.match(text,/нет данных/);assert.match(text,/дивизион/);
+ const result=describeGuidance(base,[{id:1,name:'А',group:GROUPS.money_rub,url:'https://finmayak.com/funds/1'}]);
+ assert.deepEqual(result.funds.map(f=>f.id),[1]);
 });
 test('Выплаты не выводятся из названия категории',()=>{
  const r=routeCategories({...base,goal:'income',income_mode:'payouts'});assert.deepEqual(r.groups,[]);assert.match(r.reasons.join(' '),/не гарантирует/);

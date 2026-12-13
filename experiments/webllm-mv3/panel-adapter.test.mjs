@@ -1,0 +1,71 @@
+import { test, expect } from 'bun:test';
+import { generatePanelCall, serializeCall } from './panel-adapter.mjs';
+import { parseToolCall, parseToolCalls } from '../../extension/intent.mjs';
+
+const tool = { type:'function', function:{ name:'get_fund_details', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } };
+test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
+  const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
+  expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});
+  expect(() => serializeCall('get_fund_details',{query:'</parameter>'})).toThrow();
+});
+test('не исполняет частичный план и не принимает чужое имя', async () => {
+  const options = { tools:[tool,{...tool,function:{...tool.function,name:'get_funds'}}] };
+  await expect(generatePanelCall({},[{content:'тест'}],options,{choose:async()=>['get_funds','get_fund_details'],request:async(_engine,t)=>t.function.name==='get_funds'?{kind:'call',name:'get_funds',params:{}}:{kind:'clarify'}})).rejects.toThrow('Уточните');
+  await expect(generatePanelCall({},[{content:'тест'}],{tools:[tool]},{request:async()=>({kind:'call',name:'delete',params:{}})})).rejects.toThrow();
+});
+test('выдаёт все проверенные вызовы одним планом', async () => {
+  const options = { tools:[tool,{...tool,function:{...tool.function,name:'get_funds'}}] };
+  const output = await generatePanelCall({},[{content:'тест'}],options,{choose:async()=>['get_funds','get_fund_details'],request:async(_engine,t)=>({kind:'call',name:t.function.name,params:t.function.name==='get_funds'?{}:{query:'LQDT'}})});
+  expect(parseToolCalls(output[0].generated_text[0].content).map(call => call.name)).toEqual(['get_funds','get_fund_details']);
+});
+test('условия собираются из проверенных этапов, без выдуманных полей', async () => {
+  const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
+  const output = await generatePanelCall({},[{content:'Контекст: {"conditions":{}}\nПоследнее сообщение: 100000 рублей на три месяца'}],{tools:[prefTool]},{plan:async()=>({calls:[{action:'conditions',params:{amount:100000,horizon_months:3}},{action:'risk',params:{risk:'accept'}}],clarifications:['goal']})});
+  expect(parseToolCall(output[0].generated_text[0].content).params).toEqual({amount:100000,horizon_months:3,risk:'accept'});
+});
+test('простые явные условия сохраняются при отказе модели; смешанный запрос не упрощается', async () => {
+  const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
+  const options = {tools:[prefTool]};
+  const dependencies = {plan:async()=>{throw Error('Уточните условия: ни одно значение не удалось подтвердить.');}};
+  const result = await generatePanelCall({},[{content:'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги.'}],options,dependencies);
+  expect(parseToolCall(result[0].generated_text[0].content).params).toEqual({amount:100000,horizon_months:3,goal:'preserve',currency:'RUB'});
+  await expect(generatePanelCall({},[{content:'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги, готов к риску.'}],options,dependencies)).rejects.toThrow('Уточните');
+});
+test('независимый выбор модели добавляет пропущенные сообщённые вложения', async () => {
+  const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
+  const output = await generatePanelCall({},[{content:'У меня LQDT'}],{tools:[tool,prefTool]},{choose:async()=>['get_fund_details'],profileChooser:async()=>({params:{actions:['holdings']}}),request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}),plan:async()=>({calls:[{action:'holdings',params:{holdings:[{query:'LQDT'}]}}]})});
+  expect(parseToolCalls(output[0].generated_text[0].content).map(call => call.name)).toEqual(['get_fund_details','update_preferences']);
+});
+test('гипотетическая сумма в истории не превращается в портфель', async () => {
+  const historyTool = { type:'function', function:{ name:'historical_windows', parameters:{ type:'object', properties:{} } } };
+  const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
+  const output = await generatePanelCall({},[{content:'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?'}],{tools:[historyTool,prefTool]}, {
+    choose:async()=>['historical_windows','update_preferences'],
+    profileChooser:async()=>{ throw Error('не должен вызываться'); },
+    plan:async()=>{ throw Error('не должен вызываться'); },
+    request:async()=>({kind:'call',name:'historical_windows',params:{query:'LQDT',amount:100000,months:3}}),
+  });
+  expect(parseToolCalls(output[0].generated_text[0].content).map(call => call.name)).toEqual(['historical_windows']);
+});
+test('исторический срок без дат направляется на окна, а не на конкретный период', async () => {
+  const historyTool = { type:'function', function:{ name:'historical_windows', parameters:{ type:'object', properties:{} } } };
+  const periodTool = { type:'function', function:{ name:'calculate_historical_period', parameters:{ type:'object', properties:{} } } };
+  const output = await generatePanelCall({},[{content:'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?'}],{tools:[historyTool,periodTool]}, {
+    choose:async()=>['calculate_historical_period'],
+    request:async(_engine,selected)=>({kind:'call',name:selected.function.name,params:{query:'LQDT',amount:100000,months:3}}),
+  });
+  expect(parseToolCalls(output[0].generated_text[0].content).map(call => call.name)).toEqual(['historical_windows']);
+});
+test('поиск фонда без запроса выплат не превращается в поиск выплат', async () => {
+  const fundsTool = { type:'function', function:{ name:'get_funds', parameters:{ type:'object', properties:{} } } };
+  const payoutsTool = { type:'function', function:{ name:'search_payout_terms', parameters:{ type:'object', properties:{} } } };
+  const output = await generatePanelCall({},[{content:'Найди фонды управляющей компании Ингосстрах.'}],{tools:[fundsTool,payoutsTool]}, {
+    choose:async()=>['search_payout_terms'],
+    request:async(_engine,selected)=>({kind:'call',name:selected.function.name,params:{query:'Ингосстрах'}}),
+  });
+  expect(parseToolCalls(output[0].generated_text[0].content).map(call => call.name)).toEqual(['get_funds']);
+});
+test('ошибка подтверждения просит уточнение, а ошибка движка не маскируется', async () => {
+  await expect(generatePanelCall({},[{content:'тест'}],{tools:[tool]},{request:async()=>{throw Error('Неизвестный аргумент');}})).rejects.toMatchObject({code:'CLARIFY'});
+  await expect(generatePanelCall({},[{content:'тест'}],{tools:[tool]},{request:async()=>{throw Error('GPU lost');}})).rejects.toThrow('GPU lost');
+});

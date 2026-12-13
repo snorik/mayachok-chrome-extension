@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDetailsFund, describeFundDetails } from './fund-details-tool.mjs';
+import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describePayoutTerms } from './fund-details-tool.mjs';
 import { normalizeFundDetails } from './fund-details.mjs';
 const funds = [
  { id:143, name:'Ликвидность', ticker:'LQDT', isin:'RU000A1014L8', url:'https://finmayak.com/funds/143' },
@@ -13,6 +13,31 @@ test('Точное совпадение, отсутствие и неодноз�
  assert.equal(resolveDetailsFund(funds, 'ликвид').fund, null);
  assert.match(resolveDetailsFund(funds, 'ликвид').message, /Уточните/);
  assert.match(resolveDetailsFund(funds, 'NOTFOUND').message, /не найден/);
+ const generic = [{id:9,name:'ОПИФ «Первая – Фонд российских акций»',url:'https://finmayak.com/funds/9'}];
+ assert.match(resolveDetailsFund(generic, 'фонд российских акций').message, /описание категории/);
+});
+test('фонд подтверждается сообщением или однозначным проверенным контекстом', () => {
+ assert.equal(resolveMentionedFund(funds, 'LQDT', 'Расскажи о LQDT').fund.id, 143);
+ assert.throws(() => resolveMentionedFund(funds, 'LQDT', 'Расскажи о фонде SBMM'));
+ assert.equal(resolveMentionedFund(funds, 'LQDT', 'Какой состав у этого фонда?', { siteUrl: 'https://finmayak.com/funds/143' }).fund.id, 143);
+ assert.equal(resolveMentionedFund(funds, 'LQDT', 'Какие расходы у него?', { contextFunds: [funds[0]] }).fund.id, 143);
+ assert.throws(() => resolveMentionedFund(funds, 'OTHER', 'Какой состав у этого фонда?', { siteUrl: 'https://finmayak.com/funds/143' }));
+ assert.throws(() => resolveMentionedFund(funds, 'LQDT', 'Какой состав у этого фонда?', { siteUrl: 'https://finmayak.com.evil.test/funds/143' }));
+ assert.throws(() => resolveMentionedFund(funds, 'LQDT', 'Какой состав у этого фонда?', { contextFunds: funds }));
+});
+test('условия выплат сохраняют неизвестность, источник и неполноту истории', () => {
+ const d = normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Фонд'}}},143);
+ const missing = describePayoutTerms(d);
+ assert.match(missing, /условиях отсутствуют/);
+ assert.match(missing, /учёт выплат.*неизвестен/);
+ assert.match(missing, /нельзя делить на 12/);
+ assert.match(missing, /https:\/\/finmayak.com\/funds\/143/);
+ d.returnsIncludePayouts = true; d.payoutCaveat = true; d.payoutTerms.value = 'предусмотрено';
+ const included = describePayoutTerms(d);
+ assert.match(included, /известные выплаты включены/);
+ assert.match(included, /предупреждение о неполной истории/);
+ assert.match(included, /не гарантируют будущую сумму или периодичность/);
+ assert.throws(() => describePayoutTerms({...d, url:'https://example.com/'}));
 });
 test('Структурированный результат сохраняет неизвестные данные и не выдумывает числа или якоря', () => {
  const d = normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Ликвидность'}}},143);
@@ -22,4 +47,25 @@ test('Структурированный результат сохраняет �
  assert.match(answer, /Не является инвестиционной рекомендацией/);
  assert.match(answer, /https:\/\/finmayak.com\/funds\/143/);
  assert.doesNotMatch(answer, /undefined|NaN|#holdings|#costs/);
+});
+test('ссылки на разделы выдаются только для обнаруженных разделов', () => {
+ const d = normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Фонд'}}},143);
+ d.sections = ['costs', 'holdings'];
+ const answer = describeFundDetails(d);
+ assert.match(answer, /https:\/\/finmayak\.com\/funds\/143#costs/);
+ assert.match(answer, /https:\/\/finmayak\.com\/funds\/143#holdings/);
+ assert.doesNotMatch(answer, /#mrar/);
+});
+test('длинные ряды показываются только по запросу соответствующей истории', () => {
+ const p={component:'funds/show',props:{fund:{id:143,full_name:'Фонд'},priceHistory:[{as_of_date:'2026-01-01',price:2,source:'moex'}],flows:[{month:'2026-01',flow:100}],ratings:[{as_of_date:'2026-01-31',stars_overall:4}]}};
+ const d=normalizeFundDetails(p,143);
+ const ordinary=describeFundDetails(d,{question:'Какие расходы?'});
+ assert.doesNotMatch(ordinary,/Цена пая: 2 ₽/);
+ assert.doesNotMatch(ordinary,/Приток и отток средств пайщиков/);
+ assert.doesNotMatch(ordinary,/Месячных наблюдений/);
+ assert.match(ordinary,/Фактические расходы/);
+ assert.match(describeFundDetails(d,{question:'Расходы и риски?'}),/Показатели риска недоступны/);
+ assert.match(describeFundDetails(d,{question:'Покажи историю цены пая'}),/Цена пая: 2 ₽/);
+ assert.match(describeFundDetails(d,{question:'Покажи приток средств'}),/Приток и отток средств пайщиков/);
+ assert.match(describeFundDetails(d,{question:'История рейтинга'}),/История оценки:/);
 });

@@ -2,11 +2,40 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeFundDetails, fetchFundDetails } from './fund-details.mjs';
 const page = () => ({ component: 'funds/show', props: { fund: { id: 143, full_name: 'Фонд', rules_date: '2026-01-01', actual_ter_pct: 0.28, actual_ter_through: '2026-09-01' }, monthlySeries: [{ month: '2026-01', fund: 0.1 }, { month: '2026-03', fund: -0.1 }], holdings: { coverage: 30, as_of_date: '2026-10-01', rows: [{ asset_name: 'Облигации', weight_pct: 30 }] } } });
+test('цены и СЧА сохраняют отдельные источники, даты и повторные записи', () => {
+  const p = page();
+  p.props.latestNav = { as_of_date: '2026-12-10', unit_price: 2.15, nav: 1000, source: 'uk_site' };
+  p.props.priceHistory = [{ as_of_date: '2026-12-10', price: 2.1539, nav: null, source: 'moex' }, { as_of_date: '2026-12-10', price: 2.15, nav: 1000, source: 'uk_site' }];
+  const d = normalizeFundDetails(p, 143);
+  assert.equal(d.latestNav.asOf, '2026-12-10');
+  assert.equal(d.latestNav.upstreamSource, 'uk_site');
+  assert.equal(d.priceHistory.length, 2);
+  assert.equal(d.priceHistory[0].upstreamSource, 'moex');
+  assert.equal(d.priceHistory[0].nav, null);
+  p.props.latestNav = [];
+  assert.throws(() => normalizeFundDetails(p, 143));
+});
+test('потоки и оценки сохраняют периоды и не смешиваются с доходностью', () => {
+  const p = page();
+  p.props.flows = [{ month: '2026-02', flow: -100 }, { month: '2026-01', flow: 200 }];
+  p.props.ratings = [{ as_of_date: '2026-01-31', rating_group: 'Группа', stars_overall: 4, price_source: 'moex' }];
+  const d = normalizeFundDetails(p, 143);
+  assert.deepEqual(d.flows.map(row => row.month), ['2026-01', '2026-02']);
+  assert.equal(d.flows[1].rub, -100);
+  assert.equal(d.ratings[0].asOf, '2026-01-31');
+  assert.equal(d.ratings[0].group, 'Группа');
+  assert.equal(d.ratings[0].division, 'main');
+  p.props.youngRatings = [{ as_of_date: '2026-02-28', rating_group: 'Группа', stars_overall: 5 }];
+  assert.equal(normalizeFundDetails(p, 143).ratings[1].division, 'young');
+  p.props.flows.push(p.props.flows[0]);
+  assert.throws(() => normalizeFundDetails(p, 143));
+});
 test('Раздельные даты, доли доходностей, пропуски и неизвестный учёт выплат', () => {
   const d = normalizeFundDetails(page(), 143);
   assert.equal(d.actualFeePercent.asOf, '2026-09-01');
   assert.equal(d.holdings.asOf, '2026-10-01');
   assert.equal(d.holdings.coveragePercent, 30);
+  assert.equal(d.holdings.positions[0].legalName, 'Облигации');
   assert.equal(d.monthlySeries.length, 2);
   assert.equal(d.monthlySeries[0].fund, 0.1);
   assert.equal(d.returnsIncludePayouts, null);
@@ -28,6 +57,17 @@ test('Выход с сайта после загрузки блокирует р
   try {
     let checks = 0;
     await assert.rejects(fetchFundDetails({ id: 143, ensureSite: async () => { if (++checks === 2) throw Error('Вне сайта'); }, fetchPage: async (_url, options) => { assert.equal(options.cache, 'no-store'); return { ok: true, text: async () => '' }; } }), /Вне сайта/);
+  } finally { globalThis.DOMParser = previous; }
+});
+test('раздел доступен только при наличии уникальной секции и ссылки на неё', async () => {
+  const previous = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString() { return {
+    querySelector: () => ({ textContent: JSON.stringify(page()) }),
+    querySelectorAll: selector => selector === 'section[id="costs"]' || selector === 'a[href="#costs"]' || selector === 'section[id="holdings"]' ? [{}] : [],
+  }; } };
+  try {
+    const result = await fetchFundDetails({ id: 143, ensureSite: async () => {}, fetchPage: async () => ({ ok: true, text: async () => '' }) });
+    assert.deepEqual(result.sections, ['costs']);
   } finally { globalThis.DOMParser = previous; }
 });
 

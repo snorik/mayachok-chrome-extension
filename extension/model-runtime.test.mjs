@@ -16,6 +16,15 @@ test('Повторные события переиспользуют подго�
   assert.equal(runtime.state.phase, 'ready');
   assert.equal(await runtime.generate([], {}), 'ответ');
 });
+test('запрос уточнения не выгружает исправную модель', async () => {
+  let disposed = 0;
+  const model = Object.assign(async () => { throw Object.assign(new Error('Уточните запрос'), { code:'CLARIFY' }); }, { dispose: async () => { disposed++; } });
+  const runtime = createModelRuntime({ load: async () => model });
+  await runtime.prepare();
+  await assert.rejects(runtime.generate([], {}), /Уточните/);
+  assert.equal(runtime.state.phase, 'ready');
+  assert.equal(disposed, 0);
+});
 test('Ошибки не запускают автоматический цикл; явная попытка разрешена', async () => {
   let loads = 0;
   const runtime = createModelRuntime({ load: async () => { loads++; throw Object.assign(new Error(), { code: 'WEBGPU' }); } });

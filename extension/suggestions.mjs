@@ -24,17 +24,33 @@ export function getHints(funds = [], answered = false) {
 
 // Смена без резкого скачка: короткое затухание, если движение не уменьшено.
 export function createHintCycle(field, reducedMotion = () => false) {
-  let hints = START; let index = 0; let timer = null;
+  let hints = START; let index = 0; let timer = null; let transition = null; let pendingText = null;
+  const cancelTransition = () => {
+    clearTimeout(transition);
+    transition = null;
+    if (pendingText !== null) field.placeholder = pendingText;
+    pendingText = null;
+    field.classList.remove('hint-fade');
+  };
+  field.addEventListener('focus', cancelTransition);
+  field.addEventListener('input', cancelTransition);
   const apply = () => {
     const text = hints[index % hints.length];
-    if (reducedMotion()) { field.placeholder = text; return; }
+    cancelTransition();
+    if (reducedMotion() || field.value !== '' || document.activeElement === field) { field.placeholder = text; return; }
+    pendingText = text;
     field.classList.add('hint-fade');
-    setTimeout(() => { field.placeholder = text; field.classList.remove('hint-fade'); }, 160);
+    transition = setTimeout(() => {
+      transition = null;
+      field.placeholder = text;
+      pendingText = null;
+      field.classList.remove('hint-fade');
+    }, 160);
   };
   return {
     set(next, { keep = false } = {}) { hints = next.length ? next : START; if (!keep) index = 0; apply(); },
     next() { index++; apply(); },
     start() { this.stop(); timer = setInterval(() => { if (field.value === '' && document.activeElement !== field) this.next(); }, 7000); },
-    stop() { clearInterval(timer); timer = null; },
+    stop() { clearInterval(timer); timer = null; cancelTransition(); },
   };
 }

@@ -6,6 +6,20 @@ const METRICS = {
 };
 const clean = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
 
+export function checkFundQueryEvidence(params, question) {
+  if (!params || typeof question !== 'string') throw new Error('Уточните параметры поиска фондов.');
+  const tickers = [...new Set((question.match(/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/g) || []).filter(ticker => !['RUB', 'USD', 'EUR', 'CNY', 'ISIN'].includes(ticker)))];
+  if (tickers.length > 1 || (tickers.length === 1 && clean(params.query) !== clean(tickers[0]))) throw new Error('Уточните все названные фонды для поиска.');
+  for (const key of ['query', 'group_name']) {
+    if (params[key] != null && (typeof params[key] !== 'string' || !clean(params[key]) || !clean(question).includes(clean(params[key])))) throw new Error('Уточните название фонда или группы: оно не подтверждено сообщением.');
+  }
+  if (params.sort && params.sort !== 'name' && !/(?:сортир|выше|ниже|меньш|больш|дорог|деш[её]в|рейтинг|топ|лучш|высок|низк)/iu.test(question)) throw new Error('Уточните, нужно ли сортировать фонды по показателю.');
+  const sortEvidence = { return_1y_desc: /год|1\s*(?:г|лет)/iu, return_2y_desc: /два|двух|2\s*(?:г|лет)/iu, return_3y_desc: /три|тр[её]х|3\s*(?:г|лет)/iu, return_4y_desc: /четыр|4\s*(?:г|лет)/iu, fee_asc: /расход|комисси|ter/iu, nav_desc: /сча|актив|размер/iu };
+  if (params.sort && sortEvidence[params.sort] && !sortEvidence[params.sort].test(question)) throw new Error('Уточните показатель или период сортировки.');
+  if (params.sort === 'return_1y_desc' && /(?:два|двух|три|тр[её]х|четыр[еёх]*|[2-9]\d*)\s*(?:год|лет)/iu.test(question)) throw new Error('Уточните показатель или период сортировки.');
+  return params;
+}
+
 export function queryFunds(funds, { group, query, sort = 'name' } = {}) {
   if (!Array.isArray(funds) || (sort !== 'name' && !METRICS[sort])) throw new Error('Не удалось обработать параметры поиска.');
   const term = clean(query);
@@ -33,5 +47,5 @@ export function describeFund(fund) {
   const returns = [1, 2, 3, 4].map((n) => `${n} ${n === 1 ? 'год' : 'года'}: ${percent(fund[`return${n}y`], true)}`).join('; ');
   const nav = Number.isFinite(fund.nav) ? `${fund.nav.toLocaleString('ru-RU')} ₽` : 'нет данных';
   const fee = Number.isFinite(fund.actualFeePercent) ? `${percent(fund.actualFeePercent)} в год` : 'нет данных';
-  return `${fund.name}\nГруппа: ${fund.group || 'не указана'}; тип: ${fund.type || 'не указан'}; УК: ${fund.manager || 'не указана'}; статус: ${fund.status || 'не указан'}.\nТикер: ${fund.ticker || 'нет данных'}; ISIN: ${fund.isin || 'нет данных'}.\nДоходность за период: ${returns}; дата: ${fund.returnsAsOf || 'неизвестна'}.\nФактические расходы: ${fee}, дата неизвестна. Предельная комиссия: ${percent(fund.limitFeePercent)}, дата неизвестна. СЧА: ${nav}, дата неизвестна.\nРейтинг: ${Number.isFinite(fund.stars) ? `${fund.stars} из 5` : 'нет данных'}; дата: ${fund.ratingAsOf || 'неизвестна'}; дивизион: ${fund.ratingDivision || 'неизвестен'}. Звёзды разных групп и дивизионов не составляют общий рейтинг.\n${fund.url}`;
+  return `${fund.name}\nГруппа: ${fund.group || 'не указана'}; тип: ${fund.type || 'не указан'}; УК: ${fund.manager || 'не указана'}; статус: ${fund.status || 'не указан'}.\nТикер: ${fund.ticker || 'нет данных'}; ISIN: ${fund.isin || 'нет данных'}.\nДоходность за период: ${returns}; дата: ${fund.returnsAsOf || 'неизвестна'}.\nФактические расходы: ${fee}, дата неизвестна. Предельная комиссия: ${percent(fund.limitFeePercent)}, дата неизвестна. СЧА: ${nav}, дата неизвестна.\nРейтинг: ${Number.isFinite(fund.stars) ? `${fund.stars} из 5` : 'нет данных'}; дата: ${fund.ratingAsOf || 'неизвестна'}; дивизион: ${fund.ratingDivision || 'неизвестен'}. Звёзды разных групп и дивизионов не составляют общий рейтинг. Методология: https://finmayak.com/methodology\n${fund.url}`;
 }

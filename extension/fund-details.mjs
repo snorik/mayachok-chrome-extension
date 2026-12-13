@@ -40,6 +40,28 @@ export function normalizeFundDetails(page, id) {
   }).sort((a,b) => a.month.localeCompare(b.month));
   const h = p.holdings;
   if (h != null && !record(h)) fail();
+  if (p.latestNav != null && !record(p.latestNav)) fail();
+  const latestNav = p.latestNav == null ? null : {
+    asOf: date(p.latestNav.as_of_date), unitPrice: number(p.latestNav.unit_price),
+    nav: number(p.latestNav.nav), upstreamSource: string(p.latestNav.source), source: url,
+  };
+  const priceHistory = rows(p.priceHistory).map(row => {
+    if (!record(row)) fail();
+    return { asOf: date(row.as_of_date), price: number(row.price), nav: number(row.nav), upstreamSource: string(row.source), source: url };
+  });
+  const flowMonths = new Set();
+  const flows = rows(p.flows).map(row => {
+    if (!record(row) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month) || flowMonths.has(row.month)) fail();
+    flowMonths.add(row.month);
+    return { month: row.month, rub: number(row.flow), source: url };
+  }).sort((a, b) => a.month.localeCompare(b.month));
+  const normalizeRating = (row, division) => {
+    if (!record(row)) fail();
+    const stars = number(row.stars_overall);
+    if (stars !== null && (!Number.isInteger(stars) || stars < 1 || stars > 5)) fail();
+    return { asOf: date(row.as_of_date), group: string(row.rating_group), stars, division, priceSource: string(row.price_source), source: url };
+  };
+  const ratings = [...rows(p.ratings).map(row => normalizeRating(row, 'main')), ...rows(p.youngRatings).map(row => normalizeRating(row, 'young'))];
   const coverage = number(h?.coverage);
   if (coverage !== null && (coverage < 0 || coverage > 100)) fail();
   return {
@@ -50,7 +72,7 @@ export function normalizeFundDetails(page, id) {
       if (!record(r)) fail();
       return ({ period: string(r.period), startDate: date(r.start_date), asOf: date(r.as_of_date), fraction: number(r.return_fraction), priceSource: string(r.price_source), source: url });
     }),
-    monthlySeries, monthlyBenchmarkLabel: string(p.monthlyBenchmarkLabel),
+    monthlySeries, monthlyBenchmarkLabel: string(p.monthlyBenchmarkLabel), latestNav, priceHistory, flows, ratings,
     returnsIncludePayouts: boolean(p.returnsIncludePayouts), payoutCaveat: boolean(p.payoutCaveat),
     returnSemantics: {
       periodFormula: '(endPrice + knownPayouts - startPrice) / startPrice',
@@ -65,7 +87,7 @@ export function normalizeFundDetails(page, id) {
       if (!record(r)) fail();
       const weight = number(r.weight_pct);
       if (weight !== null && (weight < 0 || weight > 100)) fail();
-      return { name: string(r.display_name) || string(r.asset_name), type: string(r.asset_type), weightPercent: weight };
+      return { name: string(r.display_name) || string(r.asset_name), legalName: string(r.asset_name), type: string(r.asset_type), weightPercent: weight };
     }) },
     analytics: fact(analytics(p.analytics), date(p.analytics?.as_of)),
     actualFeePercent: fact(number(f.actual_ter_pct), date(f.actual_ter_through)),
@@ -92,12 +114,13 @@ export async function fetchFundDetails({ id, ensureSite, fetchPage = fetch, sign
   try { response = await fetchPage(`${ORIGIN}/funds/${id}`, { credentials: 'omit', cache: 'no-store', signal }); }
   catch (error) { if (signal?.aborted) throw error; throw new Error('Подробности фонда недоступны. Повторите попытку позже.'); }
   if (!response.ok || (response.url && response.url !== `${ORIGIN}/funds/${id}`)) throw new Error('Подробности фонда недоступны.');
-  let page;
+  let page; let sections = [];
   try {
     const document = new DOMParser().parseFromString(await response.text(), 'text/html');
     page = JSON.parse(document.querySelector('script[data-page]')?.textContent || '');
+    sections = ['chart', 'mrar', 'costs', 'holdings', 'analytics', 'flows'].filter(key => document.querySelectorAll?.(`section[id="${key}"]`).length === 1 && document.querySelectorAll?.(`a[href="#${key}"]`).length > 0);
   } catch { fail(); }
   await ensureSite();
   if (signal?.aborted) throw new Error('Запрос подробностей прерван.');
-  return normalizeFundDetails(page, id);
+  return { ...normalizeFundDetails(page, id), sections };
 }

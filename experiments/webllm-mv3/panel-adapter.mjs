@@ -1,0 +1,105 @@
+import { chooseToolNames, normalizeToolSchema } from './tool-router.mjs';
+import { requestStructuredCall } from './tool-adapter.mjs';
+import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
+import { validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
+async function checkedStep(action) {
+  try { return await action(); }
+  catch (error) {
+    if (error?.code === 'CLARIFY') throw error;
+    if (/^Уточните/u.test(String(error?.message || ''))) throw clarify(error.message);
+    if (/^(?:Не удалось подтвердить|Не удалось определить|Некорректн|Ответ не является JSON|Ответ инструмента не завершён|Неизвестный или некорректный вызов|Отсутствует обязательное поле|Неизвестный аргумент|Ожидал|Значение вне допустимого списка)/u.test(String(error?.message || ''))) throw clarify(`Уточните запрос: ${error.message}`);
+    throw error;
+  }
+}
+
+// Экспериментальный мост к текущему формату панели. Он не исполняет
+// инструмент и не заменяет проверку аргументов в самой панели.
+export function serializeCall(name, params) {
+  if (typeof name !== 'string' || !/^[a-z_]+$/.test(name) || !params || typeof params !== 'object' || Array.isArray(params)) throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
+  const fields = Object.entries(params).map(([key, value]) => {
+    if (!/^[a-z_]+$/.test(key)) throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    if (typeof text !== 'string' || /[<>\x00-\x1f\x7f]/.test(text)) throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
+    return `<parameter=${key}>${text}</parameter>`;
+  }).join('');
+  return `<tool_call><function=${name}>${fields}</function></tool_call>`;
+}
+
+export async function generatePanelCall(engine, messages, options, { choose = chooseToolNames, request = requestStructuredCall, plan = planVerifiedCalls, profileChooser = chooseActions } = {}) {
+  const tools = options?.tools;
+  const question = messages?.at(-1)?.content;
+  if (!Array.isArray(tools) || !tools.length || typeof question !== 'string') throw clarify('Уточните запрос.');
+  const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
+  if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
+  const selected = [...choice];
+  const calls = [], argumentsSeen = [];
+  const marker = '\nПоследнее сообщение: ';
+  const markerAt = question.indexOf(marker);
+  const userMessage = markerAt < 0 ? question : question.slice(markerAt + marker.length);
+  let previous = {};
+  if (markerAt >= 0 && question.startsWith('Контекст: ')) {
+    try { previous = validPreferences(JSON.parse(question.slice('Контекст: '.length, markerAt)).conditions); } catch { previous = {}; }
+  }
+  if (selected.length === 1 && selected[0] === 'search_payout_terms' && !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) && /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) && tools.some(tool => tool.function.name === 'get_funds')) selected[0] = 'get_funds';
+  // Исторический расчёт гипотетической суммы не сообщает ни портфель,
+  // ни условия подбора. Не даём случайному выбору профиля отменить расчёт.
+  const historicalOnly = /истори|в\s+прошлом|прошл[а-яё]*\s+(?:год|месяц|период)|как\s+менял/iu.test(userMessage)
+    && !/у\s+меня|у\s+нас|в\s+портфел|(?:мой|мои|мо[её])\s+(?:фонд|вложени|портфел)|уже\s+(?:есть|держ|куп|влож)|держу|владею|вложил|купил|подбер|подбор|инвестир|готов[аы]?\s+к\s+(?:риск|убыт|снижени)/iu.test(userMessage);
+  if (historicalOnly && selected.includes('calculate_historical_period') && !/\b\d{4}-(?:0[1-9]|1[0-2])\b/u.test(userMessage) && tools.some(tool => tool.function.name === 'historical_windows')) {
+    const index = selected.indexOf('calculate_historical_period');
+    if (selected.includes('historical_windows')) selected.splice(index, 1);
+    else selected[index] = 'historical_windows';
+  }
+  if (historicalOnly && selected.includes('historical_windows') && selected.length > 1) {
+    const index = selected.indexOf('update_preferences');
+    if (index >= 0) selected.splice(index, 1);
+  }
+  // Отдельный выбор моделью защищает связанные условия и имеющиеся вложения
+  // от пропуска, когда основная схема выбрала только анализ фонда.
+  if (!historicalOnly && tools.length > 1 && tools.some(tool => tool.function.name === 'update_preferences') && !selected.includes('update_preferences')) {
+    const profile = await checkedStep(() => profileChooser(engine, userMessage, previous));
+    if (!Array.isArray(profile?.params?.actions)) throw clarify('Уточните запрос: действия не удалось проверить.');
+    if (profile.params.actions.some(action => ['conditions', 'risk', 'holdings'].includes(action))) selected.push('update_preferences');
+    if (selected.length > 5) throw clarify('Уточните запрос: слишком много действий.');
+  }
+  for (const name of selected) {
+    if (name === 'update_preferences') {
+      let verified;
+      try { verified = await checkedStep(() => plan({ engine, question: userMessage, previous })); }
+      catch (error) {
+        // Запасной разбор ограничен простым запросом о сохранении средств.
+        // Смешанные намерения, риск и портфель здесь не выводятся.
+        if (error?.code !== 'CLARIFY' || selected.length !== 1 || !/хочу\s+сохран/iu.test(userMessage) || /убыт|потер|снижен|просад|риск|держу|владею|портфел|сравн|выплат/iu.test(userMessage)) throw error;
+        const amounts = [...numericEvidence(userMessage, 'money')];
+        const periods = [...numericEvidence(userMessage, 'months')];
+        if (amounts.length !== 1 || periods.length !== 1) throw error;
+        const patch = { amount:amounts[0], horizon_months:periods[0], goal:'preserve', ...(/руб|₽|\bRUB\b/iu.test(userMessage) && !/юан|доллар|евро|\b(?:CNY|USD|EUR)\b/iu.test(userMessage) ? { currency:'RUB' } : {}) };
+        try { checkPreferenceEvidence(patch, userMessage, previous); }
+        catch { throw error; }
+        verified = { calls:[{ action:'conditions', params:patch }] };
+      }
+      const patch = Object.assign({}, ...verified.calls.filter(call => ['conditions', 'risk', 'holdings'].includes(call.action)).map(call => call.params));
+      if (!Object.keys(patch).length) throw clarify('Уточните условия: не удалось подтвердить значения.');
+      calls.push(serializeCall('update_preferences', patch)); argumentsSeen.push(patch);
+      for (const call of verified.calls.filter(call => ['details', 'funds'].includes(call.action) && !selected.includes(call.name))) {
+        calls.push(serializeCall(call.name, call.params)); argumentsSeen.push(call.params);
+      }
+      continue;
+    }
+    const original = tools.find(tool => tool.function.name === name);
+    if (!original) throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
+    const tool = { ...original, function: { ...original.function, parameters: normalizeToolSchema(original.function.parameters) } };
+    const result = await checkedStep(() => request(engine, tool, question));
+    if (result.kind !== 'call' || result.name !== tool.function.name) throw clarify('Уточните сведения для запрошенного действия.');
+    calls.push(serializeCall(result.name, result.params));
+    argumentsSeen.push(result.params);
+  }
+  if (calls.length > 5) throw clarify('Уточните запрос: слишком много действий.');
+  const tickers = [...new Set((userMessage.match(/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/g) || []).filter(ticker => !['RUB', 'USD', 'EUR', 'CNY', 'ISIN'].includes(ticker)))];
+  if (tickers.length > 1) {
+    const accepted = argumentsSeen.flatMap(params => [params.query, params.first_query, params.second_query, params.third_query, ...(Array.isArray(params.holdings) ? params.holdings.map(h => h?.query) : [])]).filter(value => typeof value === 'string').map(value => value.toUpperCase());
+    if (tickers.some(ticker => !accepted.includes(ticker))) throw clarify('Уточните запрос: не удалось проверить все названные фонды.');
+  }
+  return [{ generated_text: [{ content: calls.join('\n') }] }];
+}

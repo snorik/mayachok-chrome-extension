@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getHints } from './suggestions.mjs';
+import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER, UNKNOWN_TOOL_LABEL } from './answer-status.mjs';
 
 const fund = (id, ticker, name) => ({ id, ticker, name, url: `https://finmayak.com/funds/${id}` });
@@ -16,4 +16,30 @@ test('Статусы инструментов понятны, неизвестн
   for (const name of ['delete_everything', 'select_funds', 'constructor']) assert.ok(!describeTool(name).includes(name));
   assert.equal(describeTool(null), UNKNOWN_TOOL_LABEL);
   assert.ok(!UNKNOWN_TOOL_ANSWER.includes('delete_everything'));
+});
+test('фокус и остановка отменяют незавершённое затухание подсказки', async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { activeElement: null };
+  const events = {};
+  const classes = new Set();
+  const field = { value: '', placeholder: 'Старая', addEventListener: (name, fn) => { events[name] = fn; },
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name) } };
+  try {
+    const cycle = createHintCycle(field);
+    cycle.set(['Новая']);
+    assert.ok(classes.has('hint-fade'));
+    events.focus();
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(field.placeholder, 'Новая');
+    assert.ok(!classes.has('hint-fade'));
+    cycle.set(['Следующая']);
+    cycle.stop();
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(field.placeholder, 'Следующая');
+    assert.ok(!classes.has('hint-fade'));
+    globalThis.document.activeElement = field;
+    cycle.set(['При фокусе']);
+    assert.equal(field.placeholder, 'При фокусе');
+    assert.ok(!classes.has('hint-fade'));
+  } finally { globalThis.document = previousDocument; }
 });

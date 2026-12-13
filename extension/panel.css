@@ -15,7 +15,7 @@ textarea::placeholder{color:#6b625a;opacity:1}
 .field-hint{font-size:13px;color:var(--muted);margin:-4px 0 12px}
 #pending p{margin:0;display:flex;align-items:center;gap:10px}
 .status-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
-textarea::placeholder{transition:opacity .16s ease}
+textarea::placeholder{transition:opacity .16s cubic-bezier(.23,1,.32,1)}
 textarea.hint-fade::placeholder{opacity:0}
 @media(prefers-reduced-motion:reduce){textarea::placeholder{transition:none}}
 #messages{max-height:46dvh;overflow:auto;scrollbar-gutter:stable;scroll-padding-block:12px}

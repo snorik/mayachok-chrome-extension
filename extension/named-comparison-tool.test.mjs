@@ -1,0 +1,35 @@
+import { test, expect } from 'bun:test';
+import { validateNamedComparison, validateOverlapCall, describeNamedComparison } from './named-comparison-tool.mjs';
+import { parseToolCall } from './intent.mjs';
+
+const detail = (id, group, date, fraction) => ({ id, name:`Фонд ${id}`, group, url:`https://finmayak.com/funds/${id}`,
+  returns:[{ period:'1y', fraction, startDate:'2025-01-01', asOf:date, priceSource:'moex' }],
+  actualFeePercent:{ value:0.5, asOf:'2026-09-01' }, latestNav:{ nav:1000000, asOf:date },
+  analytics:{ asOf:'2026-11-30', value:{ windows:{ 36:{ volatility:0.2, max_drawdown:0.1 } } } }, ratings:[{ stars:4, asOf:'2026-11-30' }] });
+
+test('запрос требует все названные разные фонды', () => {
+  const question = 'Сравни LQDT и SBMM';
+  const params = { first_query:'LQDT', second_query:'SBMM' };
+  expect(validateNamedComparison(params, question)).toEqual(['LQDT','SBMM']);
+  expect(() => validateNamedComparison({ first_query:'LQDT', second_query:'OTHER' }, question)).toThrow();
+  expect(() => validateNamedComparison({ first_query:'LQDT', second_query:'LQDT' }, question)).toThrow();
+  expect(() => validateNamedComparison(params, question + ' и TBRU')).toThrow();
+  expect(parseToolCall('<tool_call><function=compare_named_funds><parameter=first_query>LQDT</parameter><parameter=second_query>SBMM</parameter></function></tool_call>').params).toEqual(params);
+  expect(validateOverlapCall(params, 'Что общего в составе LQDT и SBMM?')).toEqual(['LQDT','SBMM']);
+  expect(validateOverlapCall({ ...params, third_query:'' }, 'Что общего в составе LQDT и SBMM?')).toEqual(['LQDT','SBMM']);
+  expect(() => validateOverlapCall(params, question)).toThrow();
+  expect(parseToolCall('<tool_call><function=compare_fund_holdings><parameter=first_query>LQDT</parameter><parameter=second_query>SBMM</parameter></function></tool_call>').params).toEqual(params);
+});
+
+test('даты и ограничения сохраняются при описательном сравнении', () => {
+  const a = detail(1, 'Группа A', '2026-12-10', 0.1);
+  const b = detail(2, 'Группа B', '2026-12-09', 0.2);
+  const result = describeNamedComparison([a,b]);
+  expect(result).toContain('сравнение описательное');
+  expect(result).toContain('2026-12-10'); expect(result).toContain('2026-12-09');
+  expect(result).toContain('Даты, периоды и окна риска могут различаться');
+  expect(result).toContain('учёт выплат неизвестен');
+  expect(result).toContain('Не является инвестиционной рекомендацией');
+  expect(describeNamedComparison([a,{ ...b, group:'Группа A' }])).toContain('одной указанной группе');
+  expect(() => describeNamedComparison([a,a])).toThrow();
+});

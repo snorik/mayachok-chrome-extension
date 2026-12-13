@@ -38,12 +38,14 @@ export function groupCriteria(group) {
 }
 export function describeGuidance(state, catalog = [], holdingsMessage = null) {
   const route = routeCategories(state);
-  const lines = [];
+  const lines = []; let displayedFunds = [];
   if (state.amount != null) lines.push(`Сообщённая сумма: ${state.amount.toLocaleString('ru-RU')} ${currencyLabel(state.currency)}.`);
-  if (state.horizon_months != null) lines.push(`Срок: до ${state.horizon_months.toLocaleString('ru-RU')} мес.`);
+  if (state.horizon_months != null) lines.push(state.horizon_min_months != null
+    ? `Срок: ${state.horizon_min_months.toLocaleString('ru-RU')}–${state.horizon_months.toLocaleString('ru-RU')} мес. Для правил учитывается более ранняя граница.`
+    : `Срок: до ${state.horizon_months.toLocaleString('ru-RU')} мес.`);
   if (state.risk_loss_percent != null) lines.push(`Обсуждаемый допустимый убыток: ${state.risk_loss_percent.toLocaleString('ru-RU')}%. Это не гарантия предела.`);
   if (state.risk_loss_amount != null) lines.push(`Обсуждаемый допустимый убыток: ${state.risk_loss_amount.toLocaleString('ru-RU')} ${currencyLabel(state.risk_loss_currency)}. Это не гарантия предела.`);
-  if (state.holdings?.length) lines.push(`Сообщённые имеющиеся вложения:\n${state.holdings.map(h=>`${h.query}: ${h.amount == null ? 'сумма неизвестна' : h.amount.toLocaleString('ru-RU')} ${currencyLabel(h.currency)}`).join('\n')}. Это ваши сведения, не текущая оценка брокерского счёта.`);
+  if (state.holdings?.length) lines.push(`Сообщённые имеющиеся вложения:\n${state.holdings.map(h=>`${h.query}: ${h.amount == null ? 'сумма неизвестна' : `${h.amount.toLocaleString('ru-RU')} ${currencyLabel(h.currency)}`}`).join('\n')}. Это ваши сведения, не текущая оценка брокерского счёта.`);
   if (holdingsMessage) lines.push(holdingsMessage);
   if (route.status === 'clarify') lines.push(route.question);
   else {
@@ -54,11 +56,11 @@ export function describeGuidance(state, catalog = [], holdingsMessage = null) {
     if (route.groups.length === 1) {
       const candidates = catalog.filter(f=>f.group===route.groups[0]).sort((a,b)=>a.name.localeCompare(b.name,'ru')||a.id-b.id);
       if (!candidates.length) lines.push('В свежем каталоге нет фондов указанной группы; сохранённые данные не подставляются.');
-      else lines.push(`В актуальном каталоге ${candidates.length} фондов группы. Ниже первые ${Math.min(3,candidates.length)} по названию для изучения; это технический порядок, а не рейтинг или выбор лучших. Полнота валютной экспозиции и индивидуальные условия операций ещё требуют проверки.`,...candidates.slice(0,3).map(describeFund));
+      else { displayedFunds = candidates.slice(0,3); lines.push(`В актуальном каталоге ${candidates.length} фондов группы. Ниже первые ${displayedFunds.length} по названию для изучения; это технический порядок, а не рейтинг или выбор лучших. Полнота валютной экспозиции и индивидуальные условия операций ещё требуют проверки.`,...displayedFunds.map(describeFund)); }
     }
     if (state.holdings?.length) lines.push('Имеющиеся фонды учтены как сообщённые условия. Для совета о дополнении нужны состав, даты и покрытие; отсутствие видимого пересечения не доказывает диверсификацию.');
     lines.push('Правила сравнения: https://finmayak.com/methodology');
   }
   lines.push('Не является инвестиционной рекомендацией');
-  return { text:lines.join('\n\n'), route, comparable:route.groups.length===1 && isComparableGroup(route.groups[0]) };
+  return { text:lines.join('\n\n'), route, funds:displayedFunds, comparable:route.groups.length===1 && isComparableGroup(route.groups[0]) };
 }

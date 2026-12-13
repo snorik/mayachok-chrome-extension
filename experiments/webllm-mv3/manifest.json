@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"WebLLM: проверка MV3","version":"0.1.0","permissions":["storage","unlimitedStorage"],"host_permissions":["https://huggingface.co/*","https://*.hf.co/*"],"content_security_policy":{"extension_pages":"script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"}}

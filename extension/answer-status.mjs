@@ -2,9 +2,21 @@
 const LABELS = {
   think: 'Думаю…',
   get_funds: 'Получаю список фондов из каталога…',
+  get_market_summary: 'Проверяю данные о рынке фондов…',
+  get_fund_groups: 'Проверяю группы фондов…',
+  get_company_details: 'Проверяю данные управляющей компании…',
+  explain_fund_term: 'Подбираю понятное объяснение…',
+  search_payout_terms: 'Проверяю условия выплат в карточках фондов…',
   get_fund_details: 'Проверяю подробности фонда на ФинМаяке…',
   select_funds: 'Выбираю фонды для сравнения…',
   compare: 'Сравниваю показатели фондов…',
+  compare_named_funds: 'Сравниваю данные названных фондов…',
+  compare_fund_holdings: 'Проверяю пересечения составов…',
+  calculate_conditional: 'Рассчитываю по указанным условиям…',
+  historical_windows: 'Изучаю исторические периоды…',
+  calculate_historical_period: 'Проверяю доходности за выбранный период…',
+  calculate_sequence: 'Рассчитываю последовательные изменения…',
+  calculate_external_expenses: 'Рассчитываю указанные расходы…',
   prepare: 'Готовлю ответ…',
 };
 export const UNKNOWN_TOOL_LABEL = 'Делаю дополнительную проверку…';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseCall, parseToolCall, nextStep, validPreferences } from './intent.mjs';
+import { parseCall, parseToolCall, parseToolCalls, nextStep, validPreferences } from './intent.mjs';
 const wrap = (parameters) => `<tool_call>\n<function=update_preferences>\n${parameters}\n</function>\n</tool_call>`;
 test('принимает вызов после внутреннего рассуждения, но не исполняет вызовы внутри него', () => {
   const call = '<tool_call><function=get_fund_details><parameter=query>LQDT</parameter></function></tool_call>';
@@ -8,6 +8,14 @@ test('принимает вызов после внутреннего рассу
   assert.deepEqual(parseToolCall(`<think>Проверю фонд.</think>${call}`), { name: 'get_fund_details', params: { query: 'LQDT' } });
   assert.throws(() => parseToolCall(`${call}</think>${call}`));
   assert.throws(() => parseToolCall(`Рассуждение</think>${call}${call}`));
+});
+test('последовательность проверяется целиком до исполнения', () => {
+  const first = '<tool_call><function=get_fund_details><parameter=query>LQDT</parameter></function></tool_call>';
+  const second = '<tool_call><function=get_fund_details><parameter=query>SBMM</parameter></function></tool_call>';
+  assert.deepEqual(parseToolCalls(`${first}\n${second}`).map(call => call.params.query), ['LQDT','SBMM']);
+  assert.throws(() => parseToolCalls(`${first}<tool_call><function=delete></function></tool_call>`));
+  assert.throws(() => parseToolCalls(`${first} лишний текст ${second}`));
+  assert.throws(() => parseToolCalls(first.repeat(6)));
 });
 const p = (key, value) => `<parameter=${key}>\n${value}\n</parameter>`;
 assert.deepEqual(parseCall(wrap(p('goal','preserve') + p('horizon','short'))), { goal:'preserve', horizon:'short' });

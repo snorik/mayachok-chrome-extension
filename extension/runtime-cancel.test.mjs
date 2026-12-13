@@ -25,5 +25,15 @@ test('остановка генерации освобождает worker и р�
   assert.equal(workers[1].last.action, 'prepare');
   workers[1].onmessage({ data: { id: workers[1].last.id, result: { phase: 'starting' } } });
   assert.equal((await retry).result.phase, 'starting');
+  const nativeTimeout = globalThis.setTimeout;
+  let expire;
+  globalThis.setTimeout = (fn, ms, ...args) => { if (ms === 120000) { expire = fn; return {}; } return nativeTimeout(fn, ms, ...args); };
+  let slow;
+  try { slow = send('generate'); } finally { globalThis.setTimeout = nativeTimeout; }
+  assert.equal(typeof expire, 'function');
+  expire();
+  assert.match((await slow).error, /превышено время ожидания/);
+  assert.equal(workers[1].terminated, true);
+  assert.equal((await send('state')).result.error, 'interrupted');
   delete globalThis.Worker; delete globalThis.chrome;
 });

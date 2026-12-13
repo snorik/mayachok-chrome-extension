@@ -53,6 +53,8 @@ export function createModelRuntime({ load, clearFiles, publish = () => {} }) {
       generating = true;
       try { return await model(prompt, options); }
       catch (error) {
+        // Отказ при неоднозначном вызове не означает потерю экземпляра модели.
+        if (error?.code === 'CLARIFY') throw error;
         try { await model.dispose(); } catch { /* Устройство могло быть потеряно. */ }
         model = null;
         update({ phase: 'error', error: 'resources' });

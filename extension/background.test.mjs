@@ -70,7 +70,7 @@ test('Координатор: граница сайта, подготовка т
   chrome.runtime.onStartup.fire(); await settle();
   assert.equal(loads, 3);
   fail = false;
-  console.log(JSON.stringify(await command("retry", true)), loads, created, JSON.stringify(stored), panel);
+  await command('retry', true);
   assert.equal(loads, 4);
   delete globalThis.chrome;
 });

@@ -13,5 +13,13 @@
         "reason": "Цвет фона #edebe6 взят с сайта finmayak.com по запросу пользователя согласовать оформление панели с сайтом."
       }
     ]
-  }
+  },
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
+  },
+  "buildPath": "code"
 }

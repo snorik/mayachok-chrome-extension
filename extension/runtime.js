@@ -4,10 +4,13 @@ let sequence = 0;
 const pending = new Map();
 let state = { phase: 'idle' };
 let generationId = null;
+let generationTimer = null;
+const GENERATION_TIMEOUT_MS = 120_000;
+function clearGeneration() { generationId = null; clearTimeout(generationTimer); generationTimer = null; }
 function publish() { void chrome.runtime.sendMessage({ target: 'runtime-state', state }).catch(() => {}); }
 function stopGeneration(message) {
   if (generationId === null) return false;
-  generationId = null;
+  clearGeneration();
   worker.terminate();
   for (const respond of pending.values()) respond({ error: message });
   pending.clear();
@@ -24,11 +27,11 @@ function startWorker() {
     const request = pending.get(data.id);
     if (!request) return;
     pending.delete(data.id);
-    if (data.id === generationId) generationId = null;
+    if (data.id === generationId) clearGeneration();
     request(data.error ? { error: data.error } : { result: data.result });
   };
   worker.onerror = () => {
-    generationId = null;
+    clearGeneration();
     failed = true;
     state = { phase: 'error', error: 'resources' };
     for (const respond of pending.values()) respond({ error: 'Не удалось запустить модель. Повторите попытку.' });
@@ -50,6 +53,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.action === 'generate') {
     if (generationId !== null) { pending.delete(id); respond({ error: 'Модель уже готовит ответ.' }); return; }
     generationId = id;
+    generationTimer = setTimeout(() => stopGeneration('Подготовка ответа остановлена: превышено время ожидания. Повторите запуск модели.'), GENERATION_TIMEOUT_MS);
   }
   worker.postMessage({ ...message, id });
   return true;
