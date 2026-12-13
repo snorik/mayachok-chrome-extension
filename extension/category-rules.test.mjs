@@ -1,6 +1,14 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {GROUPS} from './groups.mjs';import {routeCategories,describeGuidance} from './category-rules.mjs';
 const base={goal:'preserve',amount:100000,horizon:'short',horizon_months:3,currency:'RUB',risk:'accept',risk_loss_percent:1,liquidity:'by_date'};
+test('При неполных условиях предлагает пример и не выдумывает профиль',()=>{
+ const state={amount:50000,currency:'RUB'};
+ const result=describeGuidance(state);
+ assert.match(result.text,/покажи фонды денежного рынка/);
+ assert.match(result.text,/не вывод о том, что они вам подходят/);
+ assert.equal(result.route.status,'clarify');
+ assert.deepEqual(state,{amount:50000,currency:'RUB'});
+});
 test('Все 16 групп доступны для прямого изучения',()=>{assert.equal(Object.keys(GROUPS).length,16);for(const group of Object.keys(GROUPS))assert.deepEqual(routeCategories({...base,group}).groups,[GROUPS[group]]);});
 test('Короткий рублёвый и юаневый сценарии не смешиваются; другие валюты не подменяются',()=>{
  assert.deepEqual(routeCategories(base).groups,[GROUPS.money_rub]);assert.deepEqual(routeCategories({...base,currency:'CNY'}).groups,[GROUPS.money_cny]);assert.deepEqual(routeCategories({...base,currency:'USD'}).groups,[]);

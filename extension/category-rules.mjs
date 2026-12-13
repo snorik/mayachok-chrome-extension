@@ -47,7 +47,10 @@ export function describeGuidance(state, catalog = [], holdingsMessage = null) {
   if (state.risk_loss_amount != null) lines.push(`Обсуждаемый допустимый убыток: ${state.risk_loss_amount.toLocaleString('ru-RU')} ${currencyLabel(state.risk_loss_currency)}. Это не гарантия предела.`);
   if (state.holdings?.length) lines.push(`Сообщённые имеющиеся вложения:\n${state.holdings.map(h=>`${h.query}: ${h.amount == null ? 'сумма неизвестна' : `${h.amount.toLocaleString('ru-RU')} ${currencyLabel(h.currency)}`}`).join('\n')}. Это ваши сведения, не текущая оценка брокерского счёта.`);
   if (holdingsMessage) lines.push(holdingsMessage);
-  if (route.status === 'clarify') lines.push(route.question);
+  if (route.status === 'clarify') {
+    lines.push('Можем начать с обзора: фонды денежного рынка, облигаций и акций устроены по-разному и по-разному реагируют на изменения рынка. Например, я могу показать фонды денежного рынка и помочь разобраться в их расходах и рисках. Это варианты для знакомства, а не вывод о том, что они вам подходят.');
+    lines.push(`${route.question} Если пока не знаете, просто напишите «покажи фонды денежного рынка» — начнём с примера.`);
+  }
   else {
     lines.push(...route.reasons);
     if (route.groups.length) lines.push(`Направления изучения:\n${route.groups.map(g=>`• ${g}`).join('\n')}`);

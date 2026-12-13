@@ -60,7 +60,7 @@ export function numericEvidence(text, unit = 'all') {
   const values = new Set();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
     const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const after = normalized.slice(m.index+m[0].length).trimStart();
-    const scale = /^(тыс|тысяч)/.test(after) ? 1000 : /^(млн|миллион)/.test(after) ? 1e6 : 1;
+    const scale = /^(?:тыс|тысяч|к(?=\s|руб|₽|$))/u.test(after) ? 1000 : /^(млн|миллион)/.test(after) ? 1e6 : 1;
     if (unit === 'months') {
       if (/^(месяц|мес\.?)/.test(after)) values.add(n);
       else if (/^(год|года|лет)/.test(after)) values.add(n * 12);
