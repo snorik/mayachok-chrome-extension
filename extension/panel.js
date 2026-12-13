@@ -1,5 +1,6 @@
 import { checkPreferenceEvidence } from './preferences.mjs';
 import { simpleInvestmentAmount } from './conversation.mjs';
+import { studyAdvice } from './study-advice.mjs';
 import { routeCategories, describeGuidance } from './category-rules.mjs';
 import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from './answer-status.mjs';
@@ -226,6 +227,22 @@ $('#form').addEventListener('submit', async (event) => {
       awaitingConfirmation = false;
       preferences = checkPreferenceEvidence({ amount: simpleInvestmentAmount(question) }, question, preferences);
       answer = describeGuidance(preferences).text.replace(/^Сообщённая сумма: [^\n]+/u, `Сообщённая сумма: ${preferences.amount.toLocaleString('ru-RU')} ₽.`);
+    } else if (/^\s*(?:(?:что\s+бы\s+ты|что\s+ты|что\s+вы|что\s+бы\s+вы)\s+посоветовал(?:и)?|почему\s+(?:ты\s+советуешь\s+)?этот(?:\s+фонд)?)\s*[?!.,]*\s*$/iu.test(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      const last = messages.filter(message => message.role === 'assistant').at(-1)?.content || '';
+      const afterComparison = /^(?:Сравнение внутри группы на |Для начала изучения среди показанных)/u.test(last);
+      let candidates = [];
+      if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3) {
+        setWork(describeTool('get_funds'));
+        const catalog = await readCatalog();
+        candidates = suggestionFunds.map(fund => catalog.find(item => item.id === fund.id)).filter(Boolean);
+        if (candidates.length !== suggestionFunds.length) candidates = [];
+        transient = true;
+      }
+      const advice = studyAdvice(candidates, preferences);
+      answer = advice.text;
+      nextSuggestions = candidates;
     } else {
       pendingConditional = null;
       awaitingConfirmation = false;
