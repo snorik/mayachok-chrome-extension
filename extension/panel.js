@@ -5,7 +5,7 @@ import { routeCategories, describeGuidance } from './category-rules.mjs';
 import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from './answer-status.mjs';
 import { readSite } from './site-operation.mjs';
-import { describeComparison } from './comparison-result.mjs';
+import { describeComparison, describeComparisonRisk } from './comparison-result.mjs';
 import { isFinmayak, fundIdFromUrl } from './site-context.mjs';
 import { fetchFundDetails } from './fund-details.mjs';
 import { resolveDetailsFund, resolveMentionedFund, describeFundDetails } from './fund-details-tool.mjs';
@@ -221,6 +221,14 @@ $('#form').addEventListener('submit', async (event) => {
         }
         answer = describeComparison({ comparison, selected, fallback });
         nextSuggestions = selected;
+        setWork(describeTool('get_fund_details'));
+        const risks = await readSite(async context => {
+          const results = await Promise.allSettled(selected.map(fund => fetchFundDetails({ ...context, id:fund.id })));
+          await context.ensureSite();
+          return results.map((result,index) => result.status === 'fulfilled' ? result.value : { name:selected[index].name, url:selected[index].url, analytics:{ value:null } });
+        });
+        answer += `\n\n${describeComparisonRisk(risks)}`;
+        nextLinks = risks.flatMap(fundSectionLinks);
       }
     } else if (simpleInvestmentAmount(question) !== null) {
       pendingConditional = null;

@@ -10,3 +10,15 @@ export function describeComparison({ comparison, selected, fallback }) {
         const lines = selected.map(describeFund);
         return [intro, ...lines].join('\n\n');
 }
+
+export function describeComparisonRisk(details) {
+  if (!Array.isArray(details) || !details.length) return 'Свежие показатели риска выбранных фондов недоступны; проверить их можно в карточках фондов.';
+  const pct = value => Number.isFinite(value) ? `${(value * 100).toLocaleString('ru-RU', { maximumFractionDigits:2 })}%` : 'нет данных';
+  const rows = details.map(fund => {
+    const windows = fund.analytics?.value?.windows || {};
+    const months = Object.keys(windows).filter(key => /^[1-9]\d*$/u.test(key)).map(Number).sort((a,b) => b-a)[0];
+    const risk = months && windows[months];
+    return risk ? `${fund.name}: окно ${months} мес., дата ${fund.analytics.asOf || 'неизвестна'}; волатильность ${pct(risk.volatility)}, максимальная месячная просадка ${pct(risk.max_drawdown)}. ${fund.url}` : `${fund.name}: показатели риска недоступны. ${fund.url}`;
+  });
+  return ['Доступные исторические показатели риска:', ...rows, 'Окна и даты могут различаться; их нельзя автоматически сопоставлять. Месячная просадка не показывает внутримесячные изменения и не ограничивает будущий убыток.'].join('\n');
+}
