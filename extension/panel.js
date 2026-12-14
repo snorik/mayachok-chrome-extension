@@ -230,6 +230,30 @@ $('#form').addEventListener('submit', async (event) => {
         answer += `\n\n${describeComparisonRisk(risks)}`;
         nextLinks = risks.flatMap(fundSectionLinks);
       }
+    } else if (/^\s*как\s+в\s+прошлом\s+менялись\s+бы\s+\d+(?:[.,]\d+)?\s*(?:тысяч[а-яё]*|тыс\.?|млн\.?)\s*(?:руб(?:лей|ля|ль)?\.?)?\s+за\s+(?:\d+|один|два|две|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|год(?:а)?|лет)\s*[?!.,]*\s*$/iu.test(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      const id = fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null);
+      const amounts = [...numericEvidence(question, 'money')], periods = [...numericEvidence(question, 'months')];
+      if (!id || amounts.length !== 1 || periods.length !== 1) answer = 'Уточните фонд, сумму и длительность исторического периода.';
+      else {
+        transient = true;
+        answer = await readSite(async context => {
+          setWork(describeTool('get_funds'));
+          const catalog = await fetchCatalog(context);
+          const fund = catalog.find(item => item.id === id);
+          if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
+          const params = { query:fund.ticker || fund.name, amount:amounts[0], months:periods[0] };
+          validateHistoricalCall(params, question);
+          validateHistoricalFund(fund, params.query, question, { siteUrl, contextFunds:suggestionFunds });
+          setWork(describeTool('get_fund_details'));
+          const details = await fetchFundDetails({ ...context, id });
+          setWork(describeTool('historical_windows'));
+          nextSuggestions = [fund];
+          const assumption = /руб|₽|\bRUB\b/iu.test(question) ? '' : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.\n\n';
+          return assumption + describeHistoricalWindows(details, params.amount, params.months);
+        });
+      }
     } else if (/^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
