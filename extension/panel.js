@@ -1,5 +1,5 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { simpleInvestmentAmount, isCombinedFundResearch } from './conversation.mjs';
+import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch } from './conversation.mjs';
 import { studyAdvice } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
@@ -49,6 +49,7 @@ let clearingChat = false;
 let preferences = {};
 let awaitingConfirmation = false;
 let pendingConditional = null;
+let pendingFundResearch = null;
 let onSite = false;
 let siteEpoch = 0;
 let siteTabId = null;
@@ -163,11 +164,12 @@ function render() {
 }
 
 // Записи каталога и результаты сравнения существуют только в текущем сеансе.
-async function save() { await chrome.storage.local.set({ messages: messages.filter((message) => !message.transient), preferences, awaitingConfirmation, pendingConditional }); }
-chrome.storage.local.get(['messages', 'preferences', 'awaitingConfirmation', 'pendingConditional']).then((stored) => {
+async function save() { await chrome.storage.local.set({ messages: messages.flatMap(message => !message.transient ? [message] : message.persistentContent ? [{ role:'assistant', content:message.persistentContent, verified:true }] : []), preferences, awaitingConfirmation, pendingConditional, pendingFundResearch }); }
+chrome.storage.local.get(['messages', 'preferences', 'awaitingConfirmation', 'pendingConditional', 'pendingFundResearch']).then((stored) => {
   preferences = validPreferences(stored.preferences);
   const pending = stored.pendingConditional;
   pendingConditional = pending && typeof pending.question === 'string' && pending.question.length <= 2000 && pending.params && ['amount', 'rate_percent', 'months'].every(key => typeof pending.params[key] === 'number' && Number.isFinite(pending.params[key])) ? pending : null;
+  pendingFundResearch = validPendingFundResearch(stored.pendingFundResearch);
   awaitingConfirmation = stored.awaitingConfirmation === true && preferences.risk === 'accept' && !preferences.hard_loss_limit && nextStep(preferences) === null;
   if (Array.isArray(stored.messages)) {
     messages = stored.messages.filter((m) => typeof m.content === 'string' && (m.role === 'user' || (m.role === 'assistant' && m.verified === true && !/^(Актуальный каталог ФинМаяка|Сравнение внутри группы на )/.test(m.content))));
@@ -190,6 +192,9 @@ $('#form').addEventListener('submit', async (event) => {
   const preferencesBefore = structuredClone(preferences);
   const question = $('#question').value.trim();
   if (!question) return;
+  const pendingBefore = pendingFundResearch;
+  const researchFollowup = Boolean(pendingBefore) && /^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(question);
+  if (!researchFollowup) pendingFundResearch = null;
   busy = true;
   const submit = $('#form button');
   submit.disabled = true;
@@ -207,6 +212,7 @@ $('#form').addEventListener('submit', async (event) => {
     let nextSuggestions = [];
     let nextLinks = [];
     let fundDescriptions = [];
+    let persistentContent = null;
     if (/^\s*(?:привет|здравствуй(?:те)?|добрый\s+(?:день|вечер)|доброе\s+утро)[!.?\s]*$/iu.test(question)) {
       answer = 'Привет! Я Маячок. Помогу разобраться в фондах и спокойно сравнить варианты. Что хотите узнать?';
     } else if (pendingConditional && /пополнени|расход/i.test(question)) {
@@ -311,9 +317,9 @@ $('#form').addEventListener('submit', async (event) => {
           return describeSimpleFundDetails(details);
         });
       }
-    } else if (/^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(question) && messages.filter(message => message.role === 'assistant').at(-1)?.content.includes('Исторический расчёт пока не выполнен:')) {
+    } else if (researchFollowup) {
       const match = /^\s*(?:для\s+)?([A-Z]{2,6})\s+с\s+(\d{4}-(?:0[1-9]|1[0-2]))\s+по\s+(\d{4}-(?:0[1-9]|1[0-2]))/iu.exec(question);
-      const original = messages.filter(message => message.role === 'user').at(-2)?.content || '';
+      const original = pendingBefore;
       const amounts = [...numericEvidence(original, 'money')];
       if (amounts.length !== 1) throw new Error('Уточните сумму исторического расчёта.');
       const params = { query:match[1].toUpperCase(), amount:amounts[0], from_month:match[2], to_month:match[3] };
@@ -333,6 +339,12 @@ $('#form').addEventListener('submit', async (event) => {
         const assumption = /руб|₽|\bRUB\b/iu.test(original) ? '' : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.\n\n';
         return assumption + describeHistoricalPeriod(details, params.amount, params.from_month, params.to_month);
       });
+      if (nextSuggestions.length) {
+        pendingFundResearch = null;
+        persistentContent = 'Исторический расчёт выполнен. Его показатели не сохраняются; запросите расчёт ещё раз, чтобы получить свежие данные.';
+      } else {
+        persistentContent = 'Не удалось однозначно определить фонд. Уточните тикер и месяцы ещё раз.';
+      }
     } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question) || isCombinedFundResearch(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
@@ -360,7 +372,11 @@ $('#form').addEventListener('submit', async (event) => {
           nextLinks = risks.flatMap(fundSectionLinks);
         }
       }
-      if (historicalRequest) answer += '\n\nИсторический расчёт пока не выполнен: укажите тикер фонда и начальный и конечный месяцы. Например: «для LQDT с 2025-01 по 2025-12».';
+      if (historicalRequest) {
+        persistentContent = 'Исторический расчёт пока не выполнен: укажите тикер фонда и начальный и конечный месяцы. Например: «для LQDT с 2025-01 по 2025-12».';
+        pendingFundResearch = question;
+        answer += `\n\n${persistentContent}`;
+      }
     } else if (/^\s*(?:а\s+)?если\s+деньги\s+понадобятся\s+раньше\s*[?!.,]*\s*$/iu.test(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
@@ -654,7 +670,7 @@ $('#form').addEventListener('submit', async (event) => {
     await requireSite(epoch);
     setWork(describeTool('prepare'));
     suggestionFunds = nextSuggestions;
-    messages.push({ role: 'assistant', content: answer, verified: true, transient, funds: transient ? nextSuggestions : [], fundDescriptions: transient ? fundDescriptions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
+    messages.push({ role: 'assistant', content: answer, verified: true, transient, persistentContent, funds: transient ? nextSuggestions : [], fundDescriptions: transient ? fundDescriptions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
     await save();
     render();
     endWork();
@@ -663,6 +679,7 @@ $('#form').addEventListener('submit', async (event) => {
     preferences = preferencesBefore;
     awaitingConfirmation = false;
     pendingConditional = null;
+    if (researchFollowup) pendingFundResearch = pendingBefore;
     const known = ['Подготовка ответа остановлена', 'Не удалось подтвердить число', 'Уточните', 'Подробности фонда недоступны', 'Формат подробностей фонда', 'Данные рынка недоступны', 'Формат данных рынка', 'Данные групп фондов недоступны', 'Формат групп фондов', 'Данные управляющих компаний неоднозначны', 'Данные управляющей компании недоступны', 'Формат данных управляющей компании', 'Запрос подробностей прерван', 'Откройте «ФинМаяк»', 'Проверка прервана', 'Каталог недоступен', 'Формат каталога', 'Неполные данные', 'Некорректные данные', 'Каталог изменился', 'Каталог загружен не полностью', 'Чтобы сравнивать показатели', 'Недостаточно данных о доходности'];
     const message = (error?.message?.startsWith('Уточните') ? doubtFallback(question) : null) || (typeof error?.message === 'string' && known.some((prefix) => error.message.startsWith(prefix)) ? error.message : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
     suggestionFunds = [];
@@ -684,7 +701,7 @@ $('#clear-chat').addEventListener('click', async () => {
   clearingChat = true;
   $('#clear-chat').disabled = true;
   $('#form button').disabled = true;
-  try { await chrome.storage.local.remove(['messages', 'preferences', 'awaitingConfirmation', 'pendingConditional']); messages = []; suggestionFunds = []; preferences = {}; awaitingConfirmation = false; pendingConditional = null; render(); hints.set(getHints()); $('#settings-status').textContent = 'История диалога удалена.'; }
+  try { await chrome.storage.local.remove(['messages', 'preferences', 'awaitingConfirmation', 'pendingConditional', 'pendingFundResearch']); messages = []; suggestionFunds = []; preferences = {}; awaitingConfirmation = false; pendingConditional = null; pendingFundResearch = null; render(); hints.set(getHints()); $('#settings-status').textContent = 'История диалога удалена.'; }
   catch { $('#settings-status').textContent = 'Не удалось удалить историю.'; }
   finally { clearingChat = false; $('#clear-chat').disabled = false; await refreshSite(); }
 });
