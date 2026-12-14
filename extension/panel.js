@@ -16,6 +16,7 @@ import { isRiskQuestion, checkedAnswer, doubtFallback, LIMIT_TEXT } from './risk
 import { tool, getFundsTool, getFundDetailsTool, parseToolCalls, calledName, nextStep, GROUPS, validPreferences, withoutThinking } from './intent.mjs';
 import { compareFunds, similarFunds } from './comparison.mjs';
 import { queryFunds, describeFund, checkFundQueryEvidence } from './fund-query.mjs';
+import { splitFundCards } from './fund-cards.mjs';
 import { selectFundsTool, parseSelection } from './select-funds.mjs';
 import { holdingAllocation } from './calculations.mjs';
 import { fundLinks, fundSectionLinks, splitFundLinks } from './trusted-links.mjs';
@@ -135,12 +136,23 @@ function render() {
     const author = document.createElement('strong');
     author.textContent = message.role === 'user' ? 'Вы' : 'Маячок';
     item.append(author);
-    const parts = message.role === 'assistant' ? splitFundLinks(message.content, message.links) : [{ text: message.content, href: null }];
+    const appendText = (target, text) => {
+    const parts = message.role === 'assistant' ? splitFundLinks(text, message.links) : [{ text, href: null }];
     for (const part of parts) {
       if (part.href) {
         const labels = { '#chart': 'Доходность фонда', '#mrar': 'Рейтинг фонда', '#costs': 'Расходы фонда', '#holdings': 'Состав фонда', '#analytics': 'Аналитика фонда', '#flows': 'Приток и отток средств' };
-        const link = document.createElement('a'); link.href = part.href; link.textContent = labels[new URL(part.href).hash] || (part.href.includes('/funds/') ? 'Страница фонда в ФинМаяке' : part.href.includes('/groups') ? 'Группа фондов в ФинМаяке' : part.href.includes('/market') ? 'Рынок фондов в ФинМаяке' : part.href.includes('/companies/') ? 'Управляющая компания в ФинМаяке' : 'Справка ФинМаяка'); link.target = '_blank'; link.rel = 'noopener noreferrer'; item.append(link);
-      } else item.append(document.createTextNode(part.text));
+        const link = document.createElement('a'); link.href = part.href; link.textContent = labels[new URL(part.href).hash] || (part.href.includes('/funds/') ? 'Страница фонда в ФинМаяке' : part.href.includes('/groups') ? 'Группа фондов в ФинМаяке' : part.href.includes('/market') ? 'Рынок фондов в ФинМаяке' : part.href.includes('/companies/') ? 'Управляющая компания в ФинМаяке' : 'Справка ФинМаяка'); link.target = '_blank'; link.rel = 'noopener noreferrer'; target.append(link);
+      } else target.append(document.createTextNode(part.text));
+    }
+    };
+    for (const part of splitFundCards(message.content, message.funds)) {
+      if (!part.card) { appendText(item, part.text); continue; }
+      const card = document.createElement('section'); card.className = 'fund-card';
+      const title = document.createElement('h3'); title.textContent = part.card[0]; card.append(title);
+      for (const line of part.card.slice(1)) {
+        const row = document.createElement('p'); row.className = 'fund-card-row'; appendText(row, line); card.append(row);
+      }
+      item.append(card);
     }
     container.append(item);
   }
@@ -632,7 +644,7 @@ $('#form').addEventListener('submit', async (event) => {
     await requireSite(epoch);
     setWork(describeTool('prepare'));
     suggestionFunds = nextSuggestions;
-    messages.push({ role: 'assistant', content: answer, verified: true, transient, links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
+    messages.push({ role: 'assistant', content: answer, verified: true, transient, funds: transient ? nextSuggestions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
     await save();
     render();
     endWork();
