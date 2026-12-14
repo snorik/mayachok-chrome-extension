@@ -145,11 +145,11 @@ function render() {
       } else target.append(document.createTextNode(part.text));
     }
     };
-    for (const part of splitFundCards(message.content, message.funds)) {
+    for (const part of splitFundCards(message.content, message.funds, message.fundDescriptions)) {
       if (!part.card) { appendText(item, part.text); continue; }
       const card = document.createElement('section'); card.className = 'fund-card';
       const title = document.createElement('h3'); title.textContent = part.card[0]; card.append(title);
-      for (const line of part.card.slice(1)) {
+      for (const line of part.card.slice(1).flatMap(line => line.split(/(?<=\.) (?=[А-ЯЁ])/u))) {
         const row = document.createElement('p'); row.className = 'fund-card-row'; appendText(row, line); card.append(row);
       }
       item.append(card);
@@ -203,6 +203,7 @@ $('#form').addEventListener('submit', async (event) => {
     let transient = false;
     let nextSuggestions = [];
     let nextLinks = [];
+    let fundDescriptions = [];
     if (/^\s*(?:привет|здравствуй(?:те)?|добрый\s+(?:день|вечер)|доброе\s+утро)[!.?\s]*$/iu.test(question)) {
       answer = 'Привет! Я Маячок. Помогу разобраться в фондах и спокойно сравнить варианты. Что хотите узнать?';
     } else if (pendingConditional && /пополнени|расход/i.test(question)) {
@@ -433,7 +434,11 @@ $('#form').addEventListener('submit', async (event) => {
           return { selected, details };
         });
         if (result.message) answer = result.message;
-        else { answer = call.name === 'compare_fund_holdings' ? `${describeIssuerOverlap(disclosedIssuerOverlap(result.details))}\nНе является инвестиционной рекомендацией` : describeNamedComparison(result.details); nextSuggestions = result.selected; }
+        else {
+          answer = call.name === 'compare_fund_holdings' ? `${describeIssuerOverlap(disclosedIssuerOverlap(result.details))}\nНе является инвестиционной рекомендацией` : describeNamedComparison(result.details);
+          if (call.name === 'compare_named_funds') fundDescriptions.push(...answer.split('\n\n').slice(1, 1 + result.details.length));
+          nextSuggestions = result.selected;
+        }
         transient = true;
       } else if (call?.name === 'get_company_details') {
         setWork(describeTool('get_funds'));
@@ -644,7 +649,7 @@ $('#form').addEventListener('submit', async (event) => {
     await requireSite(epoch);
     setWork(describeTool('prepare'));
     suggestionFunds = nextSuggestions;
-    messages.push({ role: 'assistant', content: answer, verified: true, transient, funds: transient ? nextSuggestions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
+    messages.push({ role: 'assistant', content: answer, verified: true, transient, funds: transient ? nextSuggestions : [], fundDescriptions: transient ? fundDescriptions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
     await save();
     render();
     endWork();

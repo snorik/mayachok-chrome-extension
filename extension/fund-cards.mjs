@@ -1,8 +1,8 @@
 import { describeFund } from './fund-query.mjs';
 
 // Only replace complete, deterministic descriptions produced from this response's data.
-export function splitFundCards(content, funds = []) {
-  const descriptions = funds.map(fund => describeFund(fund));
+export function splitFundCards(content, funds = [], extraDescriptions = []) {
+  const descriptions = [...funds.map(fund => describeFund(fund)), ...extraDescriptions].filter(text => typeof text === 'string' && text.length > 0);
   const parts = [];
   let rest = content;
   while (rest) {
