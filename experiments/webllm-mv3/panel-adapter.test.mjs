@@ -21,6 +21,7 @@ test('обычная реплика без инструмента может п�
  expect(request.extra_body.enable_thinking).toBe(false);
  expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
  expect(isCasualQuestion('Какой фонд выбрать?')).toBe(false);
+ expect(isCasualQuestion('Как относишься к депозитам?')).toBe(false);
  await expect(generatePanelCall(engine,[{role:'user',content:'Куда вложить 50 тысяч?'}],{tools:[update,tool]}, {choose:async()=>['clarify']})).rejects.toThrow('Уточните');
 });
 test('точное исправление неоднозначного имеющегося фонда сохраняет остальные вложения', async () => {
