@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { generatePanelCall, serializeCall } from './panel-adapter.mjs';
+import { generatePanelCall, serializeCall, isCasualQuestion } from './panel-adapter.mjs';
 import { parseToolCall, parseToolCalls } from '../../extension/intent.mjs';
 
 const tool = { type:'function', function:{ name:'get_fund_details', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } };
@@ -10,6 +10,17 @@ test('обычный разговор возвращает текст модел
   expect(await answer('Всё хорошо, спасибо! Чем могу помочь?')).toBe('Всё хорошо, спасибо! Чем могу помочь?');
   expect(await answer('Доходность будет 20%.')).toContain('Спасибо, что спросили');
   expect(await answer('Читайте https://example.com')).toContain('Спасибо, что спросили');
+});
+test('обычная реплика без инструмента может получить разговорный ответ, финансовый вопрос не переходит в этот путь', async () => {
+ let request;
+ const engine={chat:{completions:{create:async options=>{request=options;return {choices:[{finish_reason:'stop',message:{content:'Я здесь и с радостью поболтаю.'}}]};}}}};
+ const update={type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+ const result=await generatePanelCall(engine,[{role:'user',content:'Расскажи о себе'}],{tools:[update,tool]}, {choose:async()=>['clarify']});
+ expect(result[0].generated_text[0].content).toBe('Я здесь и с радостью поболтаю.');
+ expect(request.extra_body.enable_thinking).toBe(false);
+ expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
+ expect(isCasualQuestion('Какой фонд выбрать?')).toBe(false);
+ await expect(generatePanelCall(engine,[{role:'user',content:'Куда вложить 50 тысяч?'}],{tools:[update,tool]}, {choose:async()=>['clarify']})).rejects.toThrow('Уточните');
 });
 test('точное исправление неоднозначного имеющегося фонда сохраняет остальные вложения', async () => {
   const previous = { holdings:[{query:'LQDT'},{query:'фонд российских акций'}] };

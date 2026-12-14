@@ -3,6 +3,10 @@ import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
 import { validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
+// Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
+export function isCasualQuestion(question) {
+  return typeof question === 'string' && question.length <= 500 && !/[\d%₽$€]|https?:|www\.|(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])|фонд|инвест|акци|облигац|бирж|рынок|доход|прибыл|процент|рубл|деньг|капитал|накоплен|сбереж|портфел|курс|валют|риск|убыт|потер|вклад|банка|банке|брокер|па[йяе]|комисси|расход|ставк|цен[аыуе]|стоимост|налог|дивиденд|гарант|сравн|влож|куп|прода|выгод|распредел|стратег|совет|лучше|сколько/iu.test(question);
+}
 async function checkedStep(action) {
   try { return await action(); }
   catch (error) {
@@ -30,12 +34,12 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   const tools = options?.tools;
   const question = messages?.at(-1)?.content;
   if (Array.isArray(tools) && tools.length === 0 && typeof question === 'string') {
-    const result = await engine.chat.completions.create({ messages, temperature: 0.6, max_tokens: 160 });
+    const result = await engine.chat.completions.create({ messages, temperature: 0.6, max_tokens: 160, extra_body:{ enable_thinking:false } });
     const choice = result?.choices?.[0];
     const content = choice?.message?.content?.trim();
     // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
     if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доходност|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск/iu.test(content)) {
-      const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(question) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /что\s+ты\s+умеешь/iu.test(question) ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?' : /кто\s+ты/iu.test(question) ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?' : /спасибо|благодарю/iu.test(question) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : /доброй\s+ночи|пока/iu.test(question) ? 'До встречи! Буду здесь, когда захотите продолжить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
+      const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(question) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /что\s+ты\s+умеешь/iu.test(question) ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?' : /кто\s+ты|расскажи\s+о\s+себе/iu.test(question) ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?' : /спасибо|благодарю/iu.test(question) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : /доброй\s+ночи|пока/iu.test(question) ? 'До встречи! Буду здесь, когда захотите продолжить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
       return [{ generated_text: [{ content: fallback }] }];
     }
     return [{ generated_text: [{ content }] }];
@@ -88,7 +92,15 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       catch { /* При спорном сроке требуется обычная проверка моделью. */ }
     }
   }
-  const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
+  let choice;
+  try { choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question)); }
+  catch (error) {
+    if (error?.code !== 'CLARIFY' || !isCasualQuestion(userMessage)) throw error;
+    choice = ['clarify'];
+  }
+  if (choice?.length === 1 && choice[0] === 'clarify' && isCasualQuestion(userMessage)) {
+    return generatePanelCall(engine, [{role:'system',content:'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски. Не приводи финансовые факты, числа, ссылки и советы.'},{role:'user',content:userMessage}], {tools:[]});
+  }
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
   const selected = [...choice];
   const calls = [], argumentsSeen = [];
