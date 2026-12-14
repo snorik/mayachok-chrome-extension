@@ -137,6 +137,6 @@ export function fundHistoricalWindows(details, amount, months) {
     coverage: observations.length ? { from: observations[0].month, to: observations.at(-1).month } : null,
     payoutLimitation: 'Полнота выплат в месячной истории не подтверждена; результат не является расчётом денежных выплат.',
     expenses: 'Налоги и внешние расходы неизвестны и не учтены; расходы внутри доходности повторно не вычитаются.',
-    rounding: 'денежные суммы округлены до копеек',
+    rounding: 'Денежные суммы округлены до копеек',
   };
 }
