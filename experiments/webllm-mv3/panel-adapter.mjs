@@ -52,6 +52,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (tools.length > 1 && directComparison && directComparison[1].toUpperCase() !== directComparison[2].toUpperCase() && tools.some(item => item.function.name === 'compare_named_funds')) {
     return [{ generated_text:[{ content:serializeCall('compare_named_funds', { first_query:directComparison[1].toUpperCase(), second_query:directComparison[2].toUpperCase() }) }] }];
   }
+  const directDetails = /^\s*(?:объясни(?:те)?|разбери(?:те)?|расскажи(?:те)?\s+о)\s+(?:фонд(?:е)?\s+)?([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(userMessage);
+  if (tools.length > 1 && directDetails && tools.some(item => item.function.name === 'get_fund_details')) {
+    return [{ generated_text:[{ content:serializeCall('get_fund_details', { query:directDetails[1].toUpperCase() }) }] }];
+  }
   const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
   const priorHolding = correction && previous.holdings?.find(holding => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'));
   if (tools.length > 1 && priorHolding && tools.some(item => item.function.name === 'update_preferences')) {
@@ -70,6 +74,19 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     const patch = { liquidity:'flexible' };
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Не сохраняем неподтверждённое условие. */ }
+  }
+  if (tools.length > 1 && /^\s*(?:теперь\s+)?(?:я\s+)?не\s+готов(?:а)?\s+к\s+(?:убытку|потерям|снижению)\s*[.!?]*\s*$/iu.test(userMessage) && tools.some(item => item.function.name === 'update_preferences')) {
+    const patch = { risk:'no' };
+    try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+    catch { /* Не делаем вывод при неоднозначном отрицании. */ }
+  }
+  if (tools.length > 1 && /^\s*(?:нет\s*[,—-]?\s*)?срок\s+до\s+(?:\d+|одного|двух|тр[её]х|четыр[её]х|пяти|шести|десяти|двенадцати)\s+(?:месяц(?:а|ев)?|мес\.?|лет|год(?:а)?)\s*[.!?]*\s*$/iu.test(userMessage) && tools.some(item => item.function.name === 'update_preferences')) {
+    const periods = [...numericEvidence(userMessage, 'months')];
+    if (periods.length === 1) {
+      const patch = { horizon_months:periods[0] };
+      try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+      catch { /* При спорном сроке требуется обычная проверка моделью. */ }
+    }
   }
   const choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question));
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');

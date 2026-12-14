@@ -55,8 +55,8 @@ export function mergePreferences(previous, patch) {
 }
 // Не принимаем числа, отсутствующие в сообщении: модель не назначает сумму и убыток сама.
 export function numericEvidence(text, unit = 'all') {
-  const words = { один:1, одна:1, два:2, две:2, три:3, четыре:4, пять:5, шесть:6, десять:10, двенадцать:12 };
-  const normalized = text.toLowerCase().replace(/\bполгода\b/gu,'6 месяцев').replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|два|две|три|четыре|пять|шесть|десять|двенадцать)(?![а-яё])/gu,m=>String(words[m]));
+  const words = { один:1, одна:1, одного:1, два:2, две:2, двух:2, три:3, трёх:3, трех:3, четыре:4, четырёх:4, четырех:4, пять:5, пяти:5, шесть:6, шести:6, десять:10, десяти:10, двенадцать:12, двенадцати:12 };
+  const normalized = text.toLowerCase().replace(/\bполгода\b/gu,'6 месяцев').replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|одного|два|две|двух|три|трёх|трех|четыре|четырёх|четырех|пять|пяти|шесть|шести|десять|десяти|двенадцать|двенадцати)(?![а-яё])/gu,m=>String(words[m]));
   const values = new Set();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
     const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const after = normalized.slice(m.index+m[0].length).trimStart();

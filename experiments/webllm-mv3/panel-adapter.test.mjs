@@ -34,6 +34,21 @@ test('прямое сравнение двух тикеров не теряет 
   const result = await generatePanelCall({},[{role:'user',content:'Сравни LQDT и SBMX'}],{tools:[comparison,tool]}, {choose:async()=>{throw Error('Для явного сравнения выбор не нужен');}});
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'compare_named_funds',params:{first_query:'LQDT',second_query:'SBMX'}});
 });
+test('прямой запрос о фонде по тикеру не превращается в объяснение общего термина', async () => {
+  const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+  const result = await generatePanelCall({},[{role:'user',content:'Объясни LQDT'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного фонда выбор не нужен');}});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});
+});
+test('исправленный срок с числительным в родительном падеже сохраняется', async () => {
+ const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+ const result=await generatePanelCall({},[{role:'user',content:'Нет, срок до трёх месяцев'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного срока выбор не нужен');}});
+ expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{horizon_months:3}});
+});
+test('прямой отказ от убытка сохраняется как изменение риска', async () => {
+ const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
+ const result=await generatePanelCall({},[{role:'user',content:'Теперь не готов к убытку'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного отказа выбор не нужен');}});
+ expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'update_preferences',params:{risk:'no'}});
+});
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall({}, [{content:'LQDT'}], {tools:[tool]}, { request:async()=>({kind:'call',name:'get_fund_details',params:{query:'LQDT'}}) });
   expect(parseToolCall(output[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});

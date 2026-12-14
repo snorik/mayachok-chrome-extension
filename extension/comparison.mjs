@@ -13,3 +13,11 @@ export function compareFunds(funds, group) {
     .sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id);
   return { group, date: commonDate, total: comparable.length, funds: comparable.slice(0, 3), candidates: comparable };
 }
+
+// «Похожие» здесь означает только общую опубликованную группу; порядок — технический.
+export function similarFunds(funds, reference) {
+  if (!Array.isArray(funds) || !Number.isSafeInteger(reference?.id) || reference.id <= 0 || !isComparableGroup(reference.group)) return { group:reference?.group || null, date:null, funds:[], candidates:[], total:0 };
+  const comparison = compareFunds(funds.filter(fund => fund.id !== reference.id), reference.group);
+  const candidates = comparison.candidates || [];
+  return { ...comparison, funds:candidates.slice(0,2), total:candidates.length };
+}

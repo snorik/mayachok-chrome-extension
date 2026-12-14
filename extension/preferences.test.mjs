@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {validPreferences,decodePreference,mergePreferences,checkPreferenceEvidence,nextStep} from './preferences.mjs';
 import {parseToolCall} from './intent.mjs';
 const base={goal:'preserve',amount:100000,horizon_months:3,horizon:'short',currency:'RUB',risk:'accept',risk_loss_percent:1,liquidity:'by_date'};
+test('склонение числительного подтверждает исправленный срок',()=>{
+ const next=checkPreferenceEvidence({horizon_months:3},'Нет, срок до трёх месяцев',{...base,horizon_months:24,horizon:'long'});
+ assert.equal(next.horizon_months,3); assert.equal(next.amount,100000);
+});
 test('Сумма 50к подтверждается как 50 тысяч без выдуманных условий',()=>{
  const question='У меня есть 50к рублей, куда вложить?';
  assert.deepEqual(checkPreferenceEvidence({amount:50000},question),{amount:50000});

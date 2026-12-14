@@ -12,7 +12,7 @@ import { resolveDetailsFund, resolveMentionedFund, describeFundDetails } from '.
 import { fetchCatalog } from './catalog.mjs';
 import { isRiskQuestion, checkedAnswer, doubtFallback, LIMIT_TEXT } from './risk.mjs';
 import { tool, getFundsTool, getFundDetailsTool, parseToolCalls, calledName, nextStep, GROUPS, validPreferences, withoutThinking } from './intent.mjs';
-import { compareFunds } from './comparison.mjs';
+import { compareFunds, similarFunds } from './comparison.mjs';
 import { queryFunds, describeFund, checkFundQueryEvidence } from './fund-query.mjs';
 import { selectFundsTool, parseSelection } from './select-funds.mjs';
 import { holdingAllocation } from './calculations.mjs';
@@ -230,6 +230,36 @@ $('#form').addEventListener('submit', async (event) => {
         answer += `\n\n${describeComparisonRisk(risks)}`;
         nextLinks = risks.flatMap(fundSectionLinks);
       }
+    } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      if (suggestionFunds.length !== 1) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
+      else {
+        setWork(describeTool('get_funds'));
+        const catalog = await readCatalog();
+        const reference = catalog.find(fund => fund.id === suggestionFunds[0].id);
+        const comparison = similarFunds(catalog, reference);
+        if (comparison.funds.length < 2) answer = 'В той же группе недостаточно фондов с сопоставимыми данными на одну дату. Можно открыть каталог и изучить доступные варианты.';
+        else {
+          const selected = comparison.funds;
+          answer = `Ищу похожие на «${reference.name}» по общей группе каталога. Это не означает одинаковый состав или риск; первые два выбраны по названию, а не как лучшие.\n\n${describeComparison({comparison,selected,alphabetical:true})}`;
+          nextSuggestions = selected;
+          transient = true;
+          setWork(describeTool('get_fund_details'));
+          const risks = await readSite(async context => {
+            const results = await Promise.allSettled(selected.map(fund => fetchFundDetails({ ...context, id:fund.id })));
+            await context.ensureSite();
+            return results.map((result,index) => result.status === 'fulfilled' ? result.value : { name:selected[index].name, url:selected[index].url, analytics:{ value:null } });
+          });
+          answer += `\n\n${describeComparisonRisk(risks)}`;
+          nextLinks = risks.flatMap(fundSectionLinks);
+        }
+      }
+    } else if (/^\s*(?:а\s+)?если\s+деньги\s+понадобятся\s+раньше\s*[?!.,]*\s*$/iu.test(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      answer = 'Тогда важно проверить условия продажи и срок расчётов: у фондов они могут различаться, а стоимость пая может снижаться. Через сколько времени деньги могут понадобиться?';
+      nextSuggestions = suggestionFunds;
     } else if (simpleInvestmentAmount(question) !== null) {
       pendingConditional = null;
       awaitingConfirmation = false;
