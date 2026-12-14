@@ -5,7 +5,7 @@ import { validPreferences, numericEvidence, checkPreferenceEvidence } from '../.
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
 export function isCasualQuestion(question) {
-  return typeof question === 'string' && question.length <= 500 && !/[\d%₽$€]|https?:|www\.|(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])|фонд|инвест|акци|облигац|бирж|рынок|доход|прибыл|процент|рубл|деньг|капитал|накоплен|сбереж|портфел|курс|валют|риск|убыт|потер|вклад|депозит|сч[её]т|банк|брокер|па[йяе]|комисси|расход|ставк|цен[аыуе]|стоимост|налог|дивиденд|гарант|сравн|влож|куп|прода|выгод|распредел|стратег|совет|лучше|сколько|кредит|ипотек|долг|бюджет|пенси|доллар|евро|юан|пиф|крипт|недвиж|золот|инфляц|лекар|болезн|симптом|здоров|доктор|врач|диагноз|закон|юрист|договор|штраф/iu.test(question);
+  return typeof question === 'string' && question.length <= 500 && !/[\d%₽$€]|https?:|www\.|(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])|фонд|инвест|акци|облигац|бирж|рынок|доход|прибыл|процент|рубл|деньг|капитал|накоплен|сбереж|портфел|курс|валют|риск|убыт|потер|вклад|депозит|сч[её]т|банк|брокер|па[йяе]|комисси|расход|ставк|цен[аыуе]|стоимост|налог|дивиденд|гарант|сравн|влож|куп|прода|выгод|распредел|стратег|совет|лучше|сколько|кредит|ипотек|долг|бюджет|пенси|доллар|евро|юан|пиф|крипт|недвиж|золот|инфляц|рост|раст|потенциал|актив|эмитент|компан|диверсиф|ликвид|снижен|просад|над[её]ж|безопас|прогноз|срок|лекар|болезн|симптом|здоров|доктор|врач|диагноз|закон|юрист|договор|штраф/iu.test(question);
 }
 async function checkedStep(action) {
   try { return await action(); }
@@ -107,7 +107,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   }
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
   const selected = [...choice];
-  const calls = [], argumentsSeen = [];
+  const calls = [], argumentsSeen = [], clarifications = [];
   if (selected.length === 1 && selected[0] === 'search_payout_terms' && !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) && /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) && tools.some(tool => tool.function.name === 'get_funds')) selected[0] = 'get_funds';
   // Исторический расчёт гипотетической суммы не сообщает ни портфель,
   // ни условия подбора. Не даём случайному выбору профиля отменить расчёт.
@@ -147,6 +147,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
         verified = { calls:[{ action:'conditions', params:patch }] };
       }
       const patch = Object.assign({}, ...verified.calls.filter(call => ['conditions', 'risk', 'holdings'].includes(call.action)).map(call => call.params));
+      if (Array.isArray(verified.clarifications)) clarifications.push(...verified.clarifications.filter(item => typeof item === 'string'));
       if (!Object.keys(patch).length) throw clarify('Уточните условия: не удалось подтвердить значения.');
       calls.push(serializeCall('update_preferences', patch)); argumentsSeen.push(patch);
       for (const call of verified.calls.filter(call => ['details', 'funds'].includes(call.action) && !selected.includes(call.name))) {
@@ -168,5 +169,5 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     const accepted = argumentsSeen.flatMap(params => [params.query, params.first_query, params.second_query, params.third_query, ...(Array.isArray(params.holdings) ? params.holdings.map(h => h?.query) : [])]).filter(value => typeof value === 'string').map(value => value.toUpperCase());
     if (tickers.some(ticker => !accepted.includes(ticker))) throw clarify('Уточните запрос: не удалось проверить все названные фонды.');
   }
-  return [{ generated_text: [{ content: calls.join('\n') }] }];
+  return [{ generated_text: [{ content: calls.join('\n') }], clarifications:[...new Set(clarifications)] }];
 }

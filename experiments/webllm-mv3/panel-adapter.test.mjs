@@ -22,6 +22,7 @@ test('обычная реплика без инструмента может п�
  expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
  expect(isCasualQuestion('Какой фонд выбрать?')).toBe(false);
  expect(isCasualQuestion('Как относишься к депозитам?')).toBe(false);
+ expect(isCasualQuestion('Какой потенциал роста?')).toBe(false);
  await expect(generatePanelCall(engine,[{role:'user',content:'Куда вложить 50 тысяч?'}],{tools:[update,tool]}, {choose:async()=>['clarify']})).rejects.toThrow('Уточните');
 });
 test('точное исправление неоднозначного имеющегося фонда сохраняет остальные вложения', async () => {
@@ -86,6 +87,7 @@ test('условия собираются из проверенных этапо
   const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
   const output = await generatePanelCall({},[{content:'Контекст: {"conditions":{}}\nПоследнее сообщение: 100000 рублей на три месяца'}],{tools:[prefTool]},{plan:async()=>({calls:[{action:'conditions',params:{amount:100000,horizon_months:3}},{action:'risk',params:{risk:'accept'}}],clarifications:['goal']})});
   expect(parseToolCall(output[0].generated_text[0].content).params).toEqual({amount:100000,horizon_months:3,risk:'accept'});
+  expect(output[0].clarifications).toEqual(['goal']);
 });
 test('простые явные условия сохраняются при отказе модели; смешанный запрос не упрощается', async () => {
   const prefTool = { type:'function', function:{ name:'update_preferences', parameters:{ type:'object', properties:{} } } };
