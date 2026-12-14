@@ -39,7 +39,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     const choice = result?.choices?.[0];
     const content = withoutThinking(choice?.message?.content)?.trim();
     // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
-    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доход|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск|выгод|безопас|над[её]ж|богат|сохран|рынок|актив|банк|вклад|дивиденд|па[йяе]|деньг|капитал|инфляц|валют|тикер|возврат|покуп|продаж|заработ|распредел|лучш|идеальн|оптимальн/iu.test(content)) {
+    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доход|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск|выгод|безопас|над[её]ж|богат|сохран|рынок|актив|банк|вклад|дивиденд|па[йяе]|деньг|капитал|инфляц|валют|тикер|возврат|покуп|продаж|заработ|распредел|лучш|идеальн|оптимальн|(?:тво|ваш)[а-яё]*\s+фонд/iu.test(content)) {
       const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(question) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /что\s+ты\s+умеешь/iu.test(question) ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?' : /кто\s+ты|расскажи\s+о\s+себе/iu.test(question) ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?' : /спасибо|благодарю/iu.test(question) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : /доброй\s+ночи|пока/iu.test(question) ? 'До встречи! Буду здесь, когда захотите продолжить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
       return [{ generated_text: [{ content: fallback }] }];
     }
@@ -104,7 +104,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     choice = ['clarify'];
   }
   if (choice?.length === 1 && choice[0] === 'clarify' && isCasualQuestion(userMessage)) {
-    return generatePanelCall(engine, [{role:'system',content:'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски. Не приводи финансовые факты, числа, ссылки и советы.'},{role:'user',content:userMessage}], {tools:[]});
+    return generatePanelCall(engine, [{role:'system',content:'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.'},{role:'user',content:userMessage}], {tools:[]});
   }
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
   const selected = [...choice];

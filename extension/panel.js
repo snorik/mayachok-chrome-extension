@@ -388,7 +388,7 @@ $('#form').addEventListener('submit', async (event) => {
       const tools = [tool, getFundsTool, getFundDetailsTool, conditionalTool, historicalTool, historicalPeriodTool, sequenceTool, expensesTool, marketTool, payoutSearchTool, groupsTool, companyTool, namedComparisonTool, overlapTool, educationTool];
       await requireSite(epoch);
       const casual = /^\s*(?:(?:привет|здравствуй(?:те)?)\s*[,!.]?\s*)?(?:как\s+(?:твои\s+)?дела|как\s+ты|кто\s+ты|что\s+ты\s+умеешь|спасибо|благодарю|доброй\s+ночи|пока)[!?.,\s]*$/iu.test(question);
-      const conversationPrompt = [{ role: 'system', content: 'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски. Не приводи финансовые факты, числа, ссылки и советы.' }, { role: 'user', content: question }];
+      const conversationPrompt = [{ role: 'system', content: 'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.' }, { role: 'user', content: question }];
       const result = await generator(casual ? conversationPrompt : prompt, { tools: casual ? [] : tools, max_new_tokens: 512, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } });
       await requireSite(epoch);
       const text = result?.[0]?.generated_text?.at(-1)?.content;
