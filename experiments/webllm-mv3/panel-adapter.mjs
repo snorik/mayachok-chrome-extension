@@ -60,6 +60,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (tools.length > 1 && directDetails && tools.some(item => item.function.name === 'get_fund_details')) {
     return [{ generated_text:[{ content:serializeCall('get_fund_details', { query:directDetails[1].toUpperCase() }) }] }];
   }
+  const directMoney = /^\s*покажи(?:те)?\s+(?:все\s+)?фонды\s+денежного\s+рынка\s+в\s+(рублях|юанях)\s*[.!?]*\s*$/iu.exec(userMessage);
+  if (tools.length > 1 && directMoney && tools.some(item => item.function.name === 'get_funds')) {
+    return [{ generated_text:[{ content:serializeCall('get_funds', { group:/^руб/iu.test(directMoney[1]) ? 'money_rub' : 'money_cny' }) }] }];
+  }
   const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
   const priorHolding = correction && previous.holdings?.find(holding => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'));
   if (tools.length > 1 && priorHolding && tools.some(item => item.function.name === 'update_preferences')) {

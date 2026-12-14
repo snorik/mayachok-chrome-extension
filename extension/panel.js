@@ -520,12 +520,13 @@ $('#form').addEventListener('submit', async (event) => {
         if (!Object.keys(call.params).length && /куда\s+(?:мне\s+)?(?:влож|инвест)|как\s+(?:мне\s+)?(?:влож|инвест)/iu.test(question)) {
           answer = 'Давайте разберёмся вместе. Можно начать с фондов денежного рынка, облигаций или акций — у них разные риски. Я могу показать, например, фонды денежного рынка и объяснить, на что смотреть. Когда вам могут понадобиться деньги? Если пока не знаете, напишите «покажи фонды денежного рынка». Стоимость паёв может снижаться.';
         } else {
-        checkFundQueryEvidence(call.params, question);
+        const broadMoney = !call.params.group_name && ['money_rub','money_cny'].includes(call.params.group) && /денежн[а-яё]*\s+рын/iu.test(question) && !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
+        const evidenceParams = broadMoney ? Object.fromEntries(Object.entries(call.params).filter(([key]) => key !== 'group')) : call.params;
+        checkFundQueryEvidence(evidenceParams, question);
         setWork(describeTool('get_funds'));
         const catalog = await readCatalog();
         transient = true;
         const group = call.params.group ? GROUPS[call.params.group] : call.params.group_name || null;
-        const broadMoney = /^Фонд денежного рынка/u.test(group || '') && /денежн[а-яё]*\s+рын/iu.test(question) && !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
         const searchCatalog = broadMoney ? catalog.filter(fund => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group)) : catalog;
         const result = queryFunds(searchCatalog, { group: broadMoney ? null : group, query: call.params.query, sort: call.params.sort });
         if (!result.funds.length) answer = 'В актуальном каталоге нет фондов по указанным условиям.';

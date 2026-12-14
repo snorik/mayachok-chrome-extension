@@ -6,6 +6,9 @@ data[2].isin = 'RU000A10F6R9'; data[2].manager = 'Финам Менеджмен�
 assert.equal(queryFunds(data).funds.length,4);
 assert.equal(queryFunds(data,{query:'lqdt'}).funds[0].id,1);
 assert.doesNotThrow(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди LQDT'));
+assert.throws(() => checkFundQueryEvidence({group:'stocks_small'}, 'Покажи фонды'), /групп/);
+assert.throws(() => checkFundQueryEvidence({group:'money_cny'}, 'Покажи фонды денежного рынка в рублях'), /групп/);
+assert.doesNotThrow(() => checkFundQueryEvidence({group:'money_rub'}, 'Покажи фонды денежного рынка в рублях'));
 assert.throws(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди SBMM'), /названные фонды/);
 assert.throws(() => checkFundQueryEvidence({}, 'Найди LQDT'), /названные фонды/);
 assert.throws(() => checkFundQueryEvidence({query:'LQDT'}, 'Найди LQDT и SBMM'), /названные фонды/);

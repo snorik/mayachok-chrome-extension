@@ -1,4 +1,5 @@
-import { isComparableGroup } from './groups.mjs';
+import { GROUPS, isComparableGroup } from './groups.mjs';
+import { checkPreferenceEvidence } from './preferences.mjs';
 const METRICS = {
   return_1y_desc: ['return1y', -1], return_2y_desc: ['return2y', -1],
   return_3y_desc: ['return3y', -1], return_4y_desc: ['return4y', -1],
@@ -8,6 +9,11 @@ const clean = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase
 
 export function checkFundQueryEvidence(params, question) {
   if (!params || typeof question !== 'string') throw new Error('Уточните параметры поиска фондов.');
+  if (params.group && params.group_name) throw new Error('Уточните одну группу для поиска фондов.');
+  if (params.group) {
+    if (!Object.hasOwn(GROUPS, params.group)) throw new Error('Уточните группу для поиска фондов.');
+    checkPreferenceEvidence({ group:params.group }, question);
+  }
   const tickers = [...new Set((question.match(/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/g) || []).filter(ticker => !['RUB', 'USD', 'EUR', 'CNY', 'ISIN'].includes(ticker)))];
   if (tickers.length > 1 || (tickers.length === 1 && clean(params.query) !== clean(tickers[0]))) throw new Error('Уточните все названные фонды для поиска.');
   for (const key of ['query', 'group_name']) {

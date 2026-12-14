@@ -51,6 +51,11 @@ test('прямой запрос о фонде по тикеру не превр�
   const result = await generatePanelCall({},[{role:'user',content:'Объясни LQDT'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного фонда выбор не нужен');}});
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'get_fund_details',params:{query:'LQDT'}});
 });
+test('запрос списка денежного рынка с явной валютой не превращается в профиль', async () => {
+ const list={type:'function',function:{name:'get_funds',parameters:{type:'object',properties:{}}}};
+ const result=await generatePanelCall({},[{role:'user',content:'Покажи фонды денежного рынка в рублях'}],{tools:[list,tool]}, {choose:async()=>{throw Error('Для явного списка выбор не нужен');}});
+ expect(parseToolCall(result[0].generated_text[0].content)).toEqual({name:'get_funds',params:{group:'money_rub'}});
+});
 test('исправленный срок с числительным в родительном падеже сохраняется', async () => {
  const update = {type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
  const result=await generatePanelCall({},[{role:'user',content:'Нет, срок до трёх месяцев'}],{tools:[update,tool]}, {choose:async()=>{throw Error('Для явного срока выбор не нужен');}});
