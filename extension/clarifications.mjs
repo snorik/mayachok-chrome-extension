@@ -5,8 +5,17 @@ const labels = {
   risk_loss_currency:'валюту возможного снижения', hard_loss_limit:'требование к пределу потерь',
   holdings:'имеющиеся фонды', 'holdings.amount':'сумму имеющегося вложения', 'holdings.currency':'валюту имеющегося вложения',
 };
-export function describeClarifications(fields) {
+export function describeClarifications(fields, question = null) {
   if (!Array.isArray(fields) || !fields.length) return '';
-  const names = [...new Set(fields.map(field => labels[field]).filter(Boolean))];
+  // Не спрашиваем о темах, которых пользователь явно не затрагивал:
+  // модель может ошибочно добавить необязательное поле в вызов инструмента.
+  const relevant = {
+    income_mode: /доход|прибыл|выплат|дивиденд|купон|регуляр|периодич|реинвест/iu,
+    liquidity: /доступ|забра|снять|понадоб|продаж|продать|выйти|выход|срочн|дате|момент/iu,
+    hard_loss_limit: /гарант|предельн|предел|лимит|огранич|защит|нельзя|не\s+допуск|не\s+(?:более|больше|выше)|максим|не.{0,30}(?:убыт|сниж|потер)|потер[а-яё]*\s+больш|строго|худшем\s+случае/iu,
+  };
+  const checked = typeof question === 'string' ? fields.filter(field => !Object.hasOwn(relevant, field) || relevant[field].test(question)) : fields;
+  if (!checked.length) return '';
+  const names = [...new Set(checked.map(field => labels[field]).filter(Boolean))];
   return names.length ? `Не удалось подтвердить ${names.join(', ')}; уточните, пожалуйста. Остальные подтверждённые условия сохранены.` : 'Часть условий не удалось подтвердить; уточните их, пожалуйста. Остальные подтверждённые условия сохранены.';
 }

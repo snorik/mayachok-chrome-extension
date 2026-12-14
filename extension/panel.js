@@ -645,7 +645,7 @@ $('#form').addEventListener('submit', async (event) => {
       anyTransient ||= transient;
       }
       answer = replies.join('\n\n');
-      const clarification = describeClarifications(result?.[0]?.clarifications);
+      const clarification = describeClarifications(result?.[0]?.clarifications, question);
       if (clarification) answer += `\n\n${clarification}`;
       nextSuggestions = [...new Map(combinedFunds.map(fund => [fund.id, fund])).values()];
       nextLinks = [...new Set(combinedLinks)];
