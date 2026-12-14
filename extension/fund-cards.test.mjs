@@ -11,3 +11,10 @@ test('карточки сохраняют полное проверенное о
   expect(parts[1].card.join('\n')).toContain('нет данных');
   expect(splitFundCards(description.replace('12,34', '99'), [fund])).toEqual([{ text: description.replace('12,34', '99') }]);
 });
+
+test('известные дивизионы рейтинга понятны, неизвестные не теряются', () => {
+  const fund = { name: 'Фонд', url: 'https://finmayak.com/funds/1' };
+  expect(describeFund({ ...fund, ratingDivision: 'main' })).toContain('дивизион: основной');
+  expect(describeFund({ ...fund, ratingDivision: 'young' })).toContain('дивизион: молодые фонды');
+  expect(describeFund({ ...fund, ratingDivision: 'new' })).toContain('дивизион: new');
+});
