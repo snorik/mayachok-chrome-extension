@@ -24,10 +24,11 @@ export function calculateConditionalCall(params, question) {
   const contribution = /без\s+пополнени/i.test(question);
   const costs = /без\s+(?:дополнительн[а-яё]*\s+)?расход/i.test(question) || /без\s+пополнени[а-яё]*\s+и\s+(?:дополнительн[а-яё]*\s+)?расход/i.test(question);
   const conflicting = /(?:^|[\s,])с\s+(?:дополнительн[а-яё]*\s+)?(?:пополнени|расход)/i.test(question);
-  if (!conditional || !contribution || !costs || conflicting || periods.size !== 1 || amounts.size !== 1 || rates.size !== 1 || !amounts.has(params.amount) || !rates.has(params.rate_percent) || !periods.has(params.months) || /доллар|юан|евро|\b(?:usd|eur|cny)\b|историческ|прошл|ежемесяч|ежегод|годов|кажд[а-яё]*\s+(?:месяц|год)|в\s+(?:месяц|год)/i.test(question)) {
+  if (!conditional || !contribution || !costs || conflicting || periods.size !== 1 || amounts.size !== 1 || rates.size !== 1 || !amounts.has(params.amount) || !rates.has(params.rate_percent) || !periods.has(params.months) || /доллар|юан|евро|\b(?:usd|eur|cny)\b|не\s+(?:в\s+)?(?:руб|rub)|историческ|прошл|ежемесяч|ежегод|годов|кажд[а-яё]*\s+(?:месяц|год)|в\s+(?:месяц|год)/i.test(question)) {
     throw new Error('Уточните сумму в рублях, доходность за весь срок, пополнения и дополнительные расходы.');
   }
   const result = conditionalReturn({ amount: params.amount, ratePercent: params.rate_percent, periodMonths: params.months, currency: 'RUB', noContributions: true, noAdditionalCosts: true });
   const fmt = number => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-  return `Условный расчёт: ${fmt(result.initial)} ₽ при доходности ${fmt(result.ratePercent)}% за ${result.periodMonths} мес. — ${fmt(result.result)} ₽. Валюта расчёта — рубли. ${result.assumption} ${result.limitation} Округление — до копеек. Не является инвестиционной рекомендацией`;
+  const currency = /руб|₽|\bRUB\b/iu.test(question) ? 'Валюта расчёта — рубли.' : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.';
+  return `Условный расчёт: ${fmt(result.initial)} ₽ при доходности ${fmt(result.ratePercent)}% за ${result.periodMonths} мес. — ${fmt(result.result)} ₽. ${currency} ${result.assumption} ${result.limitation} Округление — до копеек. Не является инвестиционной рекомендацией`;
 }
