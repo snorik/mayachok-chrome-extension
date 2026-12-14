@@ -1,6 +1,7 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
 import { simpleInvestmentAmount } from './conversation.mjs';
 import { studyAdvice } from './study-advice.mjs';
+import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { routeCategories, describeGuidance } from './category-rules.mjs';
 import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from './answer-status.mjs';
@@ -541,6 +542,11 @@ $('#form').addEventListener('submit', async (event) => {
           const guidance = describeGuidance(preferences, catalog || []);
           answer = guidance.text;
           nextSuggestions = guidance.funds;
+          const portfolioIdea = portfolioGuidance(resolvedHoldings, preferences);
+          if (portfolioIdea) {
+            answer += `\n\n${portfolioIdea}`;
+            nextLinks.push(...fundLinks(resolvedHoldings), 'https://finmayak.com/groups');
+          }
           if (preferences.holdings?.length) {
             const allocation = holdingAllocation(preferences.holdings);
             if (allocation.total !== null) {
