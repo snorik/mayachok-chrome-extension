@@ -1,5 +1,5 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { simpleInvestmentAmount } from './conversation.mjs';
+import { simpleInvestmentAmount, isCombinedFundResearch } from './conversation.mjs';
 import { studyAdvice } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
@@ -314,13 +314,14 @@ $('#form').addEventListener('submit', async (event) => {
         const details = await fetchFundDetails({ ...context, id:resolution.fund.id });
         setWork(describeTool('calculate_historical_period'));
         nextSuggestions = [resolution.fund];
-        return describeHistoricalPeriod(details, params.amount, params.from_month, params.to_month);
+        const assumption = /руб|₽|\bRUB\b/iu.test(original) ? '' : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.\n\n';
+        return assumption + describeHistoricalPeriod(details, params.amount, params.from_month, params.to_month);
       });
-    } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question) || /^\s*найди\s+похожие\s+на\s+этот\s+фонд\s*,?\s*сравни\s+расходы\s+и\s+посчитай\s+результат\s+на\s+100\s+тысячах\s+за\s+прошлый\s+год\s*[.!?]*\s*$/iu.test(question)) {
+    } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question) || isCombinedFundResearch(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
-      const historicalRequest = /посчитай[\s\S]*за\s+прошл(?:ый|ого)\s+год/iu.test(question);
-      const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) : suggestionFunds.length === 1 ? suggestionFunds[0].id : suggestionFunds.length === 0 ? fundIdFromUrl(siteUrl) : null;
+      const historicalRequest = isCombinedFundResearch(question);
+      const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null) : suggestionFunds.length === 1 ? suggestionFunds[0].id : suggestionFunds.length === 0 ? fundIdFromUrl(siteUrl) : null;
       if (!referenceId) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
       else {
         setWork(describeTool('get_funds'));

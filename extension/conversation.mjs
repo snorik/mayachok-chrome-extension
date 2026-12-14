@@ -6,3 +6,8 @@ export function simpleInvestmentAmount(question) {
   const amounts = [...numericEvidence(question, 'money')];
   return amounts.length === 1 && amounts[0] > 0 && amounts[0] <= 1e15 ? amounts[0] : null;
 }
+
+export function isCombinedFundResearch(question) {
+  if (typeof question !== 'string' || !/^\s*найди(?:те)?\s+похожие\s+на\s+этот\s+фонд\s*,?\s*сравни(?:те)?\s+расходы\s+и\s+посчитай(?:те)?\s+результат\s+на\s+\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?\s*(?:к|тысяч[а-яё]*|тыс\.?|млн\.?|руб(?:лей|ля|ль)?\.?|₽)\s*(?:руб(?:лей|ля|ль)?\.?|₽)?\s+за\s+прошлый\s+год\s*[.!?]*\s*$/iu.test(question)) return false;
+  return numericEvidence(question,'money').size === 1;
+}
