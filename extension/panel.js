@@ -149,7 +149,7 @@ function render() {
       if (!part.card) { appendText(item, part.text); continue; }
       const card = document.createElement('section'); card.className = 'fund-card';
       const title = document.createElement('h3'); title.textContent = part.card[0]; card.append(title);
-      for (const line of part.card.slice(1).flatMap(line => line.split(/(?<=\.) (?=[А-ЯЁ])/u))) {
+      for (const line of part.card.slice(1).flatMap(line => line.split(/(?<=\.) (?=[А-ЯЁ])/u)).filter(Boolean)) {
         const row = document.createElement('p'); row.className = 'fund-card-row'; appendText(row, line); card.append(row);
       }
       item.append(card);
@@ -533,7 +533,9 @@ $('#form').addEventListener('submit', async (event) => {
           const details = await fetchFundDetails({ ...context, id: resolution.fund.id });
           nextSuggestions = [resolution.fund];
           nextLinks = fundSectionLinks(details);
-          return /^\s*объясни(?:те)?\s+[A-Z]{2,6}\s*[.!?]*\s*$/iu.test(question) ? describeSimpleFundDetails(details) : describeFundDetails(details, { question });
+          const description = /^\s*объясни(?:те)?\s+[A-Z]{2,6}\s*[.!?]*\s*$/iu.test(question) ? describeSimpleFundDetails(details) : describeFundDetails(details, { question });
+          if (description.startsWith(`${details.name}\n`)) fundDescriptions.push(description);
+          return description;
         });
       } else if (call?.name === 'get_funds') {
         if (!Object.keys(call.params).length && /куда\s+(?:мне\s+)?(?:влож|инвест)|как\s+(?:мне\s+)?(?:влож|инвест)/iu.test(question)) {
