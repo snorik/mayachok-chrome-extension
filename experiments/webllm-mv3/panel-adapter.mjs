@@ -138,7 +138,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       catch (error) {
         // Запасной разбор ограничен простым запросом о сохранении средств.
         // Смешанные намерения, риск и портфель здесь не выводятся.
-        if (error?.code !== 'CLARIFY' || selected.length !== 1 || !/хочу\s+сохран/iu.test(userMessage) || /убыт|потер|снижен|просад|риск|держу|владею|портфел|сравн|выплат/iu.test(userMessage)) throw error;
+        if (error?.code !== 'CLARIFY' || selected.length !== 1 || !/хочу\s+сохран/iu.test(userMessage) || /убыт|потер|снижен|просад|паден|риск|держу|владею|портфел|сравн|выплат/iu.test(userMessage)) throw error;
         const amounts = [...numericEvidence(userMessage, 'money')];
         const periods = [...numericEvidence(userMessage, 'months')];
         if (amounts.length !== 1 || periods.length !== 1) throw error;

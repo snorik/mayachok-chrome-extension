@@ -1,3 +1,5 @@
+import { hasLossEvidence } from './preferences.mjs';
+
 const labels = {
   goal:'цель', amount:'сумму', currency:'валюту будущих трат', horizon:'срок', horizon_months:'срок',
   liquidity:'доступ к деньгам', income_mode:'способ получения дохода', group:'группу фондов',
@@ -15,7 +17,7 @@ export function describeClarifications(fields, question = null) {
     hard_loss_limit: /гарант|предельн|предел|лимит|огранич|защит|нельзя|не\s+допуск|не\s+(?:более|больше|выше)|максим|не.{0,30}(?:убыт|сниж|потер)|потер[а-яё]*\s+больш|строго|худшем\s+случае/iu,
   };
   const riskFragments = typeof question === 'string'
-    ? question.split(/[,;.!?]/u).filter(part => /риск|убыт|потер|снижен|просад/iu.test(part)) : [];
+    ? question.split(/[,;.!?]/u).filter(hasLossEvidence) : [];
   const hasRiskAmount = riskFragments.some(part => /руб|₽|тысяч|тыс\.?|миллион|млн|юан|доллар|евро|(?<![а-яё])(?:один|одного|два|две|двух|три|трёх|трех|четыре|пять|шесть|десять|сто|двести)(?![а-яё])/iu.test(part)
     || [...part.matchAll(/\d+(?:[.,]\d+)?/gu)].some(match => !/^\s*(?:%|процент)/iu.test(part.slice(match.index + match[0].length))));
   if (riskFragments.some(part => /\d\s*(?:%|процент)/iu.test(part)) && !hasRiskAmount) {

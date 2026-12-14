@@ -79,6 +79,13 @@ export function numericEvidence(text, unit = 'all') {
   if (unit === 'months' && /(?<![а-яё\d])(?:на|за|через)\s+год(?![а-яё])/u.test(normalized)) values.add(12);
   return values;
 }
+
+// «Падение на 10%» в сообщённых условиях означает снижение; падение ставок
+// или другого названного показателя само по себе не подтверждает риск портфеля.
+export function hasLossEvidence(text) {
+  return /убыт|потер|снижен|просад|риск/iu.test(text)
+    || /падени[еяю]\s+(?:на\s+)?\d+(?:[.,]\d+)?\s*(?:%|процент)/iu.test(text);
+}
 export function checkPreferenceEvidence(patch, text, previous = {}) {
   // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
   const range = /(?:от\s+)?(\d+(?:[.,]\d+)?)\s*(?:[-–—]|до)\s*(\d+(?:[.,]\d+)?)\s*(месяц[аев]*|мес\.?|лет|год(?:а)?)/iu.exec(text);
@@ -132,15 +139,15 @@ export function checkPreferenceEvidence(patch, text, previous = {}) {
   if (patch.risk === 'unknown' && previous.risk !== 'unknown' && !/не\s+знаю|не\s+уверен|сомнева|сомнен|затрудняюсь|пока\s+не\s+решил|боюсь|опасаюсь/iu.test(text)) throw new Error('Уточните отношение к возможному убытку.');
   if (patch.risk === 'accept') {
     const refusal = /не\s+(?:готов|согласен|хочу|допускаю|принимаю)|без\s+(?:убыт|потер)/i.test(text);
-    const willingness = /(?:готов|согласен|допускаю|принимаю|могу\s+пережить|могу\s+допустить)/i.test(text) && /убыт|потер|снижен|просад|риск/i.test(text);
+    const willingness = /(?:готов|согласен|допускаю|принимаю|могу\s+пережить|могу\s+допустить)/i.test(text) && hasLossEvidence(text);
     if (refusal || (previous.risk !== 'accept' && !willingness)) throw new Error('Уточните, готовы ли вы обсуждать возможное снижение стоимости.');
   }
   if ((patch.risk_loss_percent != null && patch.risk_loss_percent !== previous.risk_loss_percent) || (patch.risk_loss_amount != null && patch.risk_loss_amount !== previous.risk_loss_amount)) {
-    if (!/убыт|потер|снижен|просад|риск/i.test(text) || /не\s+(?:готов|согласен|хочу|допускаю|принимаю)|без\s+(?:убыт|потер)/i.test(text)) throw new Error('Уточните, относится ли эта величина к возможному убытку.');
+    if (!hasLossEvidence(text) || /не\s+(?:готов|согласен|хочу|допускаю|принимаю)|без\s+(?:убыт|потер)/i.test(text)) throw new Error('Уточните, относится ли эта величина к возможному убытку.');
   }
   if (patch.risk_loss_percent != null && patch.risk_loss_percent !== previous.risk_loss_percent && !numericEvidence(text,'percent').has(patch.risk_loss_percent)) throw new Error('Уточните допустимое снижение в процентах или в сумме с валютой.');
   if (patch.risk_loss_amount != null && patch.risk_loss_amount !== previous.risk_loss_amount && !numericEvidence(text,'money').has(patch.risk_loss_amount)) throw new Error('Уточните сумму допустимого снижения и её валюту; она не вычисляется из процента.');
-  const lossSegments = text.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(segment => /убыт|потер|снижен|просад|риск/iu.test(segment));
+  const lossSegments = text.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(hasLossEvidence);
   if (patch.risk_loss_percent != null && patch.risk_loss_percent !== previous.risk_loss_percent && !lossSegments.some(segment => numericEvidence(segment, 'percent').has(patch.risk_loss_percent))) throw new Error('Уточните, какой процент относится к возможной потере.');
   if (patch.risk_loss_amount != null && patch.risk_loss_amount !== previous.risk_loss_amount && !lossSegments.some(segment => numericEvidence(segment, 'money').has(patch.risk_loss_amount))) throw new Error('Уточните, какая сумма относится к возможной потере.');
   const numbers = numericEvidence(text);

@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import {validPreferences,decodePreference,mergePreferences,checkPreferenceEvidence,nextStep,numericEvidence} from './preferences.mjs';
 import {parseToolCall} from './intent.mjs';
 const base={goal:'preserve',amount:100000,horizon_months:3,horizon:'short',currency:'RUB',risk:'accept',risk_loss_percent:1,liquidity:'by_date'};
+test('явное падение на проценты подтверждает риск, падение ставок — нет',()=>{
+ const next=checkPreferenceEvidence({risk:'accept',risk_loss_percent:10},'Могу пережить временное падение на 10%.');
+ assert.equal(next.risk,'accept'); assert.equal(next.risk_loss_percent,10);
+ assert.throws(()=>checkPreferenceEvidence({risk:'accept',risk_loss_percent:10},'Готов к падению ставок на 10%.'));
+ assert.throws(()=>checkPreferenceEvidence({risk:'accept',risk_loss_percent:10},'Не готов пережить падение на 10%.'));
+});
 test('склонение числительного подтверждает исправленный срок',()=>{
  const next=checkPreferenceEvidence({horizon_months:3},'Нет, срок до трёх месяцев',{...base,horizon_months:24,horizon:'long'});
  assert.equal(next.horizon_months,3); assert.equal(next.amount,100000);

@@ -2,7 +2,7 @@
 import { requestStructuredCall, parseStructuredCall } from './tool-adapter.mjs';
 import { preferenceToolFor } from '../../extension/orchestration.mjs';
 import { getFundDetailsTool, getFundsTool } from '../../extension/intent.mjs';
-import { checkPreferenceEvidence, numericEvidence } from '../../extension/preferences.mjs';
+import { checkPreferenceEvidence, numericEvidence, hasLossEvidence } from '../../extension/preferences.mjs';
 import { checkFundQueryEvidence } from '../../extension/fund-query.mjs';
 
 const actions = ['conditions', 'risk', 'holdings', 'details', 'funds', 'other'];
@@ -111,7 +111,7 @@ export async function planVerifiedCalls({ engine, question, previous = {}, reque
       // даже если модель пропустила их в извлечении.
       if (action === 'conditions' && /хочу\s+сохран|подбер|куда\s+(?:влож|добав)/iu.test(question)) {
         const amounts = [...numericEvidence(question, 'money')];
-        const lossAmounts = new Set(question.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(segment => /убыт|потер|снижен|просад|риск/iu.test(segment)).flatMap(segment => [...numericEvidence(segment, 'money')]));
+        const lossAmounts = new Set(question.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(hasLossEvidence).flatMap(segment => [...numericEvidence(segment, 'money')]));
         const candidates = { ...(amounts.length === 1 && !lossAmounts.has(amounts[0]) && verified.amount == null ? { amount:amounts[0] } : {}), ...(/хочу\s+сохран/iu.test(question) && verified.goal == null ? { goal:'preserve' } : {}) };
         for (const [key, value] of Object.entries(candidates)) {
           try { preferences = checkPreferenceEvidence({ [key]:value }, question, preferences); verified[key] = value; }
