@@ -34,6 +34,22 @@ export function describePayoutTerms(d) {
   return `Условия выплат: ${terms}; дата: ${d.payoutTerms.asOf || 'неизвестна'}. По данным карточки ${inclusion}. ${d.payoutCaveat ? 'На сайте есть предупреждение о неполной истории выплат. ' : ''}Полнота месячной истории выплат не подтверждена. Отметка об условиях не определяет график или сумму будущих выплат. Выплата отличается от изменения стоимости пая; условия не гарантируют будущую сумму или периодичность. Годовую доходность нельзя делить на 12 и считать гарантированной ежемесячной выплатой. Источник: ${d.url} Справка о выплатах: https://finmayak.com/learn/vyplaty`;
 }
 
+export function describeSimpleFundDetails(d) {
+  if (!d || !Number.isSafeInteger(d.id) || d.id <= 0 || d.url !== `https://finmayak.com/funds/${d.id}` || !d.holdings || !d.actualFeePercent || !d.strategy) throw new TypeError('Нужны проверенные подробности фонда');
+  const section = name => fundSectionLinks(d).find(url => url.endsWith(`#${name}`)) || d.url;
+  const disclosed = d.holdings.positions || [];
+  const technical = disclosed.some(p => p.name && /сделка\s*№/iu.test(p.name));
+  const plain = disclosed.filter(p => p.name && !/сделка\s*№/iu.test(p.name));
+  const positions = plain.slice(0,3).map(p => `${p.name}${p.weightPercent == null ? '' : ` — ${p.weightPercent.toLocaleString('ru-RU')}%`}`);
+  const coverage = d.holdings.coveragePercent == null ? 'полнота раскрытия неизвестна' : `раскрыто ${d.holdings.coveragePercent.toLocaleString('ru-RU')}% состава`;
+  const fee = d.actualFeePercent.value == null ? 'нет данных' : `${d.actualFeePercent.value.toLocaleString('ru-RU')}% в год`;
+  return [`${d.name}. Это фонд из группы «${d.group || 'группа не указана'}»; стратегия по данным карточки: ${d.strategy.value || 'не указана'}. Источник: ${d.url}`,
+    `В раскрытом составе${d.holdings.asOf ? ` на ${d.holdings.asOf}` : ' на неизвестную дату'}: ${positions.length ? positions.join('; ') : disclosed.length ? 'подробности позиций приведены в карточке' : 'позиции не указаны'}; ${coverage}. ${positions.length ? 'Показаны не более трёх позиций. ' : ''}${technical ? 'Позиции с техническими названиями можно изучить в карточке. ' : ''}Источник: ${section('holdings')}`,
+    `Фактические расходы: ${fee}, дата ${d.actualFeePercent.asOf || 'неизвестна'}. Условия покупки, продажи и внешние расходы нужно проверить отдельно. Источник: ${section('costs')}`,
+    'Стоимость пая может снижаться, а прошлая доходность не гарантирует будущую. Полнота выплат и индивидуальные условия требуют отдельной проверки.',
+    'Не является инвестиционной рекомендацией'].join('\n\n');
+}
+
 // Ответ собирается из проверенных полей без свободных чисел и ссылок модели.
 export function describeFundDetails(d, { question = '' } = {}) {
   const text = v => v == null ? 'нет данных' : String(v);

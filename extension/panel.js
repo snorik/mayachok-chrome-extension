@@ -8,7 +8,7 @@ import { readSite } from './site-operation.mjs';
 import { describeComparison, describeComparisonRisk } from './comparison-result.mjs';
 import { isFinmayak, fundIdFromUrl } from './site-context.mjs';
 import { fetchFundDetails } from './fund-details.mjs';
-import { resolveDetailsFund, resolveMentionedFund, describeFundDetails } from './fund-details-tool.mjs';
+import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describeSimpleFundDetails } from './fund-details-tool.mjs';
 import { fetchCatalog } from './catalog.mjs';
 import { isRiskQuestion, checkedAnswer, doubtFallback, LIMIT_TEXT } from './risk.mjs';
 import { tool, getFundsTool, getFundDetailsTool, parseToolCalls, calledName, nextStep, GROUPS, validPreferences, withoutThinking } from './intent.mjs';
@@ -230,6 +230,25 @@ $('#form').addEventListener('submit', async (event) => {
         answer += `\n\n${describeComparisonRisk(risks)}`;
         nextLinks = risks.flatMap(fundSectionLinks);
       }
+    } else if (/^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      const id = fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null);
+      if (!id) answer = 'Уточните, какой фонд имеется в виду: откройте его страницу или назовите тикер.';
+      else {
+        transient = true;
+        answer = await readSite(async context => {
+          setWork(describeTool('get_funds'));
+          const catalog = await fetchCatalog(context);
+          const fund = catalog.find(item => item.id === id);
+          if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
+          setWork(describeTool('get_fund_details'));
+          const details = await fetchFundDetails({ ...context, id });
+          nextSuggestions = [fund];
+          nextLinks = fundSectionLinks(details);
+          return describeSimpleFundDetails(details);
+        });
+      }
     } else if (/^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(question) && messages.filter(message => message.role === 'assistant').at(-1)?.content.includes('Исторический расчёт пока не выполнен:')) {
       const match = /^\s*(?:для\s+)?([A-Z]{2,6})\s+с\s+(\d{4}-(?:0[1-9]|1[0-2]))\s+по\s+(\d{4}-(?:0[1-9]|1[0-2]))/iu.exec(question);
       const original = messages.filter(message => message.role === 'user').at(-2)?.content || '';
@@ -450,7 +469,7 @@ $('#form').addEventListener('submit', async (event) => {
           const details = await fetchFundDetails({ ...context, id: resolution.fund.id });
           nextSuggestions = [resolution.fund];
           nextLinks = fundSectionLinks(details);
-          return describeFundDetails(details, { question });
+          return /^\s*объясни(?:те)?\s+[A-Z]{2,6}\s*[.!?]*\s*$/iu.test(question) ? describeSimpleFundDetails(details) : describeFundDetails(details, { question });
         });
       } else if (call?.name === 'get_funds') {
         if (!Object.keys(call.params).length && /куда\s+(?:мне\s+)?(?:влож|инвест)|как\s+(?:мне\s+)?(?:влож|инвест)/iu.test(question)) {

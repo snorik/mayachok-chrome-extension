@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describePayoutTerms } from './fund-details-tool.mjs';
+import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describePayoutTerms, describeSimpleFundDetails } from './fund-details-tool.mjs';
 import { normalizeFundDetails } from './fund-details.mjs';
 const funds = [
  { id:143, name:'Ликвидность', ticker:'LQDT', isin:'RU000A1014L8', url:'https://finmayak.com/funds/143' },
@@ -38,6 +38,16 @@ test('условия выплат сохраняют неизвестность,
  assert.match(included, /предупреждение о неполной истории/);
  assert.match(included, /не гарантируют будущую сумму или периодичность/);
  assert.throws(() => describePayoutTerms({...d, url:'https://example.com/'}));
+});
+test('краткий разбор использует проверенные поля и явно показывает неполное раскрытие',()=>{
+ const d=normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Фонд'}}},143);
+ d.holdings={asOf:'2026-12-01',coveragePercent:40,positions:[{name:'А',weightPercent:20},{name:'Б',weightPercent:10},{name:'В',weightPercent:5},{name:'Г',weightPercent:5}]};
+ const text=describeSimpleFundDetails(d);
+ assert.match(text,/раскрыто 40% состава/); assert.match(text,/Показаны не более трёх позиций/); assert.doesNotMatch(text,/Г — 5%/);
+ assert.match(text,/Фактические расходы: нет данных/); assert.match(text,/стоимость пая может снижаться/i); assert.throws(()=>describeSimpleFundDetails({...d,url:'https://example.com'}));
+ d.holdings.positions=[{name:'НП, Сделка №123',weightPercent:20}];
+ const technical=describeSimpleFundDetails(d);
+ assert.match(technical,/техническими названиями/); assert.doesNotMatch(technical,/№123/);
 });
 test('Структурированный результат сохраняет неизвестные данные и не выдумывает числа или якоря', () => {
  const d = normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Ликвидность'}}},143);
