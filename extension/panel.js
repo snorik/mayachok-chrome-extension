@@ -1,5 +1,5 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch } from './conversation.mjs';
+import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal } from './conversation.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
@@ -377,6 +377,11 @@ $('#form').addEventListener('submit', async (event) => {
         pendingFundResearch = question;
         answer += `\n\n${persistentContent}`;
       }
+    } else if (isAmbiguousFundOrdinal(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      answer = 'Уточните, какой фонд вы имеете в виду: напишите его название или тикер.';
+      nextSuggestions = suggestionFunds;
     } else if (/^\s*(?:а\s+)?если\s+деньги\s+понадобятся\s+раньше\s*[?!.,]*\s*$/iu.test(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;

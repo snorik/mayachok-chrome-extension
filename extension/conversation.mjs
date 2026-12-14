@@ -15,3 +15,9 @@ export function isCombinedFundResearch(question) {
 export function validPendingFundResearch(value) {
   return typeof value === 'string' && value.length <= 2000 && isCombinedFundResearch(value) ? value : null;
 }
+
+export function isAmbiguousFundOrdinal(question) {
+  return typeof question === 'string'
+    && /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))\s+фонд[а-яё]*/iu.test(question)
+    && !/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/u.test(question);
+}
