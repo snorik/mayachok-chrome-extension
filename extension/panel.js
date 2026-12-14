@@ -320,7 +320,7 @@ $('#form').addEventListener('submit', async (event) => {
       pendingConditional = null;
       awaitingConfirmation = false;
       const historicalRequest = /посчитай[\s\S]*за\s+прошл(?:ый|ого)\s+год/iu.test(question);
-      const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) : suggestionFunds.length === 1 ? suggestionFunds[0].id : null;
+      const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) : suggestionFunds.length === 1 ? suggestionFunds[0].id : suggestionFunds.length === 0 ? fundIdFromUrl(siteUrl) : null;
       if (!referenceId) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
       else {
         setWork(describeTool('get_funds'));
