@@ -1,4 +1,4 @@
-import { checkPreferenceEvidence } from './preferences.mjs';
+import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
 import { simpleInvestmentAmount } from './conversation.mjs';
 import { studyAdvice } from './study-advice.mjs';
 import { routeCategories, describeGuidance } from './category-rules.mjs';
@@ -230,14 +230,37 @@ $('#form').addEventListener('submit', async (event) => {
         answer += `\n\n${describeComparisonRisk(risks)}`;
         nextLinks = risks.flatMap(fundSectionLinks);
       }
-    } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question)) {
+    } else if (/^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(question) && messages.filter(message => message.role === 'assistant').at(-1)?.content.includes('Исторический расчёт пока не выполнен:')) {
+      const match = /^\s*(?:для\s+)?([A-Z]{2,6})\s+с\s+(\d{4}-(?:0[1-9]|1[0-2]))\s+по\s+(\d{4}-(?:0[1-9]|1[0-2]))/iu.exec(question);
+      const original = messages.filter(message => message.role === 'user').at(-2)?.content || '';
+      const amounts = [...numericEvidence(original, 'money')];
+      if (amounts.length !== 1) throw new Error('Уточните сумму исторического расчёта.');
+      const params = { query:match[1].toUpperCase(), amount:amounts[0], from_month:match[2], to_month:match[3] };
+      const evidence = `${original}\n${question}`;
+      validateHistoricalPeriod(params, evidence);
+      transient = true;
+      answer = await readSite(async context => {
+        setWork(describeTool('get_funds'));
+        const catalog = await fetchCatalog(context);
+        const resolution = resolveDetailsFund(catalog, params.query);
+        if (!resolution.fund) return resolution.message;
+        validateHistoricalFund(resolution.fund, params.query, evidence, { siteUrl, contextFunds:suggestionFunds });
+        setWork(describeTool('get_fund_details'));
+        const details = await fetchFundDetails({ ...context, id:resolution.fund.id });
+        setWork(describeTool('calculate_historical_period'));
+        nextSuggestions = [resolution.fund];
+        return describeHistoricalPeriod(details, params.amount, params.from_month, params.to_month);
+      });
+    } else if (/^\s*найди\s+похожие\s+и\s+сравни\s+первые\s+два\s*[.!?]*\s*$/iu.test(question) || /^\s*найди\s+похожие\s+на\s+этот\s+фонд\s*,?\s*сравни\s+расходы\s+и\s+посчитай\s+результат\s+на\s+100\s+тысячах\s+за\s+прошлый\s+год\s*[.!?]*\s*$/iu.test(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
-      if (suggestionFunds.length !== 1) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
+      const historicalRequest = /посчитай[\s\S]*за\s+прошл(?:ый|ого)\s+год/iu.test(question);
+      const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) : suggestionFunds.length === 1 ? suggestionFunds[0].id : null;
+      if (!referenceId) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
       else {
         setWork(describeTool('get_funds'));
         const catalog = await readCatalog();
-        const reference = catalog.find(fund => fund.id === suggestionFunds[0].id);
+        const reference = catalog.find(fund => fund.id === referenceId);
         const comparison = similarFunds(catalog, reference);
         if (comparison.funds.length < 2) answer = 'В той же группе недостаточно фондов с сопоставимыми данными на одну дату. Можно открыть каталог и изучить доступные варианты.';
         else {
@@ -255,6 +278,7 @@ $('#form').addEventListener('submit', async (event) => {
           nextLinks = risks.flatMap(fundSectionLinks);
         }
       }
+      if (historicalRequest) answer += '\n\nИсторический расчёт пока не выполнен: укажите тикер фонда и начальный и конечный месяцы. Например: «для LQDT с 2025-01 по 2025-12».';
     } else if (/^\s*(?:а\s+)?если\s+деньги\s+понадобятся\s+раньше\s*[?!.,]*\s*$/iu.test(question)) {
       pendingConditional = null;
       awaitingConfirmation = false;
