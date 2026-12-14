@@ -14,6 +14,14 @@ export function describeClarifications(fields, question = null) {
     liquidity: /доступ|забра|снять|понадоб|продаж|продать|выйти|выход|срочн|дате|момент/iu,
     hard_loss_limit: /гарант|предельн|предел|лимит|огранич|защит|нельзя|не\s+допуск|не\s+(?:более|больше|выше)|максим|не.{0,30}(?:убыт|сниж|потер)|потер[а-яё]*\s+больш|строго|худшем\s+случае/iu,
   };
+  const riskFragments = typeof question === 'string'
+    ? question.split(/[,;.!?]/u).filter(part => /риск|убыт|потер|снижен|просад/iu.test(part)) : [];
+  const hasRiskAmount = riskFragments.some(part => /руб|₽|тысяч|тыс\.?|миллион|млн|юан|доллар|евро|(?<![а-яё])(?:один|одного|два|две|двух|три|трёх|трех|четыре|пять|шесть|десять|сто|двести)(?![а-яё])/iu.test(part)
+    || [...part.matchAll(/\d+(?:[.,]\d+)?/gu)].some(match => !/^\s*(?:%|процент)/iu.test(part.slice(match.index + match[0].length))));
+  if (riskFragments.some(part => /\d\s*(?:%|процент)/iu.test(part)) && !hasRiskAmount) {
+    relevant.risk_loss_amount = /(?!)/u;
+    relevant.risk_loss_currency = /(?!)/u;
+  }
   const checked = typeof question === 'string' ? fields.filter(field => !Object.hasOwn(relevant, field) || relevant[field].test(question)) : fields;
   if (!checked.length) return '';
   const names = [...new Set(checked.map(field => labels[field]).filter(Boolean))];

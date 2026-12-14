@@ -13,4 +13,8 @@ test('выдуманные необязательные темы не превр
  expect(describeClarifications(['income_mode'], 'Хочу получать регулярные выплаты.')).toContain('способ получения дохода');
  expect(describeClarifications(['hard_loss_limit'], 'Не хочу потерять больше 10%.')).toContain('пределу потерь');
  expect(describeClarifications(['goal'], question)).toContain('цель');
+ expect(describeClarifications(['risk_loss_amount','risk_loss_currency'], question)).toBe('');
+ expect(describeClarifications(['risk_loss_amount'], 'Готов к убытку до 5000 рублей.')).toContain('сумму возможного снижения');
+ expect(describeClarifications(['risk_loss_amount'], 'Готов к потере 10% или 5000.')).toContain('сумму возможного снижения');
+ expect(describeClarifications(['risk_loss_amount'], 'Хочу обсудить условия.')).toContain('сумму возможного снижения');
 });
