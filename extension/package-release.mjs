@@ -6,12 +6,19 @@ const build = Bun.spawnSync(['bun', 'build.mjs'], { cwd: 'extension', stdout: 'i
 if (build.exitCode !== 0) throw new Error('Extension build failed');
 
 const files = [
-  ...['manifest.json', 'background.js', 'panel.html', 'panel.css', 'bundle.js', 'runtime.html', 'runtime.js', 'model-bundle.js', 'qwen.wasm', 'logo.png'].map(name => [`extension/${name}`, `mayachok/${name}`]),
+  ...['manifest.json', 'background.js', 'site-context.mjs', 'panel.html', 'panel.css', 'bundle.js', 'runtime.html', 'runtime.js', 'model-bundle.js', 'qwen.wasm', 'logo.png'].map(name => [`extension/${name}`, `mayachok/${name}`]),
   ['docs/release-install.md', 'mayachok/INSTALL.md'],
   ['docs/release-notices.md', 'mayachok/THIRD-PARTY-NOTICES.md'],
   ['experiments/webllm-mv3/node_modules/@mlc-ai/web-llm/LICENSE', 'mayachok/licenses/Apache-2.0.txt'],
   ['experiments/webllm-mv3/node_modules/loglevel/LICENSE-MIT', 'mayachok/licenses/loglevel-MIT.txt'],
 ];
+
+// The unbundled service worker must never refer to a module omitted from the ZIP.
+const included = new Set(files.map(([, target]) => target));
+const background = await Bun.file('extension/background.js').text();
+for (const match of background.matchAll(/\bfrom\s+['"]\.\/([^'"]+)['"]/g)) {
+  if (!included.has(`mayachok/${match[1]}`)) throw new Error(`Missing service worker dependency: ${match[1]}`);
+}
 
 // ZIP32, stored entries, fixed DOS timestamp (1980-01-01) and UTF-8 filenames.
 // Stable metadata and allowlisted inputs make identical builds byte-for-byte identical.
