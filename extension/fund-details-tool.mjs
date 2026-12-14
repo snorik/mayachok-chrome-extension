@@ -52,7 +52,7 @@ export function describeSimpleFundDetails(d) {
 
 // Ответ собирается из проверенных полей без свободных чисел и ссылок модели.
 export function describeFundDetails(d, { question = '' } = {}) {
-  const text = v => v == null ? 'нет данных' : String(v);
+  const text = v => v == null ? 'нет данных' : typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('ru-RU', { maximumFractionDigits: 20 }) : String(v);
   const fee = d.actualFeePercent.value == null ? 'нет данных' : `${d.actualFeePercent.value.toLocaleString('ru-RU')}% в год`;
   const minimum = d.minimumInvestmentRub.value == null ? 'нет данных' : `${d.minimumInvestmentRub.value.toLocaleString('ru-RU')} ₽`;
   const periods = { '1m':'месяц', '3m':'три месяца', '6m':'полгода', '1y':'год', '2y':'два года', '3y':'три года', '4y':'четыре года', ytd:'период с начала года' };
@@ -64,14 +64,14 @@ export function describeFundDetails(d, { question = '' } = {}) {
   const showRatings = /(?:истори|динамик)[\s\S]{0,40}(?:рейтинг|зв[её]зд)|(?:рейтинг|зв[её]зд)[\s\S]{0,40}(?:истори|динамик)/iu.test(question);
   const topics = {
     holdings: /состав|внутри\s+фонд|вложен[а-яё]*\s+фонд|во\s+что\s+(?:влож|инвестир)/iu.test(question),
-    costs: /расход|комисси|надбав|скидк|услови[яй]\s+(?:вход|выход)|(?:вход|выход)[аи]?\s+из\s+фонд/iu.test(question),
+    costs: /расход|комисси|надбав|скидк|услови[яй]\s+(?:вход|выход)|(?:вход|выход)[аи]?\s+из\s+фонд|выйд/iu.test(question),
     payout: /выплат/iu.test(question), risk: /риск|просад|убыт|волатильност/iu.test(question),
     rating: /рейтинг|зв[её]зд/iu.test(question), returns: /доходност|прошл[а-яё]*\s+результат/iu.test(question),
   };
   if (Object.values(topics).some(Boolean) && !showPrices && !showFlows && !showRatings) {
     const focused = [d.name];
     if (topics.holdings) focused.push(`Состав на ${d.holdings.asOf || 'неизвестную дату'}; раскрыто: ${d.holdings.coveragePercent == null ? 'неизвестно' : `${d.holdings.coveragePercent}%`}. ${d.holdings.positions.length ? d.holdings.positions.map(p => `${p.name || 'Название не раскрыто'}: ${p.weightPercent == null ? 'доля неизвестна' : `${p.weightPercent}%`}`).join('; ') : 'Позиции не раскрыты.'} Источник: ${section('holdings')}`);
-    if (topics.costs) focused.push(`Фактические расходы: ${fee}; дата: ${d.actualFeePercent.asOf || 'неизвестна'}. Предельные расходы: ${value(d.limitFeePercent)} (проценты в год). Вознаграждение УК: ${value(d.managementFeeTerms)}. Инфраструктура: ${value(d.infrastructureFeeTerms)}. Прочие расходы: ${value(d.otherExpenseTerms)}. Вход: ${value(d.entryTerms)}. Выход: ${value(d.exitTerms)}. Минимальная сумма: ${minimum}; дата неизвестна. Неизвестные налоги, брокерские расходы, канал покупки и срок владения требуют уточнения. Источник: ${section('costs')}`);
+    if (topics.costs) focused.push(`Фактические расходы: ${fee}; дата: ${d.actualFeePercent.asOf || 'неизвестна'}. Предельные расходы: ${value(d.limitFeePercent)} (проценты в год). Вознаграждение УК: ${value(d.managementFeeTerms)}. Инфраструктура: ${value(d.infrastructureFeeTerms)}. Прочие расходы: ${value(d.otherExpenseTerms)}. Надбавка при приобретении пая: ${value(d.entryTerms)}. Скидка при погашении пая: ${value(d.exitTerms)}. Минимальная сумма: ${minimum}; дата неизвестна. Надбавка и скидка не определяют сроки продажи или все внешние расходы. Неизвестные налоги, брокерские расходы, канал покупки и срок владения требуют уточнения. Источник: ${section('costs')}`);
     if (topics.payout) focused.push(describePayoutTerms(d));
     if (topics.risk) {
       const windows = d.analytics.value?.windows;
@@ -94,7 +94,7 @@ export function describeFundDetails(d, { question = '' } = {}) {
     ...d.holdings.positions.map(p => `${p.name || 'Название не раскрыто'}: ${p.weightPercent == null ? 'доля неизвестна' : `${p.weightPercent}%`}`),
     `Фактические расходы: ${fee}; дата: ${d.actualFeePercent.asOf || 'неизвестна'}. Предельные расходы: ${value(d.limitFeePercent)} (проценты в год). Источник: ${section('costs')}`,
     `Вознаграждение УК: ${value(d.managementFeeTerms)}. Инфраструктура: ${value(d.infrastructureFeeTerms)}. Прочие расходы: ${value(d.otherExpenseTerms)}.`,
-    `Вход: ${value(d.entryTerms)}. Выход: ${value(d.exitTerms)}. Минимальная сумма: ${minimum}; дата неизвестна.`,
+    `Надбавка при приобретении пая: ${value(d.entryTerms)}. Скидка при погашении пая: ${value(d.exitTerms)}. Минимальная сумма: ${minimum}; дата неизвестна.`,
     describePayoutTerms(d),
     `Причина отсутствия рейтинга / статус: ${value(d.ratingStatus)}. Источник: ${section('mrar')} Методология: https://finmayak.com/methodology`,
     ...d.returns.map(r => `Доходность за ${periods[r.period] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}.`),

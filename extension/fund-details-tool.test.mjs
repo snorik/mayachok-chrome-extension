@@ -79,3 +79,13 @@ test('длинные ряды показываются только по зап�
  assert.match(describeFundDetails(d,{question:'Покажи приток средств'}),/Приток и отток средств пайщиков/);
  assert.match(describeFundDetails(d,{question:'История рейтинга'}),/История оценки:/);
 });
+test('условия приобретения и погашения не выдаются за возможность выхода', () => {
+ const d=normalizeFundDetails({component:'funds/show',props:{fund:{id:143,full_name:'Фонд',surcharge_text:'не предусмотрено',discount_text:'не предусмотрено'}}},143);
+ const answer=describeFundDetails(d,{question:'Если выйду через три месяца?'});
+ assert.match(answer,/Надбавка при приобретении пая: не предусмотрено/);
+ assert.match(answer,/Скидка при погашении пая: не предусмотрено/);
+ assert.match(answer,/не определяют сроки продажи/);
+ assert.doesNotMatch(answer,/Выход: не предусмотрено/);
+ d.limitFeePercent.value=0.29;
+ assert.match(describeFundDetails(d,{question:'Какие расходы?'}),/Предельные расходы: 0,29/);
+});

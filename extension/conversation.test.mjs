@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal } from './conversation.mjs';
+import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 
 test('простой запрос сохраняет только явно названную сумму', () => {
   expect(simpleInvestmentAmount('У меня есть 50к рублей, куда вложить?')).toBe(50000);
@@ -7,6 +7,13 @@ test('простой запрос сохраняет только явно на�
   expect(simpleInvestmentAmount('50к рублей на год, куда вложить?')).toBeNull();
   expect(simpleInvestmentAmount('50к рублей в LQDT, куда вложить?')).toBeNull();
   expect(simpleInvestmentAmount('50% рублей, куда вложить?')).toBeNull();
+});
+test('короткий вопрос к открытой карточке не подменяет явно названный фонд', () => {
+ expect(isFundPageTopicQuestion('Какие расходы я понесу?')).toBe(true);
+ expect(isFundPageTopicQuestion('Если выйду через три месяца?')).toBe(true);
+ expect(isFundPageTopicQuestion('Хочу получать выплаты от фонда')).toBe(true);
+ expect(isFundPageTopicQuestion('Какие расходы у SBMX?')).toBe(false);
+ expect(isFundPageTopicQuestion('Какие расходы я понесу и сравни SBMX?')).toBe(false);
 });
 test('порядковая ссылка без названия требует уточнения фонда', () => {
  expect(isAmbiguousFundOrdinal('Расскажи о первом фонде')).toBe(true);

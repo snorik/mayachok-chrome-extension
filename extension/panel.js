@@ -1,5 +1,5 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal } from './conversation.mjs';
+import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
@@ -376,6 +376,28 @@ $('#form').addEventListener('submit', async (event) => {
         persistentContent = 'Исторический расчёт пока не выполнен: укажите тикер фонда и начальный и конечный месяцы. Например: «для LQDT с 2025-01 по 2025-12».';
         pendingFundResearch = question;
         answer += `\n\n${persistentContent}`;
+      }
+    } else if (isFundPageTopicQuestion(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      const single = suggestionFunds.length === 1 ? suggestionFunds[0] : null;
+      const id = fundIdFromUrl(siteUrl) || (single && fundIdFromUrl(single.url) === single.id ? single.id : null);
+      if (!id) answer = 'Уточните фонд: напишите его название или тикер, либо откройте его страницу на ФинМаяке.';
+      else {
+      transient = true;
+      answer = await readSite(async context => {
+        setWork(describeTool('get_funds'));
+        const catalog = await fetchCatalog(context);
+        const fund = catalog.find(item => item.id === id);
+        if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
+        setWork(describeTool('get_fund_details'));
+        const details = await fetchFundDetails({ ...context, id });
+        nextSuggestions = [fund];
+        nextLinks = fundSectionLinks(details);
+        const description = describeFundDetails(details, { question });
+        if (description.startsWith(`${details.name}\n`)) fundDescriptions.push(description);
+        return description;
+      });
       }
     } else if (isAmbiguousFundOrdinal(question)) {
       pendingConditional = null;
