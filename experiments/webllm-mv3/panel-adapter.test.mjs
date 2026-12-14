@@ -8,9 +8,11 @@ test('обычный разговор возвращает текст модел
   const messages = [{role:'user',content:'Как дела?'}];
   const answer = async content => (await generatePanelCall(engine(content),messages,{tools:[]}))[0].generated_text[0].content;
   expect(await answer('Всё хорошо, спасибо! Чем могу помочь?')).toBe('Всё хорошо, спасибо! Чем могу помочь?');
+  expect(await answer('<think>черновик</think>Всё хорошо!')).toBe('Всё хорошо!');
   expect(await answer('Доходность будет 20%.')).toContain('Спасибо, что спросили');
   expect(await answer('Читайте https://example.com')).toContain('Спасибо, что спросили');
   expect(await answer('Фонды всегда приносят доход.')).toContain('Спасибо, что спросили');
+  expect(await answer('Найду лучший вариант для вас.')).toContain('Спасибо, что спросили');
 });
 test('обычная реплика без инструмента может получить разговорный ответ, финансовый вопрос не переходит в этот путь', async () => {
  let request;

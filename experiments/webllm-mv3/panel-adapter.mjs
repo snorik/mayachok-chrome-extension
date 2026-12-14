@@ -2,6 +2,7 @@ import { chooseToolNames, normalizeToolSchema } from './tool-router.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
 import { validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
 export function isCasualQuestion(question) {
@@ -36,9 +37,9 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (Array.isArray(tools) && tools.length === 0 && typeof question === 'string') {
     const result = await engine.chat.completions.create({ messages, temperature: 0.6, max_tokens: 160, extra_body:{ enable_thinking:false } });
     const choice = result?.choices?.[0];
-    const content = choice?.message?.content?.trim();
+    const content = withoutThinking(choice?.message?.content)?.trim();
     // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
-    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доход|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск|выгод|безопас|над[её]ж|богат|сохран|рынок|актив|банк|вклад|дивиденд|па[йяе]|деньг|капитал|инфляц|валют|тикер|возврат|покуп|продаж|заработ|распредел/iu.test(content)) {
+    if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доход|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск|выгод|безопас|над[её]ж|богат|сохран|рынок|актив|банк|вклад|дивиденд|па[йяе]|деньг|капитал|инфляц|валют|тикер|возврат|покуп|продаж|заработ|распредел|лучш|идеальн|оптимальн/iu.test(content)) {
       const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(question) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /что\s+ты\s+умеешь/iu.test(question) ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?' : /кто\s+ты|расскажи\s+о\s+себе/iu.test(question) ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?' : /спасибо|благодарю/iu.test(question) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : /доброй\s+ночи|пока/iu.test(question) ? 'До встречи! Буду здесь, когда захотите продолжить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
       return [{ generated_text: [{ content: fallback }] }];
     }
