@@ -12,6 +12,7 @@ export function checkFundQueryEvidence(params, question) {
   if (params.group && params.group_name) throw new Error('Уточните одну группу для поиска фондов.');
   if (params.group) {
     if (!Object.hasOwn(GROUPS, params.group)) throw new Error('Уточните группу для поиска фондов.');
+    if (['money_rub','money_cny'].includes(params.group) && /руб|₽|\bRUB\b/iu.test(question) && /юан|\bCNY\b/iu.test(question)) throw new Error('Уточните, в какой валюте искать фонды денежного рынка.');
     checkPreferenceEvidence({ group:params.group }, question);
   }
   const tickers = [...new Set((question.match(/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/g) || []).filter(ticker => !['RUB', 'USD', 'EUR', 'CNY', 'ISIN'].includes(ticker)))];

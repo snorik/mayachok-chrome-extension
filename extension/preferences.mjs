@@ -95,7 +95,7 @@ export function checkPreferenceEvidence(patch, text, previous = {}) {
     patch = { ...patch, horizon_months: horizonRange.max, horizon_min_months: horizonRange.min };
   }
   const explicitGroups = {
-    money_rub: /денежн.*(руб|rub)/i, money_cny: /денежн.*(юан|cny)/i,
+    money_rub: /денежн.*(?:руб|rub)|(?:руб|rub).*денежн/i, money_cny: /денежн.*(?:юан|cny)|(?:юан|cny).*денежн/i,
     government_bonds:/гособлиг|государствен.*облиг/i, mixed_government_corporate:/гос.*корп|корп.*гос/i,
     corporate_floating:/плавающ|флоутер|флоатер/i, corporate_fixed:/фиксирован.*купон/i,
     corporate_lower_grade:/ниже.*аа|низк.*кредит/i, foreign_bonds:/валютн.*облиг|облиг.*(иностран|валют)/i,
