@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validPreferences,decodePreference,mergePreferences,checkPreferenceEvidence,nextStep} from './preferences.mjs';
+import {validPreferences,decodePreference,mergePreferences,checkPreferenceEvidence,nextStep,numericEvidence} from './preferences.mjs';
 import {parseToolCall} from './intent.mjs';
 const base={goal:'preserve',amount:100000,horizon_months:3,horizon:'short',currency:'RUB',risk:'accept',risk_loss_percent:1,liquidity:'by_date'};
 test('склонение числительного подтверждает исправленный срок',()=>{
@@ -12,6 +12,8 @@ test('Сумма 50к подтверждается как 50 тысяч без �
  assert.deepEqual(checkPreferenceEvidence({amount:50000},question),{amount:50000});
  assert.throws(()=>checkPreferenceEvidence({amount:50},question));
  assert.throws(()=>checkPreferenceEvidence({goal:'preserve'},question));
+ assert.equal(numericEvidence('срок 3 к концу месяца','money').size,0);
+ assert.ok(numericEvidence('50к, куда вложить?','money').has(50000));
 });
 test('Строгие аргументы чисел, массива вложений и неизвестных полей',()=>{
  for(const [k,v] of [['amount','-1'],['amount','null'],['amount','"100000"'],['risk_loss_percent','101'],['horizon_months','0'],['holdings','[{"query":"LQDT","command":"x"}]'],['unknown','true']]) assert.throws(()=>decodePreference(k,v));

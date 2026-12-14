@@ -59,8 +59,9 @@ export function numericEvidence(text, unit = 'all') {
   const normalized = text.toLowerCase().replace(/\bполгода\b/gu,'6 месяцев').replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|одного|два|две|двух|три|трёх|трех|четыре|четырёх|четырех|пять|пяти|шесть|шести|десять|десяти|двенадцать|двенадцати)(?![а-яё])/gu,m=>String(words[m]));
   const values = new Set();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
-    const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const after = normalized.slice(m.index+m[0].length).trimStart();
-    const scale = /^(?:тыс|тысяч|к(?=\s|руб|₽|$))/u.test(after) ? 1000 : /^(млн|миллион)/.test(after) ? 1e6 : 1;
+    const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const rawAfter = normalized.slice(m.index+m[0].length); const after = rawAfter.trimStart();
+    const shorthandThousand = /^к(?=\s|руб|₽|[,.!?;:]|$)/u.test(rawAfter) || /^\s+к\s*(?:руб|₽)/u.test(rawAfter);
+    const scale = /^(?:тыс|тысяч)/u.test(after) || shorthandThousand ? 1000 : /^(млн|миллион)/.test(after) ? 1e6 : 1;
     if (unit === 'months') {
       if (/^(месяц|мес\.?)/.test(after)) values.add(n);
       else if (/^(год|года|лет)/.test(after)) values.add(n * 12);
