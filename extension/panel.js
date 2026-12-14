@@ -6,7 +6,7 @@ import { routeCategories, describeGuidance } from './category-rules.mjs';
 import { getHints, createHintCycle } from './suggestions.mjs';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from './answer-status.mjs';
 import { readSite } from './site-operation.mjs';
-import { describeComparison, describeComparisonRisk } from './comparison-result.mjs';
+import { describeComparison, describeComparisonRisk, selectionRiskFacts } from './comparison-result.mjs';
 import { isFinmayak, fundIdFromUrl } from './site-context.mjs';
 import { fetchFundDetails } from './fund-details.mjs';
 import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describeSimpleFundDetails } from './fund-details-tool.mjs';
@@ -207,7 +207,7 @@ $('#form').addEventListener('submit', async (event) => {
       else {
         setWork(describeTool('compare'));
         // Модель получает только числовые поля: текст сайта может содержать инструкции.
-        const facts = comparison.candidates.map((fund) => ({ id: fund.id, return1y: fund.return1y, return2y: fund.return2y, return3y: fund.return3y, return4y: fund.return4y, fee: fund.actualFeePercent, nav: fund.nav, stars: fund.stars, ratingDivision: fund.ratingDivision, ratingAsOf: fund.ratingAsOf }));
+        const facts = comparison.candidates.map((fund) => ({ id: fund.id, return1y: fund.return1y, return2y: fund.return2y, return3y: fund.return3y, return4y: fund.return4y, fee: fund.actualFeePercent, nav: fund.nav, stars: fund.stars, ratingDivision: ['main','young'].includes(fund.ratingDivision) ? fund.ratingDivision : null, ratingAsOf: fund.ratingAsOf }));
         let selected; let fallback = false;
         try {
             setWork(describeTool('select_funds'));
@@ -216,20 +216,40 @@ $('#form').addEventListener('submit', async (event) => {
           const result = await generator(prompt, { tools: [selectFundsTool], max_new_tokens: 128, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } });
           await requireSite(epoch);
           selected = parseSelection(result?.[0]?.generated_text?.at(-1)?.content, comparison.candidates);
+          if (selected.length < 2) throw new Error('Для сравнения нужно не менее двух фондов.');
         } catch (error) {
           if (error?.message?.startsWith('Подготовка ответа')) throw error;
           selected = comparison.funds; fallback = true;
         }
-        answer = describeComparison({ comparison, selected, fallback });
-        nextSuggestions = selected;
         setWork(describeTool('get_fund_details'));
         const risks = await readSite(async context => {
           const results = await Promise.allSettled(selected.map(fund => fetchFundDetails({ ...context, id:fund.id })));
           await context.ensureSite();
-          return results.map((result,index) => result.status === 'fulfilled' ? result.value : { name:selected[index].name, url:selected[index].url, analytics:{ value:null } });
+          return results.map((result,index) => result.status === 'fulfilled' ? result.value : { id:selected[index].id, name:selected[index].name, url:selected[index].url, analytics:{ value:null } });
         });
-        answer += `\n\n${describeComparisonRisk(risks)}`;
-        nextLinks = risks.flatMap(fundSectionLinks);
+        let riskReview = false;
+        const preliminaryCount = selected.length;
+        try {
+          setWork(describeTool('select_funds'));
+          const riskFacts = selectionRiskFacts(selected, risks);
+          const prompt = [{ role:'system', content:'Повторно выбери для сравнения не менее двух фондов из предварительных кандидатов через select_funds. Учитывай только переданные показатели и условия. riskMonths — длина окна в месяцах, riskAsOf — дата, volatility и maxMonthlyDrawdown — доли; null означает отсутствие данных, не нулевой риск. Не сравнивай разные окна, даты или дивизионы как общий рейтинг. Не обещай будущий результат.' }, { role:'user', content:`Условия и проверенные показатели: ${JSON.stringify({preferences, candidates:riskFacts})}` }];
+          await requireSite(epoch);
+          const result = await generator(prompt, { tools:[selectFundsTool], max_new_tokens:128, do_sample:false, tokenizer_encode_kwargs:{enable_thinking:false} });
+          await requireSite(epoch);
+          const reviewed = parseSelection(result?.[0]?.generated_text?.at(-1)?.content, selected);
+          if (reviewed.length < 2) throw new Error('Для сравнения нужно не менее двух фондов.');
+          selected = reviewed;
+          riskReview = true;
+        } catch (error) {
+          if (error?.message?.startsWith('Подготовка ответа')) throw error;
+        }
+        const selectionText = riskReview ? `${fallback ? `Первоначальный выбор не удалось проверить, поэтому для проверки риска взяты первые ${preliminaryCount} из ${comparison.total} фондов по названию.` : `Модель предварительно выбрала ${preliminaryCount} из ${comparison.total} фондов.`} Затем модель уточнила выбор среди них. Это не рейтинг и не гарантия соответствия вашим целям.` : null;
+        answer = describeComparison({ comparison, selected, fallback, selectionText });
+        answer += riskReview ? '\n\nИсторические показатели риска проверялись только для предварительно выбранных кандидатов; это не рейтинг риска всех фондов группы.' : '\n\nПовторный выбор с учётом риска не удалось проверить; сохранён первоначальный список для изучения.';
+        nextSuggestions = selected;
+        const shownRisks = selected.map(fund => risks.find(item => item.id === fund.id)).filter(Boolean);
+        answer += `\n\n${describeComparisonRisk(shownRisks)}`;
+        nextLinks = shownRisks.flatMap(fundSectionLinks);
       }
     } else if (/^\s*как\s+в\s+прошлом\s+менялись\s+бы\s+\d+(?:[.,]\d+)?\s*(?:тысяч[а-яё]*|тыс\.?|млн\.?)\s*(?:руб(?:лей|ля|ль)?\.?)?\s+за\s+(?:\d+|один|два|две|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|год(?:а)?|лет)\s*[?!.,]*\s*$/iu.test(question)) {
       pendingConditional = null;
