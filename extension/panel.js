@@ -1,5 +1,6 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
 import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
+import { parseAnonymousHoldings, describeAnonymousHoldings } from './anonymous-holdings.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
@@ -409,6 +410,16 @@ $('#form').addEventListener('submit', async (event) => {
       awaitingConfirmation = false;
       answer = 'Тогда важно проверить условия продажи и срок расчётов: у фондов они могут различаться, а стоимость пая может снижаться. Через сколько времени деньги могут понадобиться?';
       nextSuggestions = suggestionFunds;
+    } else if (parseAnonymousHoldings(question)) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      answer = describeAnonymousHoldings(parseAnonymousHoldings(question));
+    } else if (/^\s*чем\s+(?:можно\s+|мне\s+)?дополнить\s*[?!.,]*\s*$/iu.test(question)
+      && parseAnonymousHoldings(messages.filter(message => message.role === 'user').at(-2)?.content)
+      && messages.filter(message => message.role === 'assistant').at(-1)?.content.startsWith('Сообщены суммы двух вложений без названий фондов.')) {
+      pendingConditional = null;
+      awaitingConfirmation = false;
+      answer = 'Чтобы обсудить дополнение портфеля, уточните названия или тикеры обоих фондов и валюту каждого вложения. Без состава фондов нельзя оценить пересечения или делать вывод о диверсификации. Не является инвестиционной рекомендацией';
     } else if (simpleInvestmentAmount(question) !== null) {
       pendingConditional = null;
       awaitingConfirmation = false;
