@@ -2,6 +2,11 @@ import { routeCategories } from './category-rules.mjs';
 import { nextStep } from './preferences.mjs';
 import { isComparableGroup } from './groups.mjs';
 
+// Пока ответ определяется только условиями пользователя, сеть не нужна.
+export function needsStudyFacts(preferences) {
+  return !nextStep(preferences) && preferences.risk !== 'no' && !preferences.hard_loss_limit && !preferences.holdings?.length;
+}
+
 // Это порядок изучения проверенных данных, не выбор фонда для покупки.
 export function studyAdvice(funds, preferences) {
   const missing = nextStep(preferences);

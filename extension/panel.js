@@ -1,6 +1,6 @@
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
 import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch } from './conversation.mjs';
-import { studyAdvice } from './study-advice.mjs';
+import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
 import { describeClarifications } from './clarifications.mjs';
 import { routeCategories, describeGuidance } from './category-rules.mjs';
@@ -393,7 +393,8 @@ $('#form').addEventListener('submit', async (event) => {
       const last = messages.filter(message => message.role === 'assistant').at(-1)?.content || '';
       const afterComparison = /^(?:Сравнение внутри группы на |Для начала изучения среди показанных|Фонды относятся к одной указанной группе:|Группы фондов различаются или не указаны:)/u.test(last);
       let candidates = [];
-      if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3) {
+      const needsFacts = needsStudyFacts(preferences);
+      if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3 && needsFacts) {
         setWork(describeTool('get_funds'));
         const catalog = await readCatalog();
         candidates = suggestionFunds.map(fund => catalog.find(item => item.id === fund.id)).filter(Boolean);
@@ -402,7 +403,7 @@ $('#form').addEventListener('submit', async (event) => {
       }
       const advice = studyAdvice(candidates, preferences);
       answer = advice.text;
-      nextSuggestions = candidates;
+      nextSuggestions = afterComparison && !needsFacts ? suggestionFunds : candidates;
     } else {
       pendingConditional = null;
       awaitingConfirmation = false;
