@@ -1,5 +1,6 @@
 import { CreateMLCEngine, prebuiltAppConfig, deleteModelAllInfoInCache } from '@mlc-ai/web-llm';
 import { createModelRuntime } from './model-runtime.mjs';
+import { webLlmProgress } from './model-progress.mjs';
 import { generatePanelCall } from '../experiments/webllm-mv3/panel-adapter.mjs';
 
 const MODEL = 'Qwen3.5-4B-q4f16_1-MLC';
@@ -15,7 +16,7 @@ const runtime = createModelRuntime({
     if (!adapter?.features.has('shader-f16')) throw Object.assign(new Error('WebGPU недоступен'), { code:'WEBGPU' });
     const engine = await CreateMLCEngine(MODEL, {
       appConfig,
-      initProgressCallback: item => progress({ stage:'prepare', percent:Number.isFinite(item?.progress) && item.progress >= 0 && item.progress <= 1 ? Math.round(item.progress * 100) : null }),
+      initProgressCallback: item => progress(webLlmProgress(item)),
     });
     const generate = (prompt, options) => generatePanelCall(engine, prompt, options);
     generate.dispose = () => engine.unload();

@@ -74,12 +74,13 @@ async function refreshSite() {
   $('#load').disabled = !onSite || preparing;
   $('#clear-model').disabled = preparing || busy;
   const item = runtimeState.progress;
-  const preparingModel = runtimeState.phase === 'loading' && item?.stage === 'prepare';
+  const preparingModel = runtimeState.phase === 'loading' && ['prepare', 'restore', 'shaders'].includes(item?.stage);
+  const fetchingModel = runtimeState.phase === 'loading' && item?.stage === 'fetch';
   const downloading = runtimeState.phase === 'loading' && item?.stage !== 'launch' && !preparingModel;
   const launching = runtimeState.phase === 'loading' && item?.stage === 'launch';
   const labels = {
     idle: 'Готовим помощника…', starting: 'Проверяем устройство и запускаем модель…',
-    loading: preparingModel ? 'Подготавливаю модель на вашем устройстве…' : launching ? 'Запускаю модель на вашем устройстве…' : 'Загружаю файлы модели с Hugging Face…', ready: '', deleting: 'Удаляем файлы модели…',
+    loading: fetchingModel ? 'Проверяю и загружаю файлы модели…' : preparingModel ? 'Подготавливаю модель на вашем устройстве…' : launching ? 'Запускаю модель на вашем устройстве…' : 'Загружаю файлы модели с Hugging Face…', ready: '', deleting: 'Удаляем файлы модели…',
     paused: 'Файлы удалены. Новая загрузка начнётся при следующем открытии панели на ФинМаяке или по кнопке ниже.',
     error: runtimeState.error === 'interrupted' ? 'Подготовка ответа остановлена. Чтобы продолжить, повторите запуск модели.' : runtimeState.error === 'webgpu'
       ? 'Для работы необходим WebGPU с поддержкой shader-f16. Откройте каталог напрямую или повторите попытку на совместимом устройстве. Облачная модель не используется.'
@@ -88,10 +89,12 @@ async function refreshSite() {
   $('#status').textContent = labels[runtimeState.phase] || '';
   $('#progress').hidden = !['starting', 'loading'].includes(runtimeState.phase);
   // Процент показывается только когда известен размер каждого файла; иначе неопределённое состояние.
-  if ((downloading || preparingModel) && Number.isFinite(item.percent)) { $('#progress').max = 100; $('#progress').value = item.percent; }
+  if ((fetchingModel || downloading || preparingModel) && Number.isFinite(item.percent)) { $('#progress').max = 100; $('#progress').value = item.percent; }
   else $('#progress').removeAttribute('value');
   const size = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ` : `${Math.round(bytes / 1024 / 1024)} МБ`;
-  $('#detail').textContent = preparingModel ? (Number.isFinite(item.percent) ? `Общий прогресс подготовки: ${item.percent}%. При необходимости файлы загружаются с Hugging Face.` : 'Подготовка выполняется; точный прогресс пока неизвестен.')
+  const stageLabel = { fetch:'Загрузка файлов', restore:'Загрузка модели из кэша', shaders:'Подготовка графических ресурсов' }[item?.stage];
+  $('#detail').textContent = stageLabel ? (Number.isFinite(item.percent) ? `${stageLabel}: ${item.percent}%.` : `${stageLabel}; точный прогресс пока неизвестен.`)
+    : preparingModel ? 'Подготовка выполняется; точный прогресс пока неизвестен.'
     : launching ? 'Файлы получены, модель запускается локально.'
     : !downloading ? ''
     : Number.isFinite(item.percent) ? `Загружено ${item.percent}% · ${size(item.overallLoaded)} из ${size(item.overallTotal)}`
