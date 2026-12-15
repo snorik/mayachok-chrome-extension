@@ -63,6 +63,17 @@ function normalizeNumbers(text) {
     .replace(/[а-яё]+/gu, word => words[word] ?? word);
 }
 
+// Распознавание срока и проверка его значения используют один словарь числительных.
+export function standaloneHorizon(text, awaitingHorizon) {
+  const normalized = normalizeNumbers(text).trim().replace(/[.!?]+$/u, '').trim();
+  const duration = normalized.replace(/^(?:(?:нет\s*[,—-]?\s*)?срок\s+до|(?:деньги|средства)\s+понадобятся\s+через)\s+/u, '');
+  if (duration === normalized && !awaitingHorizon) return null;
+  const value = duration === normalized ? duration.replace(/^(?:на|через)\s+/u, '') : duration;
+  if (!/^(?:год|\d+\s*(?:месяц(?:а|ев)?|мес|года?|лет))$/u.test(value)) return null;
+  const [months] = numericEvidence(text, 'months');
+  return validPreferenceField('horizon_months', months) ? months : null;
+}
+
 export function numericEvidence(text, unit = 'all') {
   const normalized = normalizeNumbers(text);
   const values = new Set();

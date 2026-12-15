@@ -3,7 +3,7 @@ import { expenseEvidence } from '../../extension/expenses-tool.mjs';
 import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
-import { investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -109,17 +109,12 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   if (lastQuestion === HORIZON_QUESTION && /^\s*не\s+(?:через|на)\s+(?:\d+|[а-яё]+)\s+(?:лет|года?|месяц(?:а|ев)?)[.!\s]*$/iu.test(userMessage)) {
     throw clarify(HORIZON_QUESTION);
   }
-  const horizonReply = nextStep(previous) === HORIZON_QUESTION && (!lastQuestion || lastQuestion === HORIZON_QUESTION)
-    && /^\s*(?:(?:через|на)\s+)?(?:полгода|год|пар[ау]\s+(?:лет|месяцев)|(?:\d+|один|два|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|лет|года?))\s*[.!]*\s*$/iu.test(userMessage);
-  const horizonCorrection = /^\s*(?:нет\s*[,—-]?\s*)?срок\s+до\s+(?:\d+|одного|двух|тр[её]х|четыр[её]х|пяти|шести|десяти|двенадцати)\s+(?:месяц(?:а|ев)?|мес\.?|лет|год(?:а)?)\s*[.!?]*\s*$/iu.test(userMessage);
-  const explicitHorizon = /^\s*(?:деньги|средства)\s+понадобятся\s+через\s+(?:\d+|[а-яё]+)\s+(?:месяц(?:а|ев)?|года?|лет)[.!\s]*$/iu.test(userMessage);
-  if (tools.length > 1 && (horizonReply || horizonCorrection || explicitHorizon) && tools.some(item => item.function.name === 'update_preferences')) {
-    const periods = [...numericEvidence(userMessage, 'months')];
-    if (periods.length === 1) {
-      const patch = { horizon_months:periods[0] };
-      try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
-      catch { /* При спорном сроке требуется обычная проверка моделью. */ }
-    }
+  const awaitingHorizon = nextStep(previous) === HORIZON_QUESTION && (!lastQuestion || lastQuestion === HORIZON_QUESTION);
+  const months = standaloneHorizon(userMessage, awaitingHorizon);
+  if (tools.length > 1 && months && tools.some(item => item.function.name === 'update_preferences')) {
+    const patch = { horizon_months:months };
+    try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
+    catch { /* При спорном сроке требуется обычная проверка моделью. */ }
   }
   const available = name => tools.some(t=>t.function.name===name);
   const direct = (name,params={}) => [{generated_text:[{content:serializeCall(name,params)}]}];

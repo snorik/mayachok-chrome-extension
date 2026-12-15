@@ -140,3 +140,14 @@ test('цель, доступность денег и способ дохода �
 test('Неизвестный точный срок не считается коротким только из условной метки',()=>{
  assert.match(nextStep({...base,horizon_months:undefined}),/сколько месяцев/);
 });
+
+import { standaloneHorizon } from './preferences.mjs';
+
+test('уточнения и короткие сроки используют общий словарь числительных',()=>{
+  for (const [direct, inflected, n] of [['семь','семи',7],['восемь','восьми',8],['девять','девяти',9],['одиннадцать','одиннадцати',11]]) {
+    assert.equal(standaloneHorizon('через '+direct+' месяцев',true),n);
+    assert.equal(standaloneHorizon('срок до '+inflected+' месяцев',false),n);
+  }
+  for(const text of ['не через год','на два года или три','через год и что такое пай','0 месяцев','1201 месяц']) assert.equal(standaloneHorizon(text,true),null);
+  assert.equal(standaloneHorizon('два месяца',false),null);
+});
