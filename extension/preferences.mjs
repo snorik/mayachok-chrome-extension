@@ -56,7 +56,9 @@ export function mergePreferences(previous, patch) {
 // Не принимаем числа, отсутствующие в сообщении: модель не назначает сумму и убыток сама.
 export function numericEvidence(text, unit = 'all') {
   const words = { один:1, одна:1, одного:1, два:2, две:2, двух:2, три:3, трёх:3, трех:3, четыре:4, четырёх:4, четырех:4, пять:5, пяти:5, шесть:6, шести:6, десять:10, десяти:10, двенадцать:12, двенадцати:12 };
-  const normalized = text.toLowerCase().replace(/\bполгода\b/gu,'6 месяцев').replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|одного|два|две|двух|три|трёх|трех|четыре|четырёх|четырех|пять|пяти|шесть|шести|десять|десяти|двенадцать|двенадцати)(?![а-яё])/gu,m=>String(words[m]));
+  const normalized = text.toLowerCase()
+    .replace(/^\s*(?:(?:через|на)\s+)?пар[ау]\s+(лет|месяцев)[.!\s]*$/u,'2 $1')
+    .replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|одного|два|две|двух|три|трёх|трех|четыре|четырёх|четырех|пять|пяти|шесть|шести|десять|десяти|двенадцать|двенадцати)(?![а-яё])/gu,m=>String(words[m]));
   const values = new Set();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
     const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const rawAfter = normalized.slice(m.index+m[0].length); const after = rawAfter.trimStart();
@@ -76,7 +78,7 @@ export function numericEvidence(text, unit = 'all') {
     }
   }
   if (unit === 'all' && /(?<![а-яё])год(?![а-яё])/u.test(normalized)) values.add(12);
-  if (unit === 'months' && /(?<![а-яё\d])(?:на|за|через)\s+год(?![а-яё])/u.test(normalized)) values.add(12);
+  if (unit === 'months' && /^\s*год[.!\s]*$|(?<![а-яё\d])(?:на|за|через)\s+год(?![а-яё])/u.test(normalized)) values.add(12);
   return values;
 }
 
@@ -209,11 +211,13 @@ export function checkPreferenceEvidence(patch, text, previous = {}) {
   if (patch.holdings?.length === 0 && !/нет|не держ|не владе|ничего|продал[аи]? все/i.test(text)) throw new Error('Уточните, есть ли у вас уже фонды.');
   return mergePreferences(previous,patch);
 }
+export const HORIZON_QUESTION = 'Через сколько месяцев или лет вам могут понадобиться деньги?';
+
 export function nextStep(state) {
   if (state.risk === 'no' || state.hard_loss_limit) return null;
   if (!state.goal) return 'Какая у вас цель: сохранить деньги, получать выплаты или растить капитал?';
   if (!state.amount) return 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.';
-  if (!state.horizon || !state.horizon_months) return 'Через сколько месяцев или лет вам могут понадобиться деньги?';
+  if (!state.horizon || !state.horizon_months) return HORIZON_QUESTION;
   if (!state.currency) return 'В какой валюте понадобятся деньги: рубли, юани или другой?';
   if (!state.risk || state.risk === 'unknown' || (state.risk_loss_percent == null && state.risk_loss_amount == null)) return 'Какое временное снижение вы готовы обсуждать — в рублях или процентах? Это не гарантированный предел будущего убытка. Если не готовы ни к какому снижению, так и скажите.';
   if (state.risk_loss_amount != null && !state.risk_loss_currency) return 'В какой валюте вы указали сумму допустимого снижения?';

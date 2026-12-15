@@ -1,7 +1,7 @@
 import { chooseToolNames, normalizeToolSchema } from './tool-router.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
-import { validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -81,7 +81,7 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   const shortGoal = /^\s*(?:(?:хочу|цель)\s+)?(сохранить\s+деньги|получать\s+выплаты|растить\s+капитал)\s*[.!?]*\s*$/iu.exec(userMessage);
   if (tools.length > 1 && shortGoal && tools.some(item => item.function.name === 'update_preferences')) {
     const goal = /^сохранить/iu.test(shortGoal[1]) ? 'preserve' : /^получать/iu.test(shortGoal[1]) ? 'income' : 'growth';
-    const patch = { goal };
+    const patch = goal === 'income' ? { goal, income_mode:'payouts' } : { goal };
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Другие формулировки обрабатывает модель. */ }
   }
@@ -95,7 +95,11 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Не делаем вывод при неоднозначном отрицании. */ }
   }
-  if (tools.length > 1 && /^\s*(?:нет\s*[,—-]?\s*)?срок\s+до\s+(?:\d+|одного|двух|тр[её]х|четыр[её]х|пяти|шести|десяти|двенадцати)\s+(?:месяц(?:а|ев)?|мес\.?|лет|год(?:а)?)\s*[.!?]*\s*$/iu.test(userMessage) && tools.some(item => item.function.name === 'update_preferences')) {
+  // Короткий ответ относится только к ожидаемому сроку. Составные запросы остаются модели.
+  const horizonReply = nextStep(previous) === HORIZON_QUESTION && (!lastQuestion || lastQuestion === HORIZON_QUESTION)
+    && /^\s*(?:(?:через|на)\s+)?(?:полгода|год|пар[ау]\s+(?:лет|месяцев)|(?:\d+|один|два|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|лет|года?))\s*[.!]*\s*$/iu.test(userMessage);
+  const horizonCorrection = /^\s*(?:нет\s*[,—-]?\s*)?срок\s+до\s+(?:\d+|одного|двух|тр[её]х|четыр[её]х|пяти|шести|десяти|двенадцати)\s+(?:месяц(?:а|ев)?|мес\.?|лет|год(?:а)?)\s*[.!?]*\s*$/iu.test(userMessage);
+  if (tools.length > 1 && (horizonReply || horizonCorrection) && tools.some(item => item.function.name === 'update_preferences')) {
     const periods = [...numericEvidence(userMessage, 'months')];
     if (periods.length === 1) {
       const patch = { horizon_months:periods[0] };

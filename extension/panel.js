@@ -36,6 +36,10 @@ import { disclosedIssuerOverlap, describeIssuerOverlap } from './portfolio-overl
 
 const $ = (selector) => document.querySelector(selector);
 let runtimeState = { phase: 'idle' };
+const settings = $('dialog');
+$('#settings-open').addEventListener('click', () => settings.showModal());
+$('#close').addEventListener('click', () => settings.close());
+
 async function requestRuntime(action, data = {}) {
   const response = await chrome.runtime.sendMessage({ target: 'coordinator', action, ...data });
   if (response?.error) throw new Error(response.error);
@@ -69,7 +73,9 @@ async function refreshSite() {
   const preparing = ['starting', 'loading', 'deleting'].includes(runtimeState.phase);
   $('#outside').hidden = onSite;
   $('#welcome').hidden = !onSite || ready;
+  const enteringChat = $('#chat').hidden && onSite && ready;
   $('#chat').hidden = !onSite || !ready;
+  if (enteringChat) $('#messages').scrollTop = $('#messages').scrollHeight;
   $('#question').disabled = !onSite || !ready;
   $('#form button').disabled = !onSite || !ready || busy || clearingChat;
   $('#load').hidden = !['error', 'paused'].includes(runtimeState.phase);
@@ -91,16 +97,16 @@ async function refreshSite() {
   $('#status').textContent = labels[runtimeState.phase] || '';
   $('#progress').hidden = !['starting', 'loading'].includes(runtimeState.phase);
   // Процент показывается только когда известен размер каждого файла; иначе неопределённое состояние.
-  if ((fetchingModel || downloading || preparingModel) && Number.isFinite(item.percent)) { $('#progress').max = 100; $('#progress').value = item.percent; }
+  if ((fetchingModel || downloading || preparingModel) && Number.isFinite(item?.percent)) { $('#progress').max = 100; $('#progress').value = item.percent; }
   else $('#progress').removeAttribute('value');
   const size = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ` : `${Math.round(bytes / 1024 / 1024)} МБ`;
   const stageLabel = { fetch:'Загрузка файлов', restore:'Загрузка модели из кэша', shaders:'Подготовка графических ресурсов' }[item?.stage];
-  $('#detail').textContent = stageLabel ? (Number.isFinite(item.percent) ? `${stageLabel}: ${item.percent}%.` : `${stageLabel}; точный прогресс пока неизвестен.`)
+  $('#detail').textContent = stageLabel ? (Number.isFinite(item?.percent) ? `${stageLabel}: ${item.percent}%.` : `${stageLabel}; точный прогресс пока неизвестен.`)
     : preparingModel ? 'Подготовка выполняется; точный прогресс пока неизвестен.'
     : launching ? 'Файлы получены, модель запускается локально.'
     : !downloading ? ''
-    : Number.isFinite(item.percent) ? `Загружено ${item.percent}% · ${size(item.overallLoaded)} из ${size(item.overallTotal)}`
-    : item.stage ? 'Скачиваю файлы; точный прогресс пока неизвестен.' : '';
+    : Number.isFinite(item?.percent) ? `Загружено ${item.percent}% · ${size(item.overallLoaded)} из ${size(item.overallTotal)}`
+    : item?.stage ? 'Скачиваю файлы; точный прогресс пока неизвестен.' : '';
   if (onSite && ready && !busy) hints.start(); else hints.stop();
   return onSite;
 }
@@ -133,6 +139,8 @@ const readCatalog = () => readSite(fetchCatalog);
 
 function render() {
   const container = $('#message-list');
+  $('#intro').hidden = messages.length > 0;
+  const previousCount = container.childElementCount;
   container.replaceChildren();
   for (const message of messages) {
     const item = document.createElement('div');
@@ -159,6 +167,7 @@ function render() {
       }
       item.append(card);
     }
+    if (busy && container.childElementCount >= previousCount) item.classList.add('new');
     container.append(item);
   }
   $('#messages').scrollTop = $('#messages').scrollHeight;
@@ -841,7 +850,7 @@ $('#form').addEventListener('submit', async (event) => {
     if (researchFollowup) pendingFundResearch = pendingBefore;
     const known = ['Подготовка ответа остановлена', 'Не удалось подтвердить число', 'Уточните', 'Подробности фонда недоступны', 'Формат подробностей фонда', 'Данные рынка недоступны', 'Формат данных рынка', 'Данные групп фондов недоступны', 'Формат групп фондов', 'Данные управляющих компаний неоднозначны', 'Данные управляющей компании недоступны', 'Формат данных управляющей компании', 'Запрос подробностей прерван', 'Откройте «ФинМаяк»', 'Проверка прервана', 'Каталог недоступен', 'Формат каталога', 'Неполные данные', 'Некорректные данные', 'Каталог изменился', 'Каталог загружен не полностью', 'Чтобы сравнивать показатели', 'Недостаточно данных о доходности'];
     let message = (error?.message?.startsWith('Уточните') ? doubtFallback(question) : null) || (typeof error?.message === 'string' && known.some((prefix) => error.message.startsWith(prefix)) ? error.message : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
-    if (/^Уточните запрос:|^Уточните условия: не удалось подтвердить значения/u.test(message)) {
+    if (/^Уточните запрос:|^Уточните условия: (?:не удалось подтвердить значения|ни одно значение не удалось подтвердить)/u.test(message)) {
       message = /сотк[ауи]/iu.test(question) ? 'Под «соткой» вы имеете в виду сто тысяч рублей или другую сумму?'
         : /вклад|депозит/iu.test(question) ? 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?'
         : /сравн|дешев|хуже|лучше/iu.test(question) ? 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?'
@@ -849,7 +858,7 @@ $('#form').addEventListener('submit', async (event) => {
         : nextStep(preferences) || 'Что именно вы хотите узнать о фондах?';
     }
     hints.set(getHints(suggestionFunds), { keep: true });
-    messages.push({ role: 'assistant', content: message, verified: true });
+    messages.push({ role: 'assistant', content: message, verified: true, asked: message === nextStep(preferences) ? message : null });
     await save(); render();
   } finally { endWork(); busy = false; $('#clear-chat').disabled = false; await refreshSite(); }
 });

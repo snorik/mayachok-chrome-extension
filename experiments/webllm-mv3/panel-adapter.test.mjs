@@ -148,3 +148,38 @@ test('после результата модель выбирает только
   expect((await run('{"action":"first_two","question":""}')).action).toBe('first_two');
   for (const text of ['oops','{"action":"details","question":""}','{"action":"unknown","question":""}']) expect((await run(text)).action).toBe('finish');
 });
+
+test('после суммы и цели короткий срок ведёт к вопросу о валюте, включая повтор после ошибки', async () => {
+  const { tool: update } = await import('../../extension/intent.mjs');
+  const { dialoguePrompt } = await import('../../extension/conversation.mjs');
+  const { nextStep, checkPreferenceEvidence } = await import('../../extension/preferences.mjs');
+  const { routeCategories } = await import('../../extension/category-rules.mjs');
+  const conditions = { amount:50000, goal:'income' };
+  const options = { tools:[update,tool] };
+  const choose = async () => { throw Error('Обычный маршрут'); };
+  const run = (question, lastQuestion = nextStep(conditions)) => generatePanelCall({}, [
+    {role:'user', content:dialoguePrompt([], question, {conditions, lastQuestion})},
+  ], options, {choose});
+  for (const [question, months] of [['через пару лет',24],['на пару месяцев',2],['через два года',24],['полгода',6],['год',12],['18 месяцев',18]]) {
+    for (const last of [nextStep(conditions), '']) {
+      const result = await run(question,last);
+      const call = parseToolCall(result[0].generated_text[0].content);
+      expect(call).toEqual({name:'update_preferences', params:{horizon_months:months}});
+      const state = checkPreferenceEvidence(call.params,question,conditions);
+      expect(state).toMatchObject({...conditions,horizon_months:months});
+      expect(routeCategories(state).question).toContain('валюте');
+    }
+  }
+  for (const question of ['не через пару лет','через пару лет или пять','через пару лет, в рублях','пару фондов']) {
+    await expect(run(question)).rejects.toThrow('Обычный маршрут');
+  }
+  await expect(run('через пару лет','Какие фонды сравнить?')).rejects.toThrow('Обычный маршрут');
+});
+
+test('явная цель получать выплаты сохраняет и способ получения дохода', async () => {
+  const { tool: update } = await import('../../extension/intent.mjs');
+  const result = await generatePanelCall({}, [{role:'user', content:'получать выплаты'}], {tools:[update,tool]});
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
+    name:'update_preferences', params:{goal:'income',income_mode:'payouts'},
+  });
+});

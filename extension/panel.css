@@ -1,36 +1,114 @@
-:root{font:16px/1.5 system-ui,sans-serif;color:#171512;background:#edebe6;accent-color:#ad3028}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;display:flex;flex-direction:column}main{flex:1;padding:24px 20px}header{display:flex;gap:14px;align-items:center;padding-bottom:22px;border-bottom:1px solid #d5cfc5}.mark{width:64px;height:64px;object-fit:cover;object-position:center;border-radius:14px;background:#edebe6}h1{font-size:22px;line-height:1.2;margin:0}header p{font-size:13px;color:#6b625a;margin:3px 0 0}section{padding-top:28px}h2{font-size:22px;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}section p{color:#4d4741;margin:0 0 18px}.notice{background:#f8f5ef;border:1px solid #ded5c7;border-radius:12px;padding:14px;color:#3d3228;margin-bottom:18px}.notice p{margin:6px 0 0;font-size:14px}a{display:inline-block;color:#922b25;font-weight:650;text-underline-offset:4px}button{border:0;border-radius:8px;background:#171512;color:#fff;font:inherit;font-weight:650;padding:10px 14px;cursor:pointer}button:hover:not(:disabled){background:#a42e27}button:disabled{opacity:.55;cursor:wait}.secondary{background:#ded9d1;color:#29231e;font-size:14px;margin:0 4px 8px 0}.secondary:hover:not(:disabled){background:#d2c8bb;color:#171512}button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #ad3028;outline-offset:3px}progress{width:100%;margin-bottom:10px}label{display:block;font-weight:650;margin-bottom:8px}textarea{width:100%;resize:vertical;font:inherit;padding:10px;border:1px solid #b9aea0;border-radius:8px;margin-bottom:10px;background:#fffdfa;color:#171512;caret-color:#ad3028}.message{border-left:3px solid #c99a72;padding:4px 0 4px 12px;margin:18px 0;white-space:pre-wrap;overflow-wrap:anywhere}.message strong{display:block;font-size:13px;color:#6b625a}.settings{border-top:1px solid #d5cfc5;margin-top:30px}.settings h2{font-size:18px}.settings p{font-size:14px}footer{border-top:1px solid #d5cfc5;padding:16px 20px;color:#625b53;font-size:12px}footer p{margin:0 0 8px}footer a{font-size:12px}::selection{background:#f4d296;color:#171512}
-:root{color-scheme:light;--surface:#edebe6;--ink:#171512;--muted:#6b625a;--line:#d5cfc5;--accent:#ad3028;scrollbar-color:#9c8b7b var(--surface)}
-body{height:100dvh;min-height:0;overflow:hidden;font:inherit}
-main{min-height:0;overflow:auto;scrollbar-gutter:stable;scroll-padding-block:20px}
-header>div{min-width:0}
-footer{flex-shrink:0;background:var(--surface)}
-footer p{color:#4d4741}
-button{min-height:44px}
-button:active:not(:disabled){background:#922b25}
-textarea::placeholder{color:#6b625a;opacity:1}
-#status:empty,#detail:empty,#chat-status:empty,#settings-status:empty{display:none}
-#status,#detail{margin-top:12px;overflow-wrap:anywhere}
-#settings-status{margin-top:12px;overflow-wrap:anywhere}
-.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-.field-hint{font-size:13px;color:var(--muted);margin:-4px 0 12px}
-#pending p{margin:0;display:flex;align-items:center;gap:10px}
-.status-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
-textarea::placeholder{transition:opacity .16s cubic-bezier(.23,1,.32,1)}
-textarea.hint-fade::placeholder{opacity:0}
-@media(prefers-reduced-motion:reduce){textarea::placeholder{transition:none}}
-#messages{max-height:46dvh;overflow:auto;scrollbar-gutter:stable;scroll-padding-block:12px}
-#messages:empty{display:none}
-.message{border:0;border-bottom:1px solid var(--line);padding:12px 0;margin:0 0 12px}
-.message strong{margin-bottom:6px}
-.message[data-role="user"]{background:#f8f5ef;border:0;border-radius:12px;padding:12px}
-#form{margin-top:18px}
-#welcome>a{display:block;margin-top:14px}
-#messages:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-footer a{padding-block:3px}
-@media(max-width:360px){main{padding:20px 16px}footer{padding:12px 16px}header{gap:10px}.mark{width:56px;height:56px}h2{font-size:21px}}
-
-#suggestions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-#suggestions .secondary{margin:0;max-width:100%;text-align:left;overflow-wrap:anywhere}
+:root {
+  font: 15px/1.5 system-ui, sans-serif;
+  --ink: #26221f;
+  --muted: #696159;
+  --line: #dfd9d1;
+  --accent: #aa3226;
+  --ease-out: cubic-bezier(.23,1,.32,1);
+  color: var(--ink);
+  background: #faf8f4;
+  accent-color: var(--accent);
+  scrollbar-color: #bfb6ab transparent;
+}
+* { box-sizing: border-box }
+[hidden], p:empty { display: none !important }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column }
+header { display: flex; align-items: center; gap: 9px }
+body > header { padding: 9px 14px; border-bottom: 1px solid var(--line) }
+.mark { width: 40px; height: 40px; object-fit: cover; border-radius: 12px }
+h1, h2 { margin: 0; font-size: 19px; line-height: 1.24; letter-spacing: -.025em; text-wrap: balance }
+p { color: var(--muted); margin: 10px 0 16px }
+a { color: var(--accent); text-underline-offset: 3px; font-weight: 600 }
+button, .primary {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 14px/1.3 system-ui; min-height: 38px; padding: 9px 14px;
+  color: white; background: var(--accent); border: none; border-radius: 12px;
+  cursor: pointer; text-decoration: none;
+  transition: background-color 150ms, transform 120ms var(--ease-out);
+}
+button:disabled { opacity: .48; cursor: wait }
+button:active:enabled, .primary:active { transform: scale(.96) }
+.icon, #form button { padding: 0; width: 38px; flex: none; border-radius: 50% }
+.icon { margin-left: auto; color: var(--ink); background: transparent }
+svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+.secondary { background: #eee9e2; color: var(--ink) }
+@media (hover:hover) and (pointer:fine) {
+  button:enabled:hover, .primary:hover { background: #88271d }
+  .icon:enabled:hover, .secondary:enabled:hover { background: #e6dfd6 }
+}
+:focus-visible:where(:not(textarea)) { outline: 2px solid var(--accent); outline-offset: 2px }
+main, #messages { flex: 1; overflow: auto; min-height: 0 }
+#outside, #welcome { padding: 32px 20px; max-width: 32rem; margin: auto }
+#outside h2, #intro h2 { font-size: 24px }
+progress { width: 100%; margin-top: 16px; height: 10px }
+#detail, dialog p, #welcome p { font-size: 14px }
+#chat { height: 100%; display: flex; flex-direction: column; min-height: 210px }
+#intro { margin: auto auto 0; padding: 20px; max-width: 360px; text-align: center }
+#intro p { text-wrap: pretty; margin-bottom: 0 }
+#chat:has(#intro:not([hidden])) #messages { flex: 0 1 auto; margin-bottom: auto; padding: 0; visibility: hidden }
+#messages { padding: 0 16px; outline-offset: -3px }
+.message { margin: 18px 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.message strong { display: block; font-size: 13px; color: var(--accent); margin-bottom: 5px }
+.message[data-role=user] {
+  margin-left: auto; width: fit-content; max-width: 90%;
+  background: #ede8e0; padding: 9px 14px; border-radius: 17px 17px 4px 17px;
+}
+.visually-hidden, .message[data-role=user] strong {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#pending p { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 14px }
+.status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent) }
+#history-warning { margin: 8px 16px; font-size: 13px; color: var(--accent) }
+#form {
+  display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 9px 9px 9px 14px;
+  background: white; border: 1px solid #cfc6ba; border-radius: 22px;
+  box-shadow: 0 4px 14px #44341d0a; transition: border-color 150ms;
+}
+#form:has(textarea:focus) { border-color: #928276 }
+textarea {
+  flex: 1; min-width: 0; min-height: 3.3em; max-height: 28dvh;
+  font: inherit; background: transparent; color: inherit; border: 0; outline: 0;
+  padding: 2px 0; resize: none; caret-color: var(--accent);
+}
+textarea:not(:placeholder-shown) { field-sizing: content }
+@media (max-width: 380px) and (min-height: 480px) {
+  textarea:placeholder-shown { height: 4.8em }
+}
+textarea::placeholder { color: var(--muted); transition: opacity 160ms var(--ease-out) }
+textarea.hint-fade::placeholder { opacity: 0 }
+footer { text-align: center; font-size: 11px; color: var(--muted); padding: 8px 6px }
+dialog { width: min(390px, 94%); max-height: 94dvh; padding: 18px; border: 0; border-radius: 20px; color: inherit }
+dialog::backdrop { background: #28211d55 }
+dialog a { display: block; margin-bottom: 14px; font-size: 14px }
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(8px) }
+}
+@keyframes greeting {
+  0% { transform: rotate(-10deg) translateY(3px) }
+  60% { transform: rotate(5deg) }
+}
+@keyframes signal {
+  50% { transform: scale(.7); opacity: .45 }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mark { transform-origin: 50% 90%; animation: greeting 280ms var(--ease-out) }
+  #form svg { transition: transform 160ms var(--ease-out) }
+  @media (hover:hover) and (pointer:fine) {
+    #form button:enabled:hover svg { transform: translateY(-2px) }
+  }
+  dialog[open], #intro, #outside, #welcome, .message.new, #pending { animation: arrive 220ms var(--ease-out) }
+  #form { animation: arrive 240ms 50ms backwards var(--ease-out) }
+  .status-dot { animation: signal 1.2s ease-in-out infinite }
+}
+@media (prefers-reduced-motion:reduce) {
+  *, textarea::placeholder { transition: none }
+  button:active:enabled, .primary:active { transform: none }
+}
+@media (max-height:420px) {
+  #intro { padding: 8px }
+  #intro h2 { font-size: 18px }
+  #intro p { display: none }
+}
 .fund-card{white-space:normal;margin:14px 0;padding:16px;background:#f8f5ef;border:1px solid #ded5c7;border-radius:14px;overflow-wrap:anywhere}
 .fund-card h3{margin:0 0 12px;font-size:16px;line-height:1.35;letter-spacing:-.01em}
 .fund-card .fund-card-row{margin:0;padding:9px 0;border-top:1px solid #ded5c7;color:#3d3228;font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}
