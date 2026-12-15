@@ -127,3 +127,10 @@ test('схемы проходят те же предварительные пр�
   expect(names('Расскажи про LQDT')).toEqual(['get_fund_details','update_preferences']);
   expect(names('Назови управляющую компанию LQDT и объясни комиссии')).toEqual(expect.arrayContaining(['get_fund_details','get_company_details','explain_fund_term']));
 });
+
+test('S31 нулевая позиция допустима отдельно от суммы нового вложения',async()=>{
+  const {validPreferences} = await import('./preferences.mjs');
+  const state=validPreferences({amount:0,holdings:[{query:'LQDT',amount:0,currency:'RUB'}]});
+  expect(state.amount).toBeUndefined();
+  expect(allocation('Доли портфеля',state.holdings)).toContain('ненулевая');
+});

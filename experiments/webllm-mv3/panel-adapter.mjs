@@ -3,7 +3,7 @@ import { expenseEvidence } from '../../extension/expenses-tool.mjs';
 import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
 import { InvalidToolResponse, requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
-import { standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { accessAnswers, standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -96,8 +96,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Другие формулировки обрабатывает модель. */ }
   }
-  if (tools.length > 1 && /^\s*(?:я\s+)?(?:могу|готов(?:а)?)\s+отложить\s+выход\s*[.!?]*\s*$/iu.test(userMessage) && tools.some(item => item.function.name === 'update_preferences')) {
-    const patch = { liquidity:'flexible' };
+  const reply = userMessage.trim().toLowerCase().replace(/[.!]+$/u,'').replace(/^(?:я\s+)?(?:готова?|могу)\s+(?=отложить выход$)/u,'могу ');
+  const access = accessAnswers.find(option=>option.full === reply);
+  if (tools.length > 1 && access && tools.some(item => item.function.name === 'update_preferences')) {
+    const patch = { liquidity:access.value };
     try { checkPreferenceEvidence(patch, userMessage, previous); return [{ generated_text:[{ content:serializeCall('update_preferences', patch) }] }]; }
     catch { /* Не сохраняем неподтверждённое условие. */ }
   }

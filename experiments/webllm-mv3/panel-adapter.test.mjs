@@ -261,3 +261,16 @@ test('S03 обе границы срока подтверждаются исхо
   }
   for(const tail of [' или 6 месяцев',' и сравни LQDT и SBMM',' но не на 2 месяца']) expect(investmentConditions('10к руб на 2–3 года'+tail)).toBeNull();
 });
+
+test('ответы о доступе проверяем в контексте последнего вопроса', async()=>{
+  const {tool:update} = await import('../../extension/intent.mjs');
+  const {contextualReply} = await import('../../extension/conversation.mjs');
+  const {checkPreferenceEvidence,nextStep} = await import('../../extension/preferences.mjs');
+  const state={goal:'preserve',amount:100000,currency:'RUB',horizon:'short',horizon_months:3,risk:'accept',risk_loss_percent:5};
+  for(const [reply,value] of [['к указанной дате','by_date'],['в любой момент','anytime'],['могу отложить','flexible']]){
+    const content = contextualReply(reply,{role:'assistant',asked:nextStep(state)},state);
+    const result = await generatePanelCall({},[{content}],{tools:[update,tool]});
+    expect(checkPreferenceEvidence(parseToolCall(result[0].generated_text[0].content).params,content,state).liquidity).toBe(value);
+    expect(contextualReply(reply,null,state)).toBe(reply);
+  }
+});

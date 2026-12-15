@@ -1,4 +1,4 @@
-import { numericEvidence, nextStep, GOAL_QUESTION } from './preferences.mjs';
+import { numericEvidence, nextStep, GOAL_QUESTION, ACCESS_QUESTION, accessAnswers } from './preferences.mjs';
 
 // Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
 export function simpleInvestmentAmount(question) {
@@ -122,6 +122,7 @@ const goalAnswers = new Map([
 export function contextualReply(input, last, preferences) {
   const key = input.trim().toLowerCase().replace(/[.!]+$/u, '').trim();
   if (last?.role !== 'assistant' || !last.asked || last.asked !== nextStep(preferences)) return input;
+  if (last.asked === ACCESS_QUESTION) return accessAnswers.find(option=>option.replies.includes(key))?.full ?? input;
   return last.asked === GOAL_QUESTION ? goalAnswers.get(key) ?? input : input;
 }
 

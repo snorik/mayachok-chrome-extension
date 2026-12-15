@@ -11,7 +11,7 @@ export function validPreferenceField(key, value) {
   if (enums[key]) return enums[key].includes(value);
   if (ranges[key]) return typeof value === 'number' && Number.isFinite(value) && value >= ranges[key][0] && value <= ranges[key][1];
   if (flags.includes(key)) return typeof value === 'boolean';
-  if (key === 'holdings') return Array.isArray(value) && value.length <= 30 && value.every(h => h && typeof h === 'object' && !Array.isArray(h) && clean(h.query) && Object.keys(h).every(k => ['query','amount','currency','replace_query','remove'].includes(k)) && (h.amount == null || validPreferenceField('amount',h.amount)) && (h.currency == null || enums.currency.includes(h.currency)) && (h.replace_query == null || clean(h.replace_query)) && (h.remove == null || typeof h.remove === 'boolean'));
+  if (key === 'holdings') return Array.isArray(value) && value.length <= 30 && value.every(h => h && typeof h === 'object' && !Array.isArray(h) && clean(h.query) && Object.keys(h).every(k => ['query','amount','currency','replace_query','remove'].includes(k)) && (h.amount == null || h.amount === 0 || validPreferenceField('amount',h.amount)) && (h.currency == null || enums.currency.includes(h.currency)) && (h.replace_query == null || clean(h.replace_query)) && (h.remove == null || typeof h.remove === 'boolean'));
   return false;
 }
 export function validPreferences(value) {
@@ -233,8 +233,16 @@ export function checkPreferenceEvidence(patch, text, previous = {}) {
   if (patch.holdings?.length === 0 && !/нет|не держ|не владе|ничего|продал[аи]? все/i.test(text)) throw new Error('Уточните, есть ли у вас уже фонды.');
   return mergePreferences(previous,patch);
 }
+export const ACCESS_QUESTION = 'Нужен ли доступ к деньгам в любой момент, к указанной дате или вы можете отложить выход?';
 export const GOAL_QUESTION = 'Какая у вас цель: сохранить деньги, получать выплаты или растить капитал?';
 export const HORIZON_QUESTION = 'Через сколько месяцев или лет вам могут понадобиться деньги?';
+
+// Один набор вариантов для разворачивания коротких ответов и выбора действия.
+export const accessAnswers = [
+  {value:'by_date', full:'нужен доступ к указанной дате', replies:['к дате','к указанной дате','к сроку']},
+  {value:'anytime', full:'нужен доступ в любой момент', replies:['в любой момент','в любое время']},
+  {value:'flexible', full:'могу отложить выход', replies:['могу отложить','отложить выход']},
+];
 
 export function nextStep(state) {
   if (state.risk === 'no' || state.hard_loss_limit) return null;
@@ -244,7 +252,7 @@ export function nextStep(state) {
   if (!state.currency) return 'В какой валюте понадобятся деньги: рубли, юани или другой?';
   if (!state.risk || state.risk === 'unknown' || (state.risk_loss_percent == null && state.risk_loss_amount == null)) return 'Какое временное снижение вы готовы обсуждать — в рублях или процентах? Это не гарантированный предел будущего убытка. Если не готовы ни к какому снижению, так и скажите.';
   if (state.risk_loss_amount != null && !state.risk_loss_currency) return 'В какой валюте вы указали сумму допустимого снижения?';
-  if (!state.liquidity || state.liquidity === 'unknown') return 'Нужен ли доступ к деньгам в любой момент, к указанной дате или вы можете отложить выход?';
+  if (!state.liquidity || state.liquidity === 'unknown') return ACCESS_QUESTION;
   if (state.goal === 'income' && (!state.income_mode || state.income_mode === 'unknown')) return 'Вам нужны выплаты на счёт или рост стоимости пая?';
   return null;
 }
