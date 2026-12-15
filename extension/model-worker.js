@@ -1,4 +1,5 @@
-import { CreateMLCEngine, prebuiltAppConfig, deleteModelAllInfoInCache } from '@mlc-ai/web-llm';
+import { CreateMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
+import { clearModelCache } from './model-cache.mjs';
 import { createModelRuntime } from './model-runtime.mjs';
 import { webLlmProgress } from './model-progress.mjs';
 import { generatePanelCall } from '../experiments/webllm-mv3/panel-adapter.mjs';
@@ -23,7 +24,7 @@ const runtime = createModelRuntime({
     return generate;
   },
   // Удаляется только модель Qwen этого расширения, старые кэши LFM не затрагиваются.
-  clearFiles: () => deleteModelAllInfoInCache(MODEL, appConfig),
+  clearFiles: () => clearModelCache(caches, appConfig.model_list[0]),
 });
 
 self.onmessage = async ({ data: { id, action, prompt, options, retry } }) => {
