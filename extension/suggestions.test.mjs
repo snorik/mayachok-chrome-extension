@@ -43,3 +43,12 @@ test('фокус и остановка отменяют незавершённо
     assert.ok(!classes.has('hint-fade'));
   } finally { globalThis.document = previousDocument; }
 });
+
+test('при уменьшении движения подсказка меняется сразу', () => {
+  const field = { value:'', addEventListener(){}, classList:{ remove(){}, add(){ assert.fail('анимация включена'); } } };
+  const hints = createHintCycle(field, () => true);
+  hints.set(['Первая','Вторая']);
+  hints.next();
+  assert.equal(field.placeholder,'Вторая');
+  hints.stop();
+});

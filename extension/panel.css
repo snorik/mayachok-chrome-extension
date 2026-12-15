@@ -74,8 +74,12 @@ textarea:not(:placeholder-shown) { field-sizing: content }
 @media (max-width: 380px) and (min-height: 480px) {
   textarea:placeholder-shown { height: 4.8em }
 }
-textarea::placeholder { color: var(--muted); transition: opacity 160ms var(--ease-out) }
-textarea.hint-fade::placeholder { opacity: 0 }
+textarea::placeholder { color: var(--muted) }
+/* При фокусе или вводе поле сразу непрозрачно, включая каретку. */
+@media (prefers-reduced-motion:no-preference) {
+  textarea:placeholder-shown:not(:focus) { transition: opacity 120ms var(--ease-out) }
+  textarea:placeholder-shown:not(:focus).hint-fade { opacity: 0 }
+}
 footer { text-align: center; font-size: 11px; color: var(--muted); padding: 8px 6px }
 dialog { width: min(390px, 94%); max-height: 94dvh; padding: 18px; border: 0; border-radius: 20px; color: inherit }
 dialog::backdrop { background: #28211d55 }

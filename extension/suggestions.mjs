@@ -45,7 +45,7 @@ export function createHintCycle(field, reducedMotion = () => false) {
       field.placeholder = text;
       pendingText = null;
       field.classList.remove('hint-fade');
-    }, 160);
+    }, 120);
   };
   return {
     set(next, { keep = false } = {}) { hints = next.length ? next : START; if (!keep) index = 0; apply(); },
