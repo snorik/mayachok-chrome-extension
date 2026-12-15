@@ -1,4 +1,4 @@
-import { holdingAllocation, regularBalance, withholding } from './calculations.mjs';
+import { normalizeRateSigns, holdingAllocation, regularBalance, withholding } from './calculations.mjs';
 
 // Модель выбирает действие. Числа извлекаются только из самой реплики.
 export function action(name, description) {
@@ -23,7 +23,7 @@ export function allocation(question, holdings) {
 }
 
 export function cashFlow(question) {
-  const q = question.trim().replace(/^(?:рассчитай|посчитай)(?:те)?\s+/iu,'').replace(/[.!?]$/,'');
+  const q = normalizeRateSigns(question).trim().replace(/^(?:рассчитай|посчитай)(?:те)?\s+/iu,'').replace(/[.!?]$/,'');
   const tax = /^(?:условное )?удержание (\d+(?:[.,]\d+)?)% (?:с базы|от) ([\d ]+(?:[.,]\d+)?)\s*(₽|RUB|USD|EUR|CNY)$/iu.exec(q);
   if (tax) {
     const {cost,remainder} = withholding(number(tax[2]),number(tax[1]));

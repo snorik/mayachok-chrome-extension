@@ -1,4 +1,4 @@
-import { compoundReturns } from './calculations.mjs';
+import { compoundReturns, normalizeRateSigns } from './calculations.mjs';
 import { numericEvidence } from './preferences.mjs';
 
 export const sequenceTool = { type: 'function', function: { name: 'calculate_sequence',
@@ -10,9 +10,11 @@ export const sequenceTool = { type: 'function', function: { name: 'calculate_seq
 
 export function calculateSequenceCall(params, question) {
   if (!params || Object.keys(params).sort().join(',') !== 'amount,rates_percent' || typeof question !== 'string' || !Array.isArray(params.rates_percent) || params.rates_percent.length < 2 || params.rates_percent.length > 24) throw new Error('Уточните начальную сумму и последовательные изменения в процентах.');
+  question = normalizeRateSigns(question);
   const amounts = numericEvidence(question, 'money');
   if (amounts.size !== 1 || !amounts.has(params.amount) || /доллар|юан|евро|\b(?:usd|eur|cny)\b/i.test(question) || !/последовательн|сначала[\s\S]*затем|сначала[\s\S]*потом/i.test(question) || /комисси|расход|ставк[аиу]|налог/i.test(question)) throw new Error('Уточните начальную сумму в рублях и последовательные изменения в процентах со знаками.');
-  const rates = [...question.matchAll(/([+\-−]\s*\d+(?:[.,]\d+)?)\s*(?:%|процент(?:а|ов)?)/giu)].map(m => Number(m[1].replace('−', '-').replace(/\s/g, '').replace(',', '.')));
+  if (/[+-]{2}/u.test(question)) throw new Error('Уточните знак каждого изменения.');
+  const rates = [...question.matchAll(/([+-]\d+(?:[.,]\d+)?)\s*(?:%|процент(?:а|ов)?)/giu)].map(m => Number(m[1].replace(',', '.')));
   const count = [...question.matchAll(/\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)/giu)].length;
   if (rates.length !== count || rates.length !== params.rates_percent.length || rates.some((rate, index) => rate !== params.rates_percent[index])) throw new Error('Уточните начальную сумму в рублях и последовательные изменения в процентах со знаками.');
   const result = compoundReturns(params.amount, rates);

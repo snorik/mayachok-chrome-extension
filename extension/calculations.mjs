@@ -18,6 +18,13 @@ function money(value) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+// Сохраняем знак до выделения числовой части, включая пробел перед цифрой.
+export function normalizeRateSigns(text) {
+  return text.replace(/(?<![а-яё])(?:минус|плюс)\s+(?=\d)/giu,
+      word => word.toLowerCase().startsWith('минус') ? '-' : '+')
+    .replace(/[−–—]/gu, '-').replace(/([+-])\s+(?=\d)/gu, '$1');
+}
+
 export function compoundReturns(amount, percentages) {
   amountValue(amount);
   if (!Array.isArray(percentages) || !percentages.length) throw new TypeError('Нужны доходности за последовательные периоды');

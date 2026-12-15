@@ -1,5 +1,5 @@
-import { conditionalReturn } from './calculations.mjs';
-import { numericEvidence } from './preferences.mjs';
+import { conditionalReturn, normalizeRateSigns } from './calculations.mjs';
+import { numericEvidence, normalizeNumbers } from './preferences.mjs';
 
 export const conditionalTool = { type: 'function', function: { name: 'calculate_conditional',
   description: 'Условный расчёт по явно заданной пользователем доходности за весь указанный срок. Не использовать прошлую доходность как будущую.',
@@ -12,14 +12,13 @@ export const conditionalTool = { type: 'function', function: { name: 'calculate_
 export function calculateConditionalCall(params, question) {
   if (!params || Object.keys(params).sort().join(',') !== 'amount,months,rate_percent' || typeof question !== 'string') throw new Error('Уточните сумму, срок и условную доходность.');
   // Однозначное подтверждение каждого числа и явно указанные допущения.
-  question = question.replace(/−/g, "-");
+  question = normalizeRateSigns(question);
+  if (/[+-]{2}|-\d[\d .,]*\s*(?:тыс|руб|₽|к(?![а-яё])|млн|rub)/iu.test(question)) throw new Error('Уточните знак ставки и начальную сумму.');
   const amounts = numericEvidence(question, 'money');
   const rates = new Set([...question.matchAll(/([+-]?\d+(?:[.,]\d+)?)\s*(?:%|процент)/gi)].map(match => Number(match[1].replace(',', '.'))));
-  const words = { один: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, десять: 10, двенадцать: 12 };
   const periods = new Set();
-  for (const match of question.toLowerCase().matchAll(/(?:за|на)\s+(?:(\d+|один|одна|два|две|три|четыре|пять|шесть|десять|двенадцать)\s*)?(год(?:а)?|лет|месяц[аев]*)/gu)) {
-    const count = match[1] ? words[match[1]] ?? Number(match[1]) : 1;
-    periods.add(count * (/^(год|лет)/u.test(match[2]) ? 12 : 1));
+  for (const match of normalizeNumbers(question).matchAll(/(?:за|на)\s+(?:(\d+)\s*)?(год(?:а)?|лет|месяц[аев]*)(?![а-яё])/gu)) {
+    periods.add(Number(match[1] ?? 1) * (/^(год|лет)/u.test(match[2]) ? 12 : 1));
   }
   const conditional = /условн|предполож/i.test(question);
   const contribution = /без\s+(?:(?:дополнительных\s+)?расходов(?:\s+и\s+|,\s*))?пополнени/i.test(question);

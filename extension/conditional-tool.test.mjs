@@ -48,3 +48,12 @@ test('уточнение допущений отделяется от новой
     assert.ok(!isConditionalFollowup(reply));
   }
 });
+
+test('знак ставки отделён пробелом или записан словом, срок числительным', () => {
+  for (const rate of ['минус 8%', '− 8%', '- 8%', '–8%']) {
+    const input = question.replace('8%',rate).replace('за год','за девять месяцев');
+    assert.throws(()=>calculateConditionalCall({...params,months:9},input));
+    assert.match(calculateConditionalCall({...params,months:9,rate_percent:-8},input),/92\s?000/);
+  }
+  assert.throws(()=>calculateConditionalCall(params,question.replace('100','минус 100')));
+});
