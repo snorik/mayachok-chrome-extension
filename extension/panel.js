@@ -275,7 +275,7 @@ $('#form').addEventListener('submit', async (event) => {
     let confirmAmount = false;
     if (amountConfirmed) {
       // Подтверждение относится к единственной сумме в предыдущем вопросе.
-      preferences = checkPreferenceEvidence({amount:100000}, previousMessage.content, preferences);
+      preferences = checkPreferenceEvidence({amount:100000,currency:'RUB'}, previousMessage.content, preferences);
       pending = nextStep(preferences);
       answer = 'Рассмотрим 100 000 ₽. ' + (pending || describeGuidance(preferences).text);
     } else if (/(?<![а-яё])сотк[ауи](?![а-яё])/iu.test(question) && /лежит|есть|деньг|влож|пристро|накоп|свободн/iu.test(question)
@@ -520,7 +520,7 @@ $('#form').addEventListener('submit', async (event) => {
       && messages.filter(message => message.role === 'assistant').at(-1)?.content.startsWith('Сообщены суммы двух вложений без названий фондов.')) {
       answer = 'Чтобы обсудить дополнение портфеля, уточните названия или тикеры обоих фондов и валюту каждого вложения. Без состава фондов нельзя оценить пересечения или делать вывод о диверсификации. Не является инвестиционной рекомендацией';
     } else if (simpleInvestmentAmount(question) !== null) {
-      preferences = checkPreferenceEvidence({ amount: simpleInvestmentAmount(question) }, question, preferences);
+      preferences = checkPreferenceEvidence({ amount: simpleInvestmentAmount(question), currency:'RUB' }, question, preferences);
       pending = nextStep(preferences);
       answer = pending ? 'Рассмотрим ' + preferences.amount.toLocaleString('ru-RU') + ' ₽. ' + pending : describeGuidance(preferences).text;
     } else if (/^\s*(?:(?:что\s+бы\s+ты|что\s+ты|что\s+вы|что\s+бы\s+вы)\s+посоветовал(?:и)?|почему\s+(?:ты\s+советуешь\s+)?этот(?:\s+фонд)?)\s*[?!.,]*\s*$/iu.test(question)) {

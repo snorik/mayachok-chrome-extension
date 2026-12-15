@@ -30,6 +30,7 @@ export function decodePreference(key, raw) {
 }
 export function mergePreferences(previous, patch) {
   const next = { ...previous, ...patch };
+  if (patch.goal && patch.goal !== 'income') delete next.income_mode;
   if (Object.hasOwn(patch,'horizon_months')) {
     if (!Object.hasOwn(patch,'horizon_min_months')) delete next.horizon_min_months;
     const earliest = next.horizon_min_months ?? patch.horizon_months;
@@ -54,11 +55,16 @@ export function mergePreferences(previous, patch) {
   return next;
 }
 // Не принимаем числа, отсутствующие в сообщении: модель не назначает сумму и убыток сама.
-export function numericEvidence(text, unit = 'all') {
-  const words = { один:1, одна:1, одного:1, два:2, две:2, двух:2, три:3, трёх:3, трех:3, четыре:4, четырёх:4, четырех:4, пять:5, пяти:5, шесть:6, шести:6, десять:10, десяти:10, двенадцать:12, двенадцати:12 };
-  const normalized = text.toLowerCase()
+function normalizeNumbers(text) {
+  const words = { один:1, одна:1, одного:1, два:2, две:2, двух:2, три:3, трёх:3, трех:3, четыре:4, четырёх:4, четырех:4, пять:5, пяти:5, шесть:6, шести:6, семь:7, семи:7, восемь:8, восьми:8, девять:9, девяти:9, одиннадцать:11, одиннадцати:11, десять:10, десяти:10, двенадцать:12, двенадцати:12 };
+  return text.toLowerCase()
     .replace(/^\s*(?:(?:через|на)\s+)?пар[ау]\s+(лет|месяцев)[.!\s]*$/u,'2 $1')
-    .replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев').replace(/(?<![а-яё])(один|одна|одного|два|две|двух|три|трёх|трех|четыре|четырёх|четырех|пять|пяти|шесть|шести|десять|десяти|двенадцать|двенадцати)(?![а-яё])/gu,m=>String(words[m]));
+    .replace(/(?<![а-яё])полгода(?![а-яё])/gu,'6 месяцев')
+    .replace(/[а-яё]+/gu, word => words[word] ?? word);
+}
+
+export function numericEvidence(text, unit = 'all') {
+  const normalized = normalizeNumbers(text);
   const values = new Set();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
     const n = Number(m[0].replace(/[\s\u00a0]/g,'').replace(',','.')); const rawAfter = normalized.slice(m.index+m[0].length); const after = rawAfter.trimStart();
@@ -234,3 +240,41 @@ export const preferenceProperties = {
   hard_loss_limit:{type:'boolean',description:'true только при требовании гарантировать верхнюю границу убытка; false при явном отказе от требования'},
   holdings:{type:'array',description:'Только названные имеющиеся фонды; [] только при явном отсутствии. Для исправления передавай только исправляемые позиции.',items:{type:'object',properties:{query:{type:'string'},replace_query:{type:'string',description:'Прежнее название уточняемой позиции, только из сохранённых holdings'},remove:{type:'boolean',description:'true только при явном удалении названной позиции'},amount:{type:['number','null']},currency:{type:'string',enum:enums.currency}},required:['query'],additionalProperties:false}},
 };
+
+// Разбираем только полностью объяснимую реплику. Остаток (название фонда,
+// второе действие, отрицание, неизвестная единица) требует обычного плана.
+export function investmentConditions(text, previous = {}) {
+  const values = [...numericEvidence(text, 'money')];
+  if (values.length !== 1 || !validPreferenceField('amount', values[0])) return null;
+  const patch = { amount: values[0] };
+  const periods = [...numericEvidence(text, 'months')];
+  let rest = normalizeNumbers(text).trim();
+  if (periods.length === 1) {
+    patch.horizon_months = periods[0];
+    rest = rest.replace(/(?<![а-яё\d])(?:на\s+|через\s+)?(?:полгода|\d+\s*(?:месяц(?:а|ев)?|мес\.?|года?|лет)|год)(?![а-яё])/u,' ');
+  }
+  if (/сохранить|сберечь/u.test(rest)) {
+    patch.goal = 'preserve';
+    rest = rest.replace(/(?:хочу\s+)?(?:сохранить|сберечь)(?:\s+(?:деньги|капитал))?/u,' ');
+  }
+  if (/получать\s+выплаты/u.test(rest)) {
+    if (patch.goal) return null;
+    patch.goal = 'income';
+    patch.income_mode = 'payouts';
+    rest = rest.replace(/(?:хочу\s+)?получать\s+выплаты/u,' ');
+  }
+  const money = /(?<![\d.,-])\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?\s*(?:к|тыс(?:яч[а-яё]*)?\.?|млн\.?)?\s*(руб(?:лей|ля|ль)?\.?|₽|rub|юан(?:ь|я|ей)?|cny|доллар(?:а|ов)?|usd|евро|eur)?(?![а-яёa-z\d])/u;
+  const match = money.exec(rest);
+  if (!match) return null;
+  if (match[1]) patch.currency = /руб|₽|rub/u.test(match[1]) ? 'RUB'
+    : /юан|cny/u.test(match[1]) ? 'CNY' : /евро|eur/u.test(match[1]) ? 'EUR' : 'USD';
+  rest = rest.replace(money,' ').replace(/[,!.:;—]/gu,' ').trim();
+  if (/\d/u.test(rest)) return null;
+  // После вопроса о риске голая сумма может обозначать размер потери.
+  if (!rest && previous.amount && !patch.goal && !patch.horizon_months &&
+      (previous.holdings?.length || /снижени|потер/iu.test(nextStep(previous) || ''))) return null;
+  const framing = /^(?:(?:я|у меня|есть|уже|же|нет|точнее|теперь|всё-таки|давай|сумма|бюджет|на самом деле|и|хочу|планирую|могу|готова?|написал[аи]?|указал[аи]?|говорил[аи]?|вложить|инвестировать|вложу|вложим|вложиться|отложить|исправь|измени|на)(?:\s+|$))+$/u;
+  if (rest && !framing.test(rest)) return null;
+  try { checkPreferenceEvidence(patch, text, previous); return patch; }
+  catch { return null; }
+}

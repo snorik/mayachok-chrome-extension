@@ -64,7 +64,7 @@ import {explicitTerm} from './education-tool.mjs';
 test('3.29 маршрутизация сохраняет связанные действия и не добавляет схем',()=>{
   const tools=['update_preferences','holding_allocation','calculate_external_expenses','get_market_summary','research_site'].map(name=>({function:{name}}));
   expect(relevantTools(tools,'Доли портфеля и надбавка 1% от 300 CNY')).toEqual(tools.slice(0,3));
-  expect(relevantTools(tools,'Что ещё?')).toEqual(tools);
+  expect(relevantTools(tools,'Что ещё?')).toEqual(tools.filter(t=>t.function.name !== 'holding_allocation'));
   expect(explicitTerm('Объясни, что такое СЧА')).toBe('nav');
   expect(explicitTerm('Что такое СЧА и пай?')).toBeNull();
 });

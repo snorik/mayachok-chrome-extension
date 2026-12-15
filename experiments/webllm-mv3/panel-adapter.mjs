@@ -3,7 +3,7 @@ import { expenseEvidence } from '../../extension/expenses-tool.mjs';
 import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
-import { HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -62,9 +62,11 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     } catch { previous = {}; }
   }
   if (tools.length > 1 && tools.some(item => item.function.name === 'update_preferences')) {
-    const amount = /^\s*(?:у меня (?:есть )?)?(\d+)к[.!\s]*$/iu.exec(userMessage);
-    const patch = amount ? {amount:Number(amount[1])*1000}
-      : /^\s*(?:в рублях|рубли)[.!\s]*$/iu.test(userMessage) && previous.amount ? {currency:'RUB'} : null;
+    const bare = lastQuestion && lastQuestion === nextStep(previous) && previous.goal && !previous.amount
+      && /^\s*\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?\s*$/u.test(userMessage);
+    const amount = bare ? Number(userMessage.replace(/\s/g,'').replace(',','.')) : null;
+    const patch = amount && amount <= 1e15 ? {amount} : investmentConditions(userMessage, previous)
+      ?? (/^\s*(?:в рублях|рубли)[.!\s]*$/iu.test(userMessage) && previous.amount ? {currency:'RUB'} : null);
     if (patch) return [{generated_text:[{content:serializeCall('update_preferences',patch)}]}];
   }
   const directComparison = /^\s*сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(userMessage);
@@ -104,10 +106,14 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     catch { /* Не делаем вывод при неоднозначном отрицании. */ }
   }
   // Короткий ответ относится только к ожидаемому сроку. Составные запросы остаются модели.
+  if (lastQuestion === HORIZON_QUESTION && /^\s*не\s+(?:через|на)\s+(?:\d+|[а-яё]+)\s+(?:лет|года?|месяц(?:а|ев)?)[.!\s]*$/iu.test(userMessage)) {
+    throw clarify(HORIZON_QUESTION);
+  }
   const horizonReply = nextStep(previous) === HORIZON_QUESTION && (!lastQuestion || lastQuestion === HORIZON_QUESTION)
     && /^\s*(?:(?:через|на)\s+)?(?:полгода|год|пар[ау]\s+(?:лет|месяцев)|(?:\d+|один|два|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|лет|года?))\s*[.!]*\s*$/iu.test(userMessage);
   const horizonCorrection = /^\s*(?:нет\s*[,—-]?\s*)?срок\s+до\s+(?:\d+|одного|двух|тр[её]х|четыр[её]х|пяти|шести|десяти|двенадцати)\s+(?:месяц(?:а|ев)?|мес\.?|лет|год(?:а)?)\s*[.!?]*\s*$/iu.test(userMessage);
-  if (tools.length > 1 && (horizonReply || horizonCorrection) && tools.some(item => item.function.name === 'update_preferences')) {
+  const explicitHorizon = /^\s*(?:деньги|средства)\s+понадобятся\s+через\s+(?:\d+|[а-яё]+)\s+(?:месяц(?:а|ев)?|года?|лет)[.!\s]*$/iu.test(userMessage);
+  if (tools.length > 1 && (horizonReply || horizonCorrection || explicitHorizon) && tools.some(item => item.function.name === 'update_preferences')) {
     const periods = [...numericEvidence(userMessage, 'months')];
     if (periods.length === 1) {
       const patch = { horizon_months:periods[0] };
@@ -118,6 +124,18 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
   const available = name => tools.some(t=>t.function.name===name);
   const direct = (name,params={}) => [{generated_text:[{content:serializeCall(name,params)}]}];
   if (tools.length>1) {
+    // Два независимых действия должны быть подтверждены каждое своей частью.
+    const parts = userMessage.split(/\s*(?:[,;]|\sи\s)\s*/iu);
+    if (parts.length === 2 && available('update_preferences') && available('explain_fund_term')) {
+      for (const [i, part] of parts.entries()) {
+        const topic = explicitTerm(part);
+        if (!topic) continue;
+        const patch = investmentConditions(parts[1-i], previous);
+        if (!patch) continue;
+        const calls = [serializeCall('update_preferences',patch), serializeCall('explain_fund_term',{topic})];
+        return [{generated_text:[{content:(i ? calls : calls.reverse()).join('')}]}];
+      }
+    }
     const topic = explicitTerm(userMessage);
     if (topic && available('explain_fund_term')) return direct('explain_fund_term',{topic});
     const mixed = /^срок до (?:\d+|двух|тр[её]х) (?:лет|месяцев) и что такое комиссии фонда\??$/iu.test(userMessage);

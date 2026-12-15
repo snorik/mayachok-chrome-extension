@@ -1,3 +1,4 @@
+import { requestsAllocation } from '../../extension/local-tools.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 
 const MAX_TOOLS = 20;
@@ -76,5 +77,5 @@ export function relevantTools(tools, text) {
     if (pattern.test(text)) for (const name of group) names.add(name);
   }
   const subset = tools.filter(tool=>names.has(tool.function.name));
-  return subset.length > 1 ? subset : tools;
+  return (subset.length > 1 ? subset : tools).filter(tool => tool.function.name !== 'holding_allocation' || requestsAllocation(text));
 }

@@ -170,7 +170,8 @@ test('после суммы и цели короткий срок ведёт к 
       expect(routeCategories(state).question).toContain('валюте');
     }
   }
-  for (const question of ['не через пару лет','через пару лет или пять','через пару лет, в рублях','пару фондов']) {
+  await expect(run('не через пару лет')).rejects.toThrow('Через сколько');
+  for (const question of ['через пару лет или пять','через пару лет, в рублях','пару фондов']) {
     await expect(run(question)).rejects.toThrow('Обычный маршрут');
   }
   await expect(run('через пару лет','Какие фонды сравнить?')).rejects.toThrow('Обычный маршрут');
@@ -182,4 +183,47 @@ test('явная цель получать выплаты сохраняет и 
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name:'update_preferences', params:{goal:'income',income_mode:'payouts'},
   });
+});
+
+test('сумма, цель и повтор переживают сериализацию и ведут к сроку без выбора портфеля', async () => {
+  const { tool: update } = await import('../../extension/intent.mjs');
+  const { allocationTool } = await import('../../extension/local-tools.mjs');
+  const { dialoguePrompt } = await import('../../extension/conversation.mjs');
+  const { nextStep, checkPreferenceEvidence, validPreferences, HORIZON_QUESTION } = await import('../../extension/preferences.mjs');
+  let conditions = {};
+  async function turn(question) {
+    const content = dialoguePrompt([], question, {conditions, lastQuestion:nextStep(conditions)});
+    const result = await generatePanelCall({}, [{content}], {tools:[update,allocationTool,tool]});
+    const call = parseToolCall(result[0].generated_text[0].content);
+    expect(call.name).toBe('update_preferences');
+    conditions = validPreferences(JSON.parse(JSON.stringify(checkPreferenceEvidence(call.params,question,conditions))));
+  }
+  await turn('Хочу вложить 10000 руб');
+  expect(conditions).toEqual({amount:10000,currency:'RUB'});
+  for (const q of ['хочу сохранить деньги','я написал 10к руб','я же уже указала 10 тысяч рублей']) {
+    await turn(q);
+    expect(conditions).toEqual({amount:10000,currency:'RUB',goal:'preserve'});
+    expect(nextStep(conditions)).toBe(HORIZON_QUESTION);
+  }
+  await turn('точнее 12,5 тыс. рублей');
+  await turn('Деньги понадобятся через восемь месяцев');
+  expect(conditions).toMatchObject({amount:12500,currency:'RUB',goal:'preserve',horizon_months:8});
+});
+
+test('условия с валютой, сроком и отдельным вопросом проверяются независимо', async () => {
+  const { tool: update } = await import('../../extension/intent.mjs');
+  const { educationTool } = await import('../../extension/education-tool.mjs');
+  const { investmentConditions } = await import('../../extension/preferences.mjs');
+  for (const q of ['Хочу сохранить 30000 рублей на год, объясни комиссии','Что такое комиссии и хочу сохранить 30к ₽ на год']) {
+    const result = await generatePanelCall({},[{content:q}],{tools:[update,educationTool]});
+    expect(parseToolCalls(result[0].generated_text[0].content)).toEqual(expect.arrayContaining([
+      {name:'update_preferences',params:{amount:30000,currency:'RUB',goal:'preserve',horizon_months:12}},
+      {name:'explain_fund_term',params:{topic:'fees'}},
+    ]));
+  }
+  expect(investmentConditions('Хочу вложить 10 тысяч рублей, получать выплаты через 2 года')).toEqual({amount:10000,currency:'RUB',goal:'income',income_mode:'payouts',horizon_months:24});
+  expect(investmentConditions('у меня 50к')).toEqual({amount:50000});
+  expect(investmentConditions('10к руб',{amount:50000,goal:'preserve',horizon_months:6,horizon:'medium',currency:'RUB'})).toBeNull();
+  expect(investmentConditions('Планирую инвестировать 2 000 CNY')).toEqual({amount:2000,currency:'CNY'});
+  for (const q of ['не хочу вложить 10к руб','10к или 20к','у меня 10к в LQDT','потеря 10к руб','10к и 10к','рассчитай 5% от 10к','10к руб на 2–3 года','-100 руб','10к не в рублях']) expect(investmentConditions(q)).toBeNull();
 });

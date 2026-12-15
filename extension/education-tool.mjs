@@ -18,7 +18,7 @@ export function explainFundTerm(params, question) {
 }
 
 export function explicitTerm(question) {
-  const match = /^(?:объясни(?:те)?,?\s+)?что такое\s+(сча|пай|пиф|бпиф|рейтинг|доходность|комиссии|выплаты|риск)[?.!]*$/iu.exec(question.trim());
+  const match = /^(?:объясни(?:те)?,?\s+(?:что такое\s+)?|что такое\s+)(сча|пай|пиф|бпиф|рейтинг|доходность|комиссии|выплаты|риск)[?.!]*$/iu.exec(question.trim());
   if (!match) return null;
   return Object.keys(lessons).find(key=>lessons[key].match.test(match[1])) || null;
 }

@@ -9,8 +9,12 @@ export const cashTool = action('cash_flow','Регулярные ежемеся�
 const fmt = n => n.toLocaleString('ru-RU',{maximumFractionDigits:2});
 const number = s => Number(s.replace(/\s/g,'').replace(',','.'));
 
+export function requestsAllocation(question) {
+  return /дол[ияюье]|распределени|веса/iu.test(question) && /портфел|позици|вложени|моих фонд/iu.test(question) && !/не\s+(?:считай|показывай)/iu.test(question);
+}
+
 export function allocation(question, holdings) {
-  if (!/дол[ияюье]|распределени|веса/iu.test(question) || !/портфел|позици|вложени|моих фонд/iu.test(question) || /не\s+(?:считай|показывай)/iu.test(question)) throw new Error('Уточните запрос о долях портфеля.');
+  if (!requestsAllocation(question)) throw new Error('Уточните запрос о долях портфеля.');
   const r = holdingAllocation(holdings);
   if (r.total === null) return r.limitation;
   return r.rows.map(h=>h.name+' — '+fmt(h.amount)+' '+r.currency+', '+fmt(h.percent)+'%').join('\n')+
