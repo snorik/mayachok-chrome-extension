@@ -2,7 +2,7 @@ import { CalculationError } from './calculations.mjs';
 import { cashTool, allocationTool, cashFlow, allocation } from './local-tools.mjs';
 import { researchTool, research } from './research.mjs';
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { moneyMarketExample, contextualReply, wantsExample, previousListIds, similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
+import { asksCardTopic, moneyMarketExample, contextualReply, wantsExample, previousListIds, similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 import { parseAnonymousHoldings, describeAnonymousHoldings } from './anonymous-holdings.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
@@ -509,7 +509,7 @@ $('#form').addEventListener('submit', async (event) => {
         pendingFundResearch = question;
         answer += `\n\n${persistentContent}`;
       }
-    } else if (isFundPageTopicQuestion(question)) {
+    } else if (isFundPageTopicQuestion(question) || (asksCardTopic(question) && (fundIdFromUrl(siteUrl) || suggestionFunds.length === 1))) {
       const single = suggestionFunds.length === 1 ? suggestionFunds[0] : null;
       const id = fundIdFromUrl(siteUrl) || (single && fundIdFromUrl(single.url) === single.id ? single.id : null);
       if (!id) answer = 'Уточните фонд: напишите его название или тикер, либо откройте его страницу на ФинМаяке.';

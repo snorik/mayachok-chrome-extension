@@ -36,6 +36,14 @@ export function isAmbiguousFundOrdinal(question) {
 
 // Контекст открытой карточки применяется только к коротким общим вопросам,
 // в которых нет названия другого фонда или нескольких действий.
+const cardTopics = new Set(['состав','расходы','комиссии','риск','риски','рейтинг','выплаты','доходность','звезды']);
+export function asksCardTopic(question) {
+  const subject = question.trim().toLowerCase().replace(/ё/g,'е').replace(/[.!?]+$/u,'')
+    .replace(/^(?:покажи(?:те)?|объясни(?:те)?|поясни(?:те)?|почему нет)\s+/u,'')
+    .replace(/\s+(?:этого )?фонда$/u,'');
+  return cardTopics.has(subject) || subject === 'звезд';
+}
+
 export function isFundPageTopicQuestion(question) {
   if (typeof question !== 'string') return false;
   return /^\s*(?:какие\s+расходы\s+(?:я\s+)?понесу|(?:а\s+)?если\s+(?:я\s+)?выйду\s+через\s+(?:\d+|один|одного|два|двух|две|три|тр[её]х|четыре|четыр[её]х|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|год(?:а)?|лет)|(?:я\s+)?хочу\s+получать\s+выплаты\s+от\s+(?:этого\s+)?фонда)\s*[?!.,]*\s*$/iu.test(question);

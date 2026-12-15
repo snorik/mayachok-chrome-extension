@@ -120,3 +120,10 @@ test('согласие относится к предложению пример
   expect(moneyMarketExample('да', {role:'assistant'})).toBe(false);
   expect(moneyMarketExample('покажи фонды денежного рынка в юанях', offer)).toBe(false);
 });
+
+import { asksCardTopic } from './conversation.mjs';
+
+test('темы открытой карточки не поглощают другой фонд или второе действие', () => {
+  for (const q of ['Покажи состав', 'Объясни комиссии', 'Почему нет звёзд?', 'Риски этого фонда']) expect(asksCardTopic(q)).toBe(true);
+  for (const q of ['Покажи состав SBMX','Объясни комиссии и сравни фонды','Что такое доходность?']) expect(asksCardTopic(q)).toBe(false);
+});
