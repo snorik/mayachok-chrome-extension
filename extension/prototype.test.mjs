@@ -110,3 +110,11 @@ test('S29 текст страницы не попадает в ответ, сс�
   const ctx={ensureSite:async()=>{},fetchPage:async()=>({ok:true,url:'https://example.org/learn'})};
   await expect(research(ctx,'справка о комиссиях')).rejects.toThrow('формат');
 });
+
+import { CalculationError } from './calculations.mjs';
+
+test('ошибки условий расчёта не требуют перезагрузки панели', () => {
+  expect(()=>cashFlow('Удержание 10%')).toThrow('Уточните ставку и базу');
+  expect(()=>regularBalance({initial:10000,monthly:1000,months:1200,timing:'end',rate:100,frequency:'monthly'})).toThrow(CalculationError);
+  expect(allocation('Доли портфеля',[])).toContain('укажите');
+});

@@ -1,7 +1,8 @@
+import { CalculationError } from './calculations.mjs';
 import { cashTool, allocationTool, cashFlow, allocation } from './local-tools.mjs';
 import { researchTool, research } from './research.mjs';
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { contextualReply, wantsExample, previousListIds, similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
+import { moneyMarketExample, contextualReply, wantsExample, previousListIds, similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 import { parseAnonymousHoldings, describeAnonymousHoldings } from './anonymous-holdings.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
@@ -273,7 +274,7 @@ $('#form').addEventListener('submit', async (event) => {
     const previousMessage = previousTurns.at(-1);
     const amountConfirmed = previousMessage?.role === 'assistant' && previousMessage.confirmAmount === true
       && /^(?:да|верно|точно|именно|всё верно|все верно)[!. ]*$/iu.test(question);
-    let confirmAmount = false;
+    let confirmAmount = false, offerExamples = false;
     const listIds = previousListIds(question, previousTurns, rejected);
     if (listIds) {
       if (!listIds.length) answer = 'В обсуждении не осталось списка фондов. Какие фонды найти?';
@@ -283,7 +284,16 @@ $('#form').addEventListener('submit', async (event) => {
         transient = true;
         answer = ['Обновил данные по прежнему списку. Исключённые фонды не показываю.', ...nextSuggestions.map(describeFund), 'Не является инвестиционной рекомендацией'].join('\n\n');
       }
+    } else if (moneyMarketExample(question, previousMessage)) {
+      setWork(describeTool('get_funds'));
+      const examples = (await readCatalog()).filter(f => !rejected.has(f.id) && [GROUPS.money_rub, GROUPS.money_cny].includes(f.group));
+      nextSuggestions = queryFunds(examples, {}).funds.slice(0,3);
+      transient = true;
+      answer = nextSuggestions.length
+        ? ['Примеры фондов денежного рынка по алфавиту. Обратите внимание на валюту и расходы.', ...nextSuggestions.map(describeFund), 'Не является инвестиционной рекомендацией'].join('\n\n')
+        : 'В каталоге не нашлось примеров фондов денежного рынка.';
     } else if (wantsExample(question, previousMessage, preferences)) {
+      offerExamples = true;
       answer = 'Например, у фондов денежного рынка можно сравнить валюту активов и расходы. Стоимость пая может снизиться, страхования вкладов нет. Это пример для знакомства. Показать фонды денежного рынка?';
     } else if (amountConfirmed) {
       // Подтверждение относится к единственной сумме в предыдущем вопросе.
@@ -819,7 +829,7 @@ $('#form').addEventListener('submit', async (event) => {
         else if (/сча/i.test(question)) answer = 'СЧА — стоимость чистых активов всего фонда, а стоимость пая — одной доли. Большая СЧА сама по себе не доказывает более высокую доходность или меньший риск. Источник: https://finmayak.com/learn';
         else if (/влож|инвест|фонд|доход|руб|деньг|капитал|накоплен/i.test(question)) answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
         else {
-          const conversational = withoutThinking(text)?.trim();
+          const conversational = casual && withoutThinking(text)?.trim();
           answer = conversational && conversational.length <= 2000 && !/[<>]/.test(conversational) ? conversational : LIMIT_TEXT;
         }
       }
@@ -866,7 +876,7 @@ $('#form').addEventListener('submit', async (event) => {
     await requireSite(epoch);
     setWork(describeTool('prepare'));
     if (nextSuggestions.length || transient || pending || confirmed) suggestionFunds = nextSuggestions;
-    messages.push({ role: 'assistant', content: answer, verified: true, confirmAmount, asked:pending, excludedIds, transient, persistentContent, funds: transient ? nextSuggestions : [], fundDescriptions: transient ? fundDescriptions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
+    messages.push({ role: 'assistant', content: answer, verified: true, offerExamples, confirmAmount, asked:pending, excludedIds, transient, persistentContent, funds: transient ? nextSuggestions : [], fundDescriptions: transient ? fundDescriptions : [], links: [...fundLinks(nextSuggestions), ...nextLinks, 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/methodology'] });
     await save();
     render();
     endWork();
@@ -877,7 +887,7 @@ $('#form').addEventListener('submit', async (event) => {
     pendingConditional = null;
     if (researchFollowup) pendingFundResearch = pendingBefore;
     const known = ['Подготовка ответа остановлена', 'Не удалось подтвердить число', 'Уточните', 'Подробности фонда недоступны', 'Формат подробностей фонда', 'Данные рынка недоступны', 'Формат данных рынка', 'Данные групп фондов недоступны', 'Формат групп фондов', 'Данные управляющих компаний неоднозначны', 'Данные управляющей компании недоступны', 'Формат данных управляющей компании', 'Запрос подробностей прерван', 'Откройте «ФинМаяк»', 'Проверка прервана', 'Каталог недоступен', 'Формат каталога', 'Неполные данные', 'Некорректные данные', 'Каталог изменился', 'Каталог загружен не полностью', 'Чтобы сравнивать показатели', 'Недостаточно данных о доходности'];
-    let message = (error?.message?.startsWith('Уточните') ? doubtFallback(question) : null) || (typeof error?.message === 'string' && known.some((prefix) => error.message.startsWith(prefix)) ? error.message : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
+    let message = error instanceof CalculationError ? error.message : (error?.message?.startsWith('Уточните') ? doubtFallback(question) : null) || (typeof error?.message === 'string' && known.some((prefix) => error.message.startsWith(prefix)) ? error.message : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
     if (/^Уточните запрос:|^Уточните условия: (?:не удалось подтвердить значения|ни одно значение не удалось подтвердить)/u.test(message)) {
       message = /сотк[ауи]/iu.test(question) ? 'Под «соткой» вы имеете в виду сто тысяч рублей или другую сумму?'
         : /вклад|депозит/iu.test(question) ? 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?'

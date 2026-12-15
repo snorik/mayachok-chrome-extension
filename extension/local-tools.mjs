@@ -15,6 +15,7 @@ export function requestsAllocation(question) {
 
 export function allocation(question, holdings) {
   if (!requestsAllocation(question)) throw new Error('Уточните запрос о долях портфеля.');
+  if (!holdings?.length) return 'Для расчёта долей укажите названия фондов, суммы и валюты вложений.';
   const r = holdingAllocation(holdings);
   if (r.total === null) return r.limitation;
   return r.rows.map(h=>h.name+' — '+fmt(h.amount)+' '+r.currency+', '+fmt(h.percent)+'%').join('\n')+
@@ -28,7 +29,7 @@ export function cashFlow(question) {
     const {cost,remainder} = withholding(number(tax[2]),number(tax[1]));
     return `По вашим условиям удержание ${tax[1]}% с базы ${tax[2]} ${tax[3]} составит ${fmt(cost)} ${tax[3]}, остаток базы ${fmt(remainder)} ${tax[3]}. Округлено до сотых. Применимость ставки не проверялась.`;
   }
-  if (/удержание /iu.test(q)) throw new Error('Укажите ставку и базу, например «удержание 10% с базы 200 ₽».');
+  if (/удержание /iu.test(q)) throw new Error('Уточните ставку и базу, например «удержание 10% с базы 200 ₽».');
   const m = /^(?:начальная сумма )?(\d[\d ]*(?:[.,]\d+)?)\s*(₽|RUB|USD|EUR|CNY),? (?:условная ставка )?(-?\d+(?:[.,]\d+)?)% (в месяц|эффективных годовых),? ежемесячная капитализация,? (\d+|два) месяц(?:а|ев)?,? (пополнение|взнос|снятие) (\d[\d ]*(?:[.,]\d+)?)\s*\2 в (начале|конце) каждого месяца,? без иных операций и удержаний$/iu.exec(q);
   if (!m) throw new Error('Уточните условия по образцу «10 000 ₽, 1% в месяц, ежемесячная капитализация, 2 месяца, взнос 1000 ₽ в конце каждого месяца, без иных операций и удержаний».');
   const r = regularBalance({initial:number(m[1]),rate:number(m[3]),frequency:/месяц/iu.test(m[4])?'monthly':'effectiveAnnual',months:/два/iu.test(m[5])?2:Number(m[5]),monthly:number(m[7])*(/снятие/iu.test(m[6])?-1:1),timing:/начале/iu.test(m[8])?'start':'end'});

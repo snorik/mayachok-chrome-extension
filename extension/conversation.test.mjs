@@ -111,3 +111,12 @@ test('возврат сохраняет порядок списка и учит�
   expect(previousListIds('Вернись к списку',history,new Set([1]))).toEqual([3,2]);
   expect(previousListIds('Покажи список новых фондов',history,new Set())).toBeNull();
 });
+
+import { moneyMarketExample } from './conversation.mjs';
+
+test('согласие относится к предложению примеров только на следующем ходу', () => {
+  const offer = {role:'assistant',offerExamples:true};
+  expect(moneyMarketExample('Да!', offer)).toBe(true);
+  expect(moneyMarketExample('да', {role:'assistant'})).toBe(false);
+  expect(moneyMarketExample('покажи фонды денежного рынка в юанях', offer)).toBe(false);
+});

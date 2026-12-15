@@ -135,3 +135,9 @@ export function previousListIds(input, messages, rejected) {
   const list = messages.findLast(m => m.role === 'assistant' && m.funds?.length > 1);
   return (list?.funds ?? []).map(f => f.id).filter(id => !rejected.has(id));
 }
+
+export function moneyMarketExample(input, last) {
+  const reply = input.toLowerCase().replace(/[.!?]+$/u, '').trim();
+  return reply === 'покажи фонды денежного рынка'
+    || (last?.role === 'assistant' && last.offerExamples === true && ['да','покажи','давай'].includes(reply));
+}

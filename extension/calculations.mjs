@@ -1,4 +1,6 @@
 // Чистая арифметика: данные и их происхождение проверяет вызывающая сторона.
+export class CalculationError extends RangeError {}
+
 function finite(value, name) {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError(`Некорректное значение: ${name}`);
   return value;
@@ -8,11 +10,11 @@ function amountValue(value) {
   return value;
 }
 function rateValue(value) {
-  if (finite(value, 'доходность') < -100) throw new RangeError('Доходность не может быть ниже −100%');
+  if (finite(value, 'доходность') < -100) throw new CalculationError('Доходность не может быть ниже −100%');
   return value;
 }
 function money(value) {
-  if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER / 100) throw new RangeError('Результат вне допустимого диапазона');
+  if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER / 100) throw new CalculationError('Результат вне допустимого диапазона');
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
@@ -148,9 +150,9 @@ export function regularBalance({ initial, monthly, months, timing, rate, frequen
   const factor = (1 + rateValue(rate)/100) ** (frequency === 'monthly' ? 1 : 1/12);
   let balance = initial;
   for (let i=0; i<months; i++) {
-    if (timing === 'start' && balance + monthly < 0) throw new Error('Снятие превышает остаток.');
+    if (timing === 'start' && balance + monthly < 0) throw new CalculationError('Снятие превышает остаток.');
     balance = timing === 'start' ? (balance + monthly)*factor : balance*factor + monthly;
-    if (balance < 0) throw new Error('Снятие превышает остаток.');
+    if (balance < 0) throw new CalculationError('Снятие превышает остаток.');
     money(balance);
   }
   return { deposited:money(initial + Math.max(monthly,0)*months), withdrawn:money(Math.max(-monthly,0)*months), income:money(balance-initial-monthly*months), balance:money(balance) };
