@@ -71,3 +71,9 @@
 !/experiments/webllm-mv3/panel-adapter.mjs
 !/experiments/webllm-mv3/panel-adapter.test.mjs
 !/experiments/webllm-mv3/panel-worker.mjs
+
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/release.yml

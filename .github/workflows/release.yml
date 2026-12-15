@@ -1,0 +1,73 @@
+name: Черновик выпуска Маячка
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Сверить тег, манифест и заметки
+        run: |
+          version=$(bun -p 'require("./extension/manifest.json").version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Тег должен совпадать с версией расширения v$version"
+            exit 1
+          fi
+          grep -Fxq "# Маячок $version — черновик заметок к выпуску" docs/release-notes-draft.md || {
+            echo "::error::Обновите версию в docs/release-notes-draft.md"
+            exit 1
+          }
+
+      - name: Установить зависимости
+        working-directory: experiments/webllm-mv3
+        run: bun install --frozen-lockfile
+
+      - name: Собрать архив и проверить контрольную сумму
+        run: |
+          bun extension/package-release.mjs
+          cd artifacts
+          unzip -tq mayachok.zip
+          sha256sum -c mayachok.zip.sha256
+
+      - name: Запустить тесты
+        run: bun test extension/*.test.mjs experiments/lfm3-mv3/*.test.mjs experiments/webllm-mv3/*.test.mjs
+
+      - name: Подготовить описание выпуска
+        run: |
+          hash=$(cut -d' ' -f1 artifacts/mayachok.zip.sha256)
+          notes=docs/release-notes-draft.md
+          grep -Fxq '<!-- internal -->' "$notes"
+          sed -E -e '1d' -e '/^<!-- internal -->/,$d' \
+            -e "s|\\(release-install.md\\)|($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/release-install.md)|g" \
+            -e "s/(SHA-256 \`)[a-f0-9]{64}/\\1$hash/" "$notes" > artifacts/notes.md
+          grep -Fq "$hash" artifacts/notes.md
+
+      - name: Создать черновик с архивом и SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Релиз или черновик уже существует. Оставляю его без изменений."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "Маячок ${GITHUB_REF_NAME#v}" --notes-file artifacts/notes.md \
+            artifacts/mayachok.zip artifacts/mayachok.zip.sha256
