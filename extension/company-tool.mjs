@@ -11,8 +11,12 @@ export const companyTool = { type: 'function', function: { name: 'get_company_de
   description: 'Информация об управляющей компании по явно названному имени: число фондов, рейтинг, СЧА и список фондов. Не угадывай компанию.',
   parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } } };
 
+export function requestsCompany(question) {
+  return /(управляющ|компани|(?<![а-яё])ук(?![а-яё]))/iu.test(question);
+}
+
 export function resolveCompany(catalog, query, question) {
-  if (!Array.isArray(catalog) || typeof query !== 'string' || !clean(query) || typeof question !== 'string' || !clean(question).includes(clean(query)) || !/(управляющ|компани|(?<![а-яё])ук(?![а-яё]))/iu.test(question)) throw new Error('Уточните название управляющей компании.');
+  if (!Array.isArray(catalog) || typeof query !== 'string' || !clean(query) || typeof question !== 'string' || !clean(question).includes(clean(query)) || !requestsCompany(question)) throw new Error('Уточните название управляющей компании.');
   const managers = new Map();
   for (const fund of catalog) if (Number.isSafeInteger(fund.managerId) && fund.managerId > 0 && typeof fund.manager === 'string' && clean(fund.manager).includes(clean(query))) {
     if (managers.has(fund.managerId) && managers.get(fund.managerId) !== fund.manager) throw new Error('Данные управляющих компаний неоднозначны.');

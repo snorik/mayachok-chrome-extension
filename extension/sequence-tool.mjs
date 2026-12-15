@@ -8,11 +8,15 @@ export const sequenceTool = { type: 'function', function: { name: 'calculate_seq
     rates_percent: { type: 'array', items: { type: 'number' }, description: 'Последовательность явно указанных изменений в процентах с их знаками' },
   }, required: ['amount', 'rates_percent'], additionalProperties: false } } };
 
+export function requestsSequence(question) {
+  return /последовательн|сначала[\s\S]*затем|сначала[\s\S]*потом/i.test(question);
+}
+
 export function calculateSequenceCall(params, question) {
   if (!params || Object.keys(params).sort().join(',') !== 'amount,rates_percent' || typeof question !== 'string' || !Array.isArray(params.rates_percent) || params.rates_percent.length < 2 || params.rates_percent.length > 24) throw new Error('Уточните начальную сумму и последовательные изменения в процентах.');
   question = normalizeRateSigns(question);
   const amounts = numericEvidence(question, 'money');
-  if (amounts.size !== 1 || !amounts.has(params.amount) || /доллар|юан|евро|\b(?:usd|eur|cny)\b/i.test(question) || !/последовательн|сначала[\s\S]*затем|сначала[\s\S]*потом/i.test(question) || /комисси|расход|ставк[аиу]|налог/i.test(question)) throw new Error('Уточните начальную сумму в рублях и последовательные изменения в процентах со знаками.');
+  if (amounts.size !== 1 || !amounts.has(params.amount) || /доллар|юан|евро|\b(?:usd|eur|cny)\b/i.test(question) || !requestsSequence(question) || /комисси|расход|ставк[аиу]|налог/i.test(question)) throw new Error('Уточните начальную сумму в рублях и последовательные изменения в процентах со знаками.');
   if (/[+-]{2}/u.test(question)) throw new Error('Уточните знак каждого изменения.');
   const rates = [...question.matchAll(/([+-]\d+(?:[.,]\d+)?)\s*(?:%|процент(?:а|ов)?)/giu)].map(m => Number(m[1].replace(',', '.')));
   const count = [...question.matchAll(/\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)/giu)].length;

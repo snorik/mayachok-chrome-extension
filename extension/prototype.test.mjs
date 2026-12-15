@@ -118,3 +118,12 @@ test('ошибки условий расчёта не требуют перез�
   expect(()=>regularBalance({initial:10000,monthly:1000,months:1200,timing:'end',rate:100,frequency:'monthly'})).toThrow(CalculationError);
   expect(allocation('Доли портфеля',[])).toContain('укажите');
 });
+
+test('схемы проходят те же предварительные проверки, что и исполнители',()=>{
+  const tools = ['calculate_sequence','calculate_conditional','get_fund_details','explain_fund_term','get_company_details','update_preferences'].map(name=>({function:{name}}));
+  const names = question => relevantTools(tools,question).map(t=>t.function.name);
+  expect(names('1000 рублей за год при 8%')).not.toContain('calculate_sequence');
+  expect(names('1000 рублей сначала +8%, затем -2%')).toContain('calculate_sequence');
+  expect(names('Расскажи про LQDT')).toEqual(['get_fund_details','update_preferences']);
+  expect(names('Назови управляющую компанию LQDT и объясни комиссии')).toEqual(expect.arrayContaining(['get_fund_details','get_company_details','explain_fund_term']));
+});

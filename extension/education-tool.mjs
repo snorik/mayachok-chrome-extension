@@ -11,9 +11,15 @@ const lessons = {
 };
 export const educationTool = { type:'function', function:{ name:'explain_fund_term', description:'Объяснить общий термин о фондах: ПИФ, СЧА, пай, доходность, риск, расходы, выплаты или рейтинг. Не требовать профиль для простого объяснения.', parameters:{type:'object',properties:{topic:{type:'string',enum:Object.keys(lessons)}},required:['topic'],additionalProperties:false} } };
 
+export function requestsDefinition(question) {
+  return typeof question === 'string' && definitionRequest.test(question)
+    && !/не\s+(?:объясняй|рассказывай|поясняй)/iu.test(question)
+    && Object.values(lessons).some(lesson => lesson.match.test(question));
+}
+
 export function explainFundTerm(params, question) {
   const lesson = params && Object.keys(params).join(',') === 'topic' && Object.hasOwn(lessons, params.topic) && lessons[params.topic];
-  if (!lesson || typeof question !== 'string' || !lesson.match.test(question) || !definitionRequest.test(question) || /не\s+(?:объясняй|рассказывай)/iu.test(question)) throw new Error('Уточните, какой термин о фондах объяснить.');
+  if (!lesson || !requestsDefinition(question) || !lesson.match.test(question)) throw new Error('Уточните, какой термин о фондах объяснить.');
   return `${lesson.text}\nИсточник: ${BASE}${lesson.path}\nНе является инвестиционной рекомендацией`;
 }
 

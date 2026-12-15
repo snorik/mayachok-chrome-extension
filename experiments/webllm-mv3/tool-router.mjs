@@ -1,3 +1,6 @@
+import { requestsSequence } from '../../extension/sequence-tool.mjs';
+import { requestsCompany } from '../../extension/company-tool.mjs';
+import { requestsDefinition } from '../../extension/education-tool.mjs';
 import { requestsAllocation } from '../../extension/local-tools.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 
@@ -71,11 +74,20 @@ const directions = [
     ['research_site','explain_fund_term','get_market_summary','get_fund_groups','get_fund_details']],
 ];
 
+// Предлагать модели только те действия, для которых исполнитель
+// допускает эту реплику. Полная проверка аргументов остаётся обязательной.
+const evidence = new Map([
+  ['holding_allocation', requestsAllocation],
+  ['get_company_details', requestsCompany],
+  ['calculate_sequence', requestsSequence],
+  ['explain_fund_term', requestsDefinition],
+]);
+
 export function relevantTools(tools, text) {
   const names = new Set(['update_preferences']);
   for (const [pattern, group] of directions) {
     if (pattern.test(text)) for (const name of group) names.add(name);
   }
   const subset = tools.filter(tool=>names.has(tool.function.name));
-  return (subset.length > 1 ? subset : tools).filter(tool => tool.function.name !== 'holding_allocation' || requestsAllocation(text));
+  return (subset.length > 1 ? subset : tools).filter(tool => evidence.get(tool.function.name)?.(text) ?? true);
 }
