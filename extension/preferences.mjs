@@ -105,16 +105,21 @@ export function hasLossEvidence(text) {
   return /убыт|потер|снижен|просад|риск/iu.test(text)
     || /падени[еяю]\s+(?:на\s+)?\d+(?:[.,]\d+)?\s*(?:%|процент)/iu.test(text);
 }
-export function checkPreferenceEvidence(patch, text, previous = {}) {
-  // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
+function readHorizonRange(text) {
   const range = /(?:от\s+)?(\d+(?:[.,]\d+)?)\s*(?:[-–—]|до)\s*(\d+(?:[.,]\d+)?)\s*(месяц[аев]*|мес\.?|лет|год(?:а)?)/iu.exec(text);
   let horizonRange = null;
   if (range) {
     const factor = /^(год|лет)/iu.test(range[3]) ? 12 : 1;
     const min = Number(range[1].replace(',','.')) * factor;
     const max = Number(range[2].replace(',','.')) * factor;
-    if (validPreferenceField('horizon_min_months', min) && validPreferenceField('horizon_months', max) && min < max) horizonRange = { min, max };
+    if (validPreferenceField('horizon_min_months', min) && validPreferenceField('horizon_months', max) && min < max) horizonRange = { min, max, raw:range[0] };
   }
+  return horizonRange;
+}
+
+export function checkPreferenceEvidence(patch, text, previous = {}) {
+  // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
+  const horizonRange = readHorizonRange(text);
   if (Object.hasOwn(patch, 'horizon_min_months')) throw new Error('Границы срока должны подтверждаться сообщением.');
   if (horizonRange && Object.hasOwn(patch, 'horizon_months')) {
     if (![horizonRange.min, horizonRange.max].includes(patch.horizon_months)) throw new Error('Уточните диапазон срока: нельзя заменить его неподтверждённым числом.');
@@ -261,7 +266,12 @@ export function investmentConditions(text, previous = {}) {
   const patch = { amount: values[0] };
   const periods = [...numericEvidence(text, 'months')];
   let rest = normalizeNumbers(text).trim();
-  if (periods.length === 1) {
+  const range = readHorizonRange(text);
+  if (range) {
+    // Передаём только верхнюю границу. Исполнитель извлекает обе из исходного текста.
+    patch.horizon_months = range.max;
+    rest = normalizeNumbers(text.replace(range.raw,' ')).trim();
+  } else if (periods.length === 1) {
     patch.horizon_months = periods[0];
     rest = rest.replace(/(?<![а-яё\d])(?:на\s+|через\s+)?(?:полгода|\d+\s*(?:месяц(?:а|ев)?|мес\.?|года?|лет)|год)(?![а-яё])/u,' ');
   }

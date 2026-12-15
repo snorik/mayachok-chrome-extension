@@ -3,7 +3,7 @@ import { expenseEvidence } from '../../extension/expenses-tool.mjs';
 import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
 import { InvalidToolResponse, requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
-import { standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
+import { standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
 const clarify = message => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -186,15 +186,9 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       let verified;
       try { verified = await checkedStep(() => plan({ engine, question: userMessage, previous, lastQuestion })); }
       catch (error) {
-        // Запасной разбор ограничен простым запросом о сохранении средств.
-        // Смешанные намерения, риск и портфель здесь не выводятся.
-        if (error?.code !== 'CLARIFY' || selected.length !== 1 || !/хочу\s+сохран/iu.test(userMessage) || /убыт|потер|снижен|просад|паден|риск|держу|владею|портфел|сравн|выплат/iu.test(userMessage)) throw error;
-        const amounts = [...numericEvidence(userMessage, 'money')];
-        const periods = [...numericEvidence(userMessage, 'months')];
-        if (amounts.length !== 1 || periods.length !== 1) throw error;
-        const patch = { amount:amounts[0], horizon_months:periods[0], goal:'preserve', ...(/руб|₽|\bRUB\b/iu.test(userMessage) && !/юан|доллар|евро|\b(?:CNY|USD|EUR)\b/iu.test(userMessage) ? { currency:'RUB' } : {}) };
-        try { checkPreferenceEvidence(patch, userMessage, previous); }
-        catch { throw error; }
+        if (error?.code !== 'CLARIFY' || selected.length !== 1) throw error;
+        const patch = investmentConditions(userMessage, previous);
+        if (!patch) throw error;
         verified = { calls:[{ action:'conditions', params:patch }] };
       }
       const patch = Object.assign({}, ...verified.calls.filter(call => ['conditions', 'risk', 'holdings'].includes(call.action)).map(call => call.params));

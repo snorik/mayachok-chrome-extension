@@ -226,7 +226,7 @@ test('условия с валютой, сроком и отдельным во�
   expect(investmentConditions('у меня 50к')).toEqual({amount:50000});
   expect(investmentConditions('10к руб',{amount:50000,goal:'preserve',horizon_months:6,horizon:'medium',currency:'RUB'})).toBeNull();
   expect(investmentConditions('Планирую инвестировать 2 000 CNY')).toEqual({amount:2000,currency:'CNY'});
-  for (const q of ['не хочу вложить 10к руб','10к или 20к','у меня 10к в LQDT','потеря 10к руб','10к и 10к','рассчитай 5% от 10к','10к руб на 2–3 года','-100 руб','10к не в рублях']) expect(investmentConditions(q)).toBeNull();
+  for (const q of ['не хочу вложить 10к руб','10к или 20к','у меня 10к в LQDT','потеря 10к руб','10к и 10к','рассчитай 5% от 10к','10к руб на 3–2 года','-100 руб','10к не в рублях']) expect(investmentConditions(q)).toBeNull();
 });
 
 test('аргументы в решении clarify не ломают экземпляр модели', async () => {
@@ -247,4 +247,17 @@ test('вопрос о термине сочетается с любым пров
     expect(explainFundTerm({topic},part)).toContain('Источник');
   }
   for(const text of ['поясни расходы LQDT','что такое риск и доходность','не объясняй пай']) expect(explicitTerm(text)).toBeNull();
+});
+
+test('S03 обе границы срока подтверждаются исходным сообщением до выбора модели', async () => {
+  const {tool:update} = await import('../../extension/intent.mjs');
+  const {checkPreferenceEvidence,nextStep,investmentConditions} = await import('../../extension/preferences.mjs');
+  for(const [text,min,max] of [['Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги',2,3],['Хочу сохранить 10к руб на 2–3 года',24,36]]){
+    const result = await generatePanelCall({},[{content:text}],{tools:[update,tool]});
+    const call = parseToolCall(result[0].generated_text[0].content);
+    const state = checkPreferenceEvidence(call.params,text);
+    expect(state).toMatchObject({currency:'RUB',goal:'preserve',horizon_min_months:min,horizon_months:max});
+    expect(nextStep(state)).toContain('снижение');
+  }
+  for(const tail of [' или 6 месяцев',' и сравни LQDT и SBMM',' но не на 2 месяца']) expect(investmentConditions('10к руб на 2–3 года'+tail)).toBeNull();
 });
