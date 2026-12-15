@@ -11,7 +11,7 @@ export function fundSectionLinks(details) {
 }
 
 export function splitFundLinks(content, allowed = []) {
-  const methods = ['https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/learn/pif-i-bpif', 'https://finmayak.com/learn/dohodnost', 'https://finmayak.com/learn/kak-sravnivat-fondy', 'https://finmayak.com/learn/raskhody', 'https://finmayak.com/learn/rejting', 'https://finmayak.com/methodology', 'https://finmayak.com/market', 'https://finmayak.com/groups', 'https://finmayak.com/funds'];
+  const methods = ['https://finmayak.com/leaders/flows', 'https://finmayak.com/learn', 'https://finmayak.com/learn/vyplaty', 'https://finmayak.com/learn/pif-i-bpif', 'https://finmayak.com/learn/dohodnost', 'https://finmayak.com/learn/kak-sravnivat-fondy', 'https://finmayak.com/learn/raskhody', 'https://finmayak.com/learn/rejting', 'https://finmayak.com/methodology', 'https://finmayak.com/market', 'https://finmayak.com/groups', 'https://finmayak.com/funds'];
   const links = new Set(Array.isArray(allowed) ? allowed.filter(url => /^https:\/\/finmayak\.com\/funds\/[1-9]\d*(?:#(?:chart|mrar|costs|holdings|analytics|flows))?$/.test(url) || /^https:\/\/finmayak\.com\/groups\/[a-z0-9-]+$/.test(url) || /^https:\/\/finmayak\.com\/companies\/[1-9]\d*$/.test(url) || methods.includes(url)) : []);
   return String(content).split(/(https?:\/\/[^\s<>"'()]+)/gi).filter(Boolean).map(text => {
     if (!/^https?:\/\//i.test(text)) return { text, href: null };

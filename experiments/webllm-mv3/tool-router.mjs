@@ -53,3 +53,28 @@ export async function extractToolPlan(engine, tools, question, request = request
   }
   return { kind: 'plan', calls };
 }
+
+// Пересекающиеся направления объединяются, порядок исходных схем сохраняется.
+const directions = [
+  [/найд|покаж|подбер|подбор|каталог|список|фонды|групп|альтернатив|аналог/iu,
+    ['get_funds','get_fund_groups','search_payout_terms','get_fund_details']],
+  [/разбер|разбор|расскаж|фонд|состав|расход|комисси|риск|выплат|управляющ|\b[A-Z]{3,6}\b/iu,
+    ['get_fund_details','get_company_details','search_payout_terms','explain_fund_term','get_funds']],
+  [/сравн|сопостав|отлич|пересеч|общие эмитент/iu,
+    ['compare_named_funds','compare_fund_holdings','get_funds','get_fund_details','explain_fund_term']],
+  [/портфел|вложени|держу|купил|владею|дол[ияюье]|позици/iu,
+    ['holding_allocation','compare_fund_holdings','get_fund_details','get_funds']],
+  [/счит|счёт|счет|расч[её]|истори|доходност|надбав|скидк|удержан|взнос|сняти|капитализац|процент|%|годовых|\d{4}-\d{2}/iu,
+    ['calculate_external_expenses','calculate_conditional','calculate_historical_period','historical_windows','calculate_sequence','cash_flow','get_fund_details','explain_fund_term']],
+  [/справк|методолог|объясни|что такое|рейтинг|рын[ок]|поток|приток|лидер|концентрац|статистик|карт[ау] доходност/iu,
+    ['research_site','explain_fund_term','get_market_summary','get_fund_groups','get_fund_details']],
+];
+
+export function relevantTools(tools, text) {
+  const names = new Set(['update_preferences']);
+  for (const [pattern, group] of directions) {
+    if (pattern.test(text)) for (const name of group) names.add(name);
+  }
+  const subset = tools.filter(tool=>names.has(tool.function.name));
+  return subset.length > 1 ? subset : tools;
+}

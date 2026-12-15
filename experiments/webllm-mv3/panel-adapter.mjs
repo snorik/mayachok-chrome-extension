@@ -1,4 +1,6 @@
-import { chooseToolNames, normalizeToolSchema } from './tool-router.mjs';
+import { explicitTerm } from '../../extension/education-tool.mjs';
+import { expenseEvidence } from '../../extension/expenses-tool.mjs';
+import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
 import { requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
 import { HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
@@ -59,6 +61,12 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       if (typeof context.lastQuestion === 'string') lastQuestion = context.lastQuestion.slice(0,300);
     } catch { previous = {}; }
   }
+  if (tools.length > 1 && tools.some(item => item.function.name === 'update_preferences')) {
+    const amount = /^\s*(?:у меня (?:есть )?)?(\d+)к[.!\s]*$/iu.exec(userMessage);
+    const patch = amount ? {amount:Number(amount[1])*1000}
+      : /^\s*(?:в рублях|рубли)[.!\s]*$/iu.test(userMessage) && previous.amount ? {currency:'RUB'} : null;
+    if (patch) return [{generated_text:[{content:serializeCall('update_preferences',patch)}]}];
+  }
   const directComparison = /^\s*сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(userMessage);
   if (tools.length > 1 && directComparison && directComparison[1].toUpperCase() !== directComparison[2].toUpperCase() && tools.some(item => item.function.name === 'compare_named_funds')) {
     return [{ generated_text:[{ content:serializeCall('compare_named_funds', { first_query:directComparison[1].toUpperCase(), second_query:directComparison[2].toUpperCase() }) }] }];
@@ -107,8 +115,26 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       catch { /* При спорном сроке требуется обычная проверка моделью. */ }
     }
   }
+  const available = name => tools.some(t=>t.function.name===name);
+  const direct = (name,params={}) => [{generated_text:[{content:serializeCall(name,params)}]}];
+  if (tools.length>1) {
+    const topic = explicitTerm(userMessage);
+    if (topic && available('explain_fund_term')) return direct('explain_fund_term',{topic});
+    const mixed = /^срок до (?:\d+|двух|тр[её]х) (?:лет|месяцев) и что такое комиссии фонда\??$/iu.test(userMessage);
+    if (mixed && available('update_preferences') && available('explain_fund_term')) {
+      const [months]=numericEvidence(userMessage,'months');
+      if (months) return [{generated_text:[{content:serializeCall('update_preferences',{horizon_months:months})+serializeCall('explain_fund_term',{topic:'fees'})}]}];
+    }
+    if (available('calculate_external_expenses') && /^(?:надбавка|скидка) \d+(?:[.,]\d+)?% (?:от|с базы) [\d ]+(?:[.,]\d+)?\s*(?:USD|CNY|EUR|RUB|₽)[.?!]?$/iu.test(userMessage)) {
+      return direct('calculate_external_expenses',expenseEvidence(userMessage).expected);
+    }
+    if (available('cash_flow') && /ежемесячная капитализация|^(?:(?:посчитай|рассчитай)(?:те)? )?(?:условное )?удержание /iu.test(userMessage)) return direct('cash_flow');
+    if (available('research_site') && /справк|методолог|как.*рейтинг|лид.*приток|потоки рынка|концентрация рынка|карт[ау] доходност|статистик.*групп/iu.test(userMessage) && !/\sи\s/iu.test(userMessage)) return direct('research_site');
+    if (available('holding_allocation') && /доли.*(?:портфел|вложени|позици)/iu.test(userMessage) && !/надбав|скидк|\sи\s/iu.test(userMessage)) return direct('holding_allocation');
+  }
+  const candidates = relevantTools(tools,userMessage);
   let choice;
-  try { choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, tools, question)); }
+  try { choice = tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, candidates, question)); }
   catch (error) {
     if (error?.code !== 'CLARIFY' || !isCasualQuestion(userMessage)) throw error;
     choice = ['clarify'];
@@ -117,7 +143,10 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     return generatePanelCall(engine, [{role:'system',content:'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.'},{role:'user',content:question}], {tools:[]});
   }
   if (!Array.isArray(choice) || !choice.length || choice.length > 5 || choice.includes('clarify') || new Set(choice).size !== choice.length) throw clarify('Уточните запрос: действия не удалось проверить.');
+  if (choice.some(name=>!candidates.some(t=>t.function.name===name))) throw clarify('Уточните действие.');
   const selected = [...choice];
+  if (selected.includes('get_funds') && selected.includes('compare_named_funds') && /затем|потом|их сравни|сравни их/iu.test(userMessage)) selected.splice(selected.indexOf('compare_named_funds'),1);
+
   const calls = [], argumentsSeen = [], clarifications = [];
   if (selected.length === 1 && selected[0] === 'search_payout_terms' && !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) && /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) && tools.some(tool => tool.function.name === 'get_funds')) selected[0] = 'get_funds';
   // Исторический расчёт гипотетической суммы не сообщает ни портфель,

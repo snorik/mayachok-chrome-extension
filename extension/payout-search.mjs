@@ -35,5 +35,5 @@ export function describePayoutSearch(result) {
   const single = result.matched === 1 && result.checked?.length === 1 ? result.checked : null;
   const rows = (single || result.scheduled).map(d => `${d.name}\n${describePayoutTerms(d)}`);
   const examples = (result.checked || []).slice(0, 3).map(d => `${d.name}: ${d.url}`).join('\n');
-  return [summary, ...(rows.length ? rows : ['В проверенных карточках не найдено однозначной отметки «предусмотрено». Это не доказывает отсутствия выплат у непроверенных фондов.']), ...(examples ? [`Примеры проверенных карточек${result.checked.length > 3 ? ' (показаны первые три)' : ''}:\n${examples}`] : []), 'Каталог: https://finmayak.com/funds', 'Не является инвестиционной рекомендацией'].join('\n\n');
+  return [summary, 'Условия в правилах не подтверждают объявление или фактическую выплату. Нет проверенного календаря, дат и сумм на пай. Из доходности их вывести нельзя.', ...(rows.length ? rows : ['В проверенных карточках не найдено однозначной отметки «предусмотрено». Это не доказывает отсутствия выплат у непроверенных фондов.']), ...(examples ? [`Примеры проверенных карточек${result.checked.length > 3 ? ' (показаны первые три)' : ''}:\n${examples}`] : []), 'Каталог: https://finmayak.com/funds', 'Не является инвестиционной рекомендацией'].join('\n\n');
 }

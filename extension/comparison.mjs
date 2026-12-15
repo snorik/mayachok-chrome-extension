@@ -21,3 +21,12 @@ export function similarFunds(funds, reference) {
   const candidates = comparison.candidates || [];
   return { ...comparison, funds:candidates.slice(0,2), total:candidates.length };
 }
+
+// null оставляет свободную реплику модели, пустая строка требует контекста.
+export function alternativeQuery(text) {
+  const match = /^(?:(?:покажи|найди|предложи|подбери)(?:те)?\s+)?(?:альтернатив[ауы]?|аналог[аи]?|похожие фонды|фонды,? похожие|что похоже|чем заменить)(?:\s+(?:(?:для|на|к|вместо)\s+)?(?:(?:фонду|фонда|фонд)\s+)?(.{1,100}?))?[.?!]*$/iu.exec(text.trim());
+  if (!match) return null;
+  const query = (match[1] || '').trim();
+  if (/[,;]|\s(?:и сравни|и посчитай|без выплат|с меньш)|^(?:не |кроме )/iu.test(query)) return null;
+  return /^(?:ему|него|этого фонда|нему|этому фонду)$/iu.test(query) ? '' : query;
+}

@@ -140,3 +140,25 @@ export function fundHistoricalWindows(details, amount, months) {
     rounding: 'Денежные суммы округлены до копеек',
   };
 }
+
+export function regularBalance({ initial, monthly, months, timing, rate, frequency }) {
+  money(amountValue(initial));
+  finite(monthly,'операция');
+  if (!Number.isInteger(months) || months < 1 || months > 1200 || !['start','end'].includes(timing) || !['monthly','effectiveAnnual'].includes(frequency)) throw new Error('Уточните срок, период ставки и момент операции.');
+  const factor = (1 + rateValue(rate)/100) ** (frequency === 'monthly' ? 1 : 1/12);
+  let balance = initial;
+  for (let i=0; i<months; i++) {
+    if (timing === 'start' && balance + monthly < 0) throw new Error('Снятие превышает остаток.');
+    balance = timing === 'start' ? (balance + monthly)*factor : balance*factor + monthly;
+    if (balance < 0) throw new Error('Снятие превышает остаток.');
+    money(balance);
+  }
+  return { deposited:money(initial + Math.max(monthly,0)*months), withdrawn:money(Math.max(-monthly,0)*months), income:money(balance-initial-monthly*months), balance:money(balance) };
+}
+
+export function withholding(base, rate) {
+  money(amountValue(base));
+  if (finite(rate,'ставка') < 0 || rate > 100) throw new Error('Уточните ставку удержания.');
+  const cost = base*rate/100;
+  return { cost:money(cost), remainder:money(base-cost) };
+}

@@ -1,0 +1,82 @@
+import {test,expect} from 'bun:test';
+import {parseToolCall} from './intent.mjs';
+import {describeTool, UNKNOWN_TOOL_LABEL} from './answer-status.mjs';
+import {serializeCall} from '../experiments/webllm-mv3/panel-adapter.mjs';
+import {chooseToolNames} from '../experiments/webllm-mv3/tool-router.mjs';
+import {regularBalance} from './calculations.mjs';
+import {allocation,cashFlow} from './local-tools.mjs';
+import {calculateExpensesCall} from './expenses-tool.mjs';
+import {marketRows,leaders,groupReport} from './research.mjs';
+
+test('панель, маршрутизатор, разбор, обработчики и статусы согласованы',async()=>{
+  const panel=await Bun.file(import.meta.dir+'/panel.js').text();
+  const parser=await Bun.file(import.meta.dir+'/intent.mjs').text();
+  const schemas=[];
+  for(const key of panel.match(/const tools = \[(.*?)\];/)[1].split(', ')){
+    const path=panel.split('\n').find(line=>line.startsWith('import {') && line.split('}')[0].split(/[ ,]+/).includes(key)).split("'")[1];
+    schemas.push((await import(path))[key]);
+  }
+  const names=schemas.map(s=>s.function.name);
+  expect(names.toSorted()).toEqual(parser.match(/<function=\(([a-z_|]+)\)>/)[1].split('|').sort());
+  for(const name of names){
+    expect(describeTool(name)).not.toBe(UNKNOWN_TOOL_LABEL);
+    expect(panel).toContain("call?.name === '"+name+"'");
+    expect(()=>parseToolCall(serializeCall(name,{invented:1}))).toThrow();
+  }
+  const engine={chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({tools:names})}}]})}}};
+  expect(await chooseToolNames(engine,schemas,'проверка')).toEqual(names);
+  await expect(chooseToolNames(engine,Array.from({length:21},(_,i)=>({function:{name:'a'.repeat(i+1)}})),'проверка')).rejects.toThrow('Уточните');
+});
+
+test('S30 порядок, удержания, переполнение и недостаточный остаток',()=>{
+  const input={initial:10000,monthly:1000,months:2,timing:'end',rate:1,frequency:'monthly'};
+  expect(regularBalance(input)).toEqual({deposited:12000,withdrawn:0,income:211,balance:12211});
+  expect(regularBalance({...input,timing:'start'}).balance).toBe(12231.1);
+  expect(regularBalance({...input,monthly:-100,rate:-1}).balance).toBe(9602);
+  for(const patch of [{monthly:-9000},{months:1200,rate:100},{timing:null},{frequency:null}]) expect(()=>regularBalance({...input,...patch})).toThrow();
+  expect(cashFlow('Удержание 10% с базы 200 ₽')).toContain('20 ₽, остаток базы 180 ₽');
+  expect(()=>cashFlow('Удержание 10%')).toThrow();
+});
+test('S31 суммы портфеля и валюты расходов',()=>{
+  const rows=[300,700].map((amount,i)=>({query:'Фонд '+i,amount,currency:'CNY'}));
+  expect(allocation('Доли портфеля',rows)).toMatch(/30%[\s\S]*70%/);
+  for(const currency of ['CNY','EUR','USD','RUB']){
+    const result=calculateExpensesCall({entry_base:300,entry_rate_percent:1},'Надбавка 1% с базы 300 '+currency);
+    expect(result).toContain('= 3 '+(currency==='RUB'?'₽':currency));
+  }
+  expect(()=>calculateExpensesCall({entry_base:300,entry_rate_percent:1,exit_base:300,exit_rate_percent:1},'Надбавка 1% от 300 CNY и скидка 1% от 300 USD')).toThrow();
+});
+test('S28 период, усечение, отсутствие данных, смена формата',()=>{
+  const p={card:{key:'flows',unit:'rub'},period:'1m',pole:'top',klass:'all',as_of:'2026-11-30',rows:[]};
+  expect(leaders(p,1,'all')).toContain('Нет данных');
+  expect(()=>leaders(p,12,'all')).toThrow();
+  p.rows=Array(8).fill({value:3,name:'Фонд'});
+  expect(leaders(p,1,'all')).toContain('5 из 8');
+  expect(marketRows({asOf:p.as_of,flows:{months:['2026-11'],table:[{label:'Класс',m3:null}]}},'flows',3)).toContain('нет данных');
+  expect(()=>groupReport({group:{slug:'a'}},'b')).toThrow();
+});
+
+import {relevantTools} from '../experiments/webllm-mv3/tool-router.mjs';
+import {alternativeQuery,similarFunds} from './comparison.mjs';
+import {resolveDetailsFund} from './fund-details-tool.mjs';
+import {explicitTerm} from './education-tool.mjs';
+
+test('3.29 маршрутизация сохраняет связанные действия и не добавляет схем',()=>{
+  const tools=['update_preferences','holding_allocation','calculate_external_expenses','get_market_summary','research_site'].map(name=>({function:{name}}));
+  expect(relevantTools(tools,'Доли портфеля и надбавка 1% от 300 CNY')).toEqual(tools.slice(0,3));
+  expect(relevantTools(tools,'Что ещё?')).toEqual(tools);
+  expect(explicitTerm('Объясни, что такое СЧА')).toBe('nav');
+  expect(explicitTerm('Что такое СЧА и пай?')).toBeNull();
+});
+test('3.30 запрос альтернатив и исключение исходного и отклонённого фондов',()=>{
+  const funds=['Ликвидность','Альфа','Бета','Гамма'].map((name,id)=>({id:id+1,name,group:'Фонд денежного рынка — RUB',returnsAsOf:'2026-12-14',return1y:1}));
+  Object.assign(funds[0],{ticker:'LQDT',isin:'RU000A1014L8'});
+  for(const q of ['Покажи альтернативы LQDT','Чем заменить RU000A1014L8?','Аналоги фонда Ликвидность']){
+    const ref=resolveDetailsFund(funds,alternativeQuery(q)).fund;
+    expect(ref.id).toBe(1);
+    expect(similarFunds(funds.filter(f=>f.id!==2),ref).funds.map(f=>f.id)).toEqual([3,4]);
+  }
+  expect(alternativeQuery('Не показывай аналоги LQDT')).toBeNull();
+  expect(alternativeQuery('Покажи аналоги')).toBe('');
+  expect(resolveDetailsFund(funds,'а').fund).toBeNull();
+});

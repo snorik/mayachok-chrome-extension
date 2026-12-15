@@ -1,3 +1,5 @@
+import { cashTool, allocationTool, cashFlow, allocation } from './local-tools.mjs';
+import { researchTool, research } from './research.mjs';
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
 import { similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 import { parseAnonymousHoldings, describeAnonymousHoldings } from './anonymous-holdings.mjs';
@@ -15,7 +17,7 @@ import { resolveDetailsFund, resolveMentionedFund, describeFundDetails, describe
 import { fetchCatalog } from './catalog.mjs';
 import { isRiskQuestion, checkedAnswer, doubtFallback, LIMIT_TEXT } from './risk.mjs';
 import { tool, getFundsTool, getFundDetailsTool, parseToolCalls, calledName, nextStep, GROUPS, validPreferences, withoutThinking } from './intent.mjs';
-import { compareFunds, similarFunds } from './comparison.mjs';
+import { compareFunds, similarFunds, alternativeQuery } from './comparison.mjs';
 import { lowerFeeAlternatives, approximateNames, searchTopic, topicMatches, queryFunds, describeFund, checkFundQueryEvidence } from './fund-query.mjs';
 import { splitFundCards } from './fund-cards.mjs';
 import { selectFundsTool, parseSelection } from './select-funds.mjs';
@@ -247,7 +249,8 @@ $('#form').addEventListener('submit', async (event) => {
     let persistentContent = null;
     const previousTurns = messages.slice(0, -1);
     const turns = previousTurns.slice(-8).filter(m => !m.transient).slice(-5).map(m => [m.role, m.content.slice(0,160)]);
-    const positions = referencedPositions(question, suggestionFunds);
+    const alternative = alternativeQuery(question);
+    const positions = alternative === null ? referencedPositions(question, suggestionFunds) : [];
     const rejected = new Set(previousTurns.flatMap(m => m.excludedIds || []));
     let excludedIds = [];
     const topic = searchTopic(question);
@@ -319,7 +322,7 @@ $('#form').addEventListener('submit', async (event) => {
         nextSuggestions = cheaper.slice(0,3);
         answer = ['Если под «дешевле» вы имеете в виду фактические расходы, у этих фондов из той же группы они ниже, чем у всех показанных ранее. Даты расходов неизвестны.', ...nextSuggestions.map(describeFund), 'Не является инвестиционной рекомендацией'].join('\n\n');
       }
-    } else if (topic) {
+    } else if (topic && alternative === null) {
       setWork(describeTool('get_funds'));
       const matches = queryFunds(topicMatches((await readCatalog()).filter(f => !rejected.has(f.id)), topic)).funds;
       nextSuggestions = matches.slice(0, 3);
@@ -451,19 +454,22 @@ $('#form').addEventListener('submit', async (event) => {
       } else {
         persistentContent = 'Не удалось однозначно определить фонд. Уточните тикер и месяцы ещё раз.';
       }
-    } else if (similarComparison(question) || isCombinedFundResearch(question)) {
+    } else if (alternative !== null || similarComparison(question) || isCombinedFundResearch(question)) {
       const historicalRequest = isCombinedFundResearch(question);
       const referenceId = historicalRequest ? fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null) : suggestionFunds.length === 1 ? suggestionFunds[0].id : suggestionFunds.length === 0 ? fundIdFromUrl(siteUrl) : null;
-      if (!referenceId) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
+      if (!alternative && !referenceId) answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
       else {
         setWork(describeTool('get_funds'));
         const catalog = await readCatalog();
-        const reference = catalog.find(fund => fund.id === referenceId);
+        const resolution = alternative ? resolveDetailsFund(catalog, alternative) : null;
+        const reference = resolution ? resolution.fund : catalog.find(fund => fund.id === referenceId);
+        transient = true;
         const comparison = similarFunds(catalog.filter(f => !rejected.has(f.id)), reference);
-        if (comparison.funds.length < 2) answer = 'В той же группе недостаточно фондов с сопоставимыми данными на одну дату. Можно открыть каталог и изучить доступные варианты.';
+        if (!reference) answer = resolution?.message || 'Фонд больше не найден в каталоге. Уточните тикер.';
+        else if (comparison.funds.length < 2) answer = 'В той же группе недостаточно фондов с сопоставимыми данными на одну дату. Можно открыть каталог и изучить доступные варианты.';
         else {
           const selected = comparison.funds;
-          answer = `Ищу похожие на «${reference.name}» по общей группе каталога. Это не означает одинаковый состав или риск; первые два выбраны по названию, а не как лучшие.\n\n${describeComparison({comparison,selected,alphabetical:true})}`;
+          answer = `Альтернативы для ${reference.name} из группы «${comparison.group}». Состав и риск могут отличаться.\n\n${describeComparison({comparison,selected,alphabetical:true})}`;
           nextSuggestions = selected;
           transient = true;
           setWork(describeTool('get_fund_details'));
@@ -548,7 +554,7 @@ $('#form').addEventListener('submit', async (event) => {
         previousFundsCount:suggestionFunds.length,
         previousFunds:suggestionFunds.slice(0,3).map(f=>({name:f.name,ticker:f.ticker,isin:f.isin})),
       })}];
-      const tools = [tool, getFundsTool, getFundDetailsTool, conditionalTool, historicalTool, historicalPeriodTool, sequenceTool, expensesTool, marketTool, payoutSearchTool, groupsTool, companyTool, namedComparisonTool, overlapTool, educationTool];
+      const tools = [tool, getFundsTool, getFundDetailsTool, conditionalTool, historicalTool, historicalPeriodTool, sequenceTool, expensesTool, marketTool, payoutSearchTool, groupsTool, companyTool, namedComparisonTool, overlapTool, educationTool, cashTool, allocationTool, researchTool];
       await requireSite(epoch);
       const casual = /^\s*(?:(?:привет|здравствуй(?:те)?)\s*[,!.]?\s*)?(?:привет|здравствуй(?:те)?|добрый день|доброе утро|добрый вечер|как\s+(?:твои\s+)?дела|как\s+ты|кто\s+ты|что\s+ты\s+умеешь|спасибо|благодарю|доброй\s+ночи|пока)[!?.,\s]*$/iu.test(question);
       const conversationPrompt = [{ role: 'system', content: 'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.' }, { role: 'user', content: 'История для контекста: ' + JSON.stringify(turns) + '\nПоследнее сообщение: ' + question }];
@@ -561,7 +567,17 @@ $('#form').addEventListener('submit', async (event) => {
       let anyTransient = false;
       for (const call of calls) {
       answer = undefined; nextSuggestions = []; nextLinks = []; transient = false;
-      if (call?.name === 'explain_fund_term') {
+      if (call) setWork(describeTool(call.name));
+      if (call?.name === 'cash_flow') {
+        answer = cashFlow(question);
+      } else if (call?.name === 'holding_allocation') {
+        answer = allocation(question,preferences.holdings);
+      } else if (call?.name === 'research_site') {
+        const report = await readSite(ctx=>research(ctx,question));
+        answer = report.answer;
+        nextLinks = report.links;
+        transient = true;
+      } else if (call?.name === 'explain_fund_term') {
         setWork(describeTool('explain_fund_term'));
         answer = explainFundTerm(call.params, question);
         nextLinks = [...answer.matchAll(/https:\/\/finmayak\.com\/learn\/[a-z0-9-]+/g)].map(match => match[0]);
@@ -783,7 +799,7 @@ $('#form').addEventListener('submit', async (event) => {
         }
       } else {
         const name = calledName(text);
-        if (name && !['update_preferences', 'get_funds', 'get_fund_details', 'compare_named_funds', 'compare_fund_holdings', 'calculate_conditional', 'historical_windows', 'calculate_historical_period', 'calculate_sequence', 'calculate_external_expenses', 'get_market_summary', 'search_payout_terms', 'get_fund_groups', 'get_company_details', 'explain_fund_term'].includes(name)) {
+        if (name && !tools.some(t => t.function.name === name)) {
           // Неизвестный инструмент не выполняется: нейтральный статус без его имени и проверенный ответ.
           setWork(describeTool(name));
           answer = UNKNOWN_TOOL_ANSWER;

@@ -16,3 +16,9 @@ export function explainFundTerm(params, question) {
   if (!lesson || typeof question !== 'string' || !lesson.match.test(question) || !/что|чем|как|объясни|расскажи|почему|зачем|означа|значени|отлич/iu.test(question) || /не\s+(?:объясняй|рассказывай)/iu.test(question)) throw new Error('Уточните, какой термин о фондах объяснить.');
   return `${lesson.text}\nИсточник: ${BASE}${lesson.path}\nНе является инвестиционной рекомендацией`;
 }
+
+export function explicitTerm(question) {
+  const match = /^(?:объясни(?:те)?,?\s+)?что такое\s+(сча|пай|пиф|бпиф|рейтинг|доходность|комиссии|выплаты|риск)[?.!]*$/iu.exec(question.trim());
+  if (!match) return null;
+  return Object.keys(lessons).find(key=>lessons[key].match.test(match[1])) || null;
+}
