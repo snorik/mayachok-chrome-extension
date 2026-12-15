@@ -1,4 +1,4 @@
-import { numericEvidence } from './preferences.mjs';
+import { numericEvidence, nextStep, GOAL_QUESTION } from './preferences.mjs';
 
 // Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
 export function simpleInvestmentAmount(question) {
@@ -110,4 +110,28 @@ export function followupSize(action, question, count) {
   if (action === 'first_two' && count >= 2 && /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return 2;
   if (action === 'compare' && [2,3].includes(count) && !/перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return count;
   return 0;
+}
+
+// Разворачиваем только ответ на последний ещё актуальный вопрос.
+// В истории остаётся исходная реплика, в проверку попадает полный вариант ответа.
+const goalAnswers = new Map([
+  ['сохранить', 'сохранить деньги'], ['сбережение', 'сохранить деньги'],
+  ['выплаты', 'получать выплаты'], ['рост', 'растить капитал'], ['растить', 'растить капитал'],
+]);
+
+export function contextualReply(input, last, preferences) {
+  const key = input.trim().toLowerCase().replace(/[.!]+$/u, '').trim();
+  if (last?.role !== 'assistant' || !last.asked || last.asked !== nextStep(preferences)) return input;
+  return last.asked === GOAL_QUESTION ? goalAnswers.get(key) ?? input : input;
+}
+
+export function wantsExample(input, last, preferences) {
+  return last?.role === 'assistant' && !!last.asked && last.asked === nextStep(preferences)
+    && /^(?:(?:пока )?не знаю[, ]+)?(?:покажи(?:те)?|давай(?:те)?|приведи(?:те)?) пример[.!?]*$/iu.test(input);
+}
+
+export function previousListIds(input, messages, rejected) {
+  if (!/^(?:вернись к списку|верн[её]мся к списку|(?:покажи|верни) (?:прежний |предыдущий )?список)[.!?]*$/iu.test(input)) return null;
+  const list = messages.findLast(m => m.role === 'assistant' && m.funds?.length > 1);
+  return (list?.funds ?? []).map(f => f.id).filter(id => !rejected.has(id));
 }

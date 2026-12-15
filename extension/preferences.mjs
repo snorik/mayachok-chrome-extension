@@ -217,11 +217,12 @@ export function checkPreferenceEvidence(patch, text, previous = {}) {
   if (patch.holdings?.length === 0 && !/нет|не держ|не владе|ничего|продал[аи]? все/i.test(text)) throw new Error('Уточните, есть ли у вас уже фонды.');
   return mergePreferences(previous,patch);
 }
+export const GOAL_QUESTION = 'Какая у вас цель: сохранить деньги, получать выплаты или растить капитал?';
 export const HORIZON_QUESTION = 'Через сколько месяцев или лет вам могут понадобиться деньги?';
 
 export function nextStep(state) {
   if (state.risk === 'no' || state.hard_loss_limit) return null;
-  if (!state.goal) return 'Какая у вас цель: сохранить деньги, получать выплаты или растить капитал?';
+  if (!state.goal) return GOAL_QUESTION;
   if (!state.amount) return 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.';
   if (!state.horizon || !state.horizon_months) return HORIZON_QUESTION;
   if (!state.currency) return 'В какой валюте понадобятся деньги: рубли, юани или другой?';

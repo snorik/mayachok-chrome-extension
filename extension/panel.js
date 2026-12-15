@@ -1,7 +1,7 @@
 import { cashTool, allocationTool, cashFlow, allocation } from './local-tools.mjs';
 import { researchTool, research } from './research.mjs';
 import { checkPreferenceEvidence, numericEvidence } from './preferences.mjs';
-import { similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
+import { contextualReply, wantsExample, previousListIds, similarComparison, dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize, persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 import { parseAnonymousHoldings, describeAnonymousHoldings } from './anonymous-holdings.mjs';
 import { studyAdvice, needsStudyFacts } from './study-advice.mjs';
 import { portfolioGuidance } from './portfolio-guidance.mjs';
@@ -220,7 +220,8 @@ $('#form').addEventListener('submit', async (event) => {
   if (runtimeState.phase !== 'ready' || busy || clearingChat || !await refreshSite() || runtimeState.phase !== 'ready' || busy || clearingChat) return;
   const epoch = siteEpoch;
   const preferencesBefore = structuredClone(preferences);
-  const question = $('#question').value.trim();
+  const input = $('#question').value.trim();
+  const question = contextualReply(input, messages.at(-1), preferences);
   if (!question) return;
   const pendingBefore = pendingFundResearch;
   const researchFollowup = Boolean(pendingBefore) && /^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(question);
@@ -235,7 +236,7 @@ $('#form').addEventListener('submit', async (event) => {
   $('#clear-chat').disabled = true;
   $('#clear-model').disabled = true;
   $('#question').value = '';
-  messages.push({ role: 'user', content: question });
+  messages.push({ role: 'user', content: input });
   render();
   hints.stop();
   setWork(describeTool('think'));
@@ -273,7 +274,18 @@ $('#form').addEventListener('submit', async (event) => {
     const amountConfirmed = previousMessage?.role === 'assistant' && previousMessage.confirmAmount === true
       && /^(?:да|верно|точно|именно|всё верно|все верно)[!. ]*$/iu.test(question);
     let confirmAmount = false;
-    if (amountConfirmed) {
+    const listIds = previousListIds(question, previousTurns, rejected);
+    if (listIds) {
+      if (!listIds.length) answer = 'В обсуждении не осталось списка фондов. Какие фонды найти?';
+      else {
+        setWork(describeTool('get_funds'));
+        nextSuggestions = resolvePositions(listIds, await readCatalog());
+        transient = true;
+        answer = ['Обновил данные по прежнему списку. Исключённые фонды не показываю.', ...nextSuggestions.map(describeFund), 'Не является инвестиционной рекомендацией'].join('\n\n');
+      }
+    } else if (wantsExample(question, previousMessage, preferences)) {
+      answer = 'Например, у фондов денежного рынка можно сравнить валюту активов и расходы. Стоимость пая может снизиться, страхования вкладов нет. Это пример для знакомства. Показать фонды денежного рынка?';
+    } else if (amountConfirmed) {
       // Подтверждение относится к единственной сумме в предыдущем вопросе.
       preferences = checkPreferenceEvidence({amount:100000,currency:'RUB'}, previousMessage.content, preferences);
       pending = nextStep(preferences);

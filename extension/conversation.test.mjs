@@ -90,3 +90,24 @@ test('составные намерения не зависят от поряд�
   expect(isCombinedFundResearch('Сопоставь комиссии аналогов и рассчитай за предыдущий год результат для 80 тысяч')).toBe(true);
   expect(isCombinedFundResearch('Сравни расходы похожих и посчитай результат за прошлый год на 80 тысяч евро')).toBe(false);
 });
+
+import { contextualReply, wantsExample, previousListIds } from './conversation.mjs';
+import { nextStep } from './preferences.mjs';
+
+test('короткий ответ дополняет только актуальный вопрос о цели', () => {
+  const last = {role:'assistant',asked:nextStep({})};
+  for (const [input,full] of [['Сохранить!', 'сохранить деньги'],['рост','растить капитал'],['выплаты','получать выплаты']]) {
+    expect(contextualReply(input,last,{})).toBe(full);
+    expect(contextualReply(input,last,{goal:'growth'})).toBe(input);
+    expect(contextualReply(input,null,{})).toBe(input);
+  }
+  for (const text of ['не сохранить','рост или выплаты','рост?']) expect(contextualReply(text,last,{})).toBe(text);
+  expect(wantsExample('пока не знаю, покажи пример',last,{})).toBe(true);
+  expect(wantsExample('покажи пример расчёта',last,{})).toBe(false);
+});
+
+test('возврат сохраняет порядок списка и учитывает исключения после разбора', () => {
+  const history = [[3,1,2],[1]].map(ids=>({role:'assistant',funds:ids.map(id=>({id}))}));
+  expect(previousListIds('Вернись к списку',history,new Set([1]))).toEqual([3,2]);
+  expect(previousListIds('Покажи список новых фондов',history,new Set())).toBeNull();
+});
