@@ -80,6 +80,9 @@ export function referencedPositions(question, funds) {
     throw new Error('Уточните названия фондов, чтобы сравнить все указанные варианты.');
   const matches = question.match(/(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))(?![а-яё])/giu) || [];
   const indexes = [...new Set(matches.map(word => /перв/iu.test(word) ? 0 : /втор/iu.test(word) ? 1 : 2))];
+  if (!indexes.length && funds.length > 1 && /(?<![а-яё])(?:его|него|нему|нём|нем)(?![а-яё])/iu.test(question)) {
+    throw new Error('Уточните, о каком из показанных фондов речь. Можно назвать тикер или номер в списке.');
+  }
   if (!indexes.length && funds.length === 1 && /^(?:а\s+)?(?:что (?:у него )?внутри|какие (?:у него )?(?:риски|расходы|комиссии)|что (?:с|по) выплатам)[?.! ]*$/iu.test(question)) indexes.push(0);
   if (!indexes.length && /сравн|отлич|разниц|пересеч/iu.test(question) && /(?<![а-яё])(?:их|эти|ними|оба|между собой)(?![а-яё])/iu.test(question) && funds.length >= 2 && funds.length <= 3) {
     indexes.push(...funds.map((_, i) => i));

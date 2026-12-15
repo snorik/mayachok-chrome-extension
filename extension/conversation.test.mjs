@@ -53,6 +53,8 @@ test('порядок показа важнее позиции в свежем к
   expect(resolvePositions(ids, shown.toReversed())).toEqual([shown[1],shown[0]]);
   expect(referencedPositions('А чем они отличаются между собой?', shown)).toEqual([71,13,85]);
   expect(referencedPositions('Что внутри третьего?', shown)).toEqual([85]);
+  expect(()=>referencedPositions('Что у него внутри?',shown)).toThrow('Уточните');
+  expect(referencedPositions('Что у него внутри?',shown.slice(0,1))).toEqual([71]);
   expect(referencedPositions('За первый год', shown)).toEqual([]);
   expect(referencedPositions('Расскажи о втором фонде LQDT', shown)).toEqual([]);
   expect(() => referencedPositions('А второй?', shown.slice(0,1))).toThrow();
