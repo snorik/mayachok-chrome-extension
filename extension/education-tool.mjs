@@ -13,12 +13,17 @@ export const educationTool = { type:'function', function:{ name:'explain_fund_te
 
 export function explainFundTerm(params, question) {
   const lesson = params && Object.keys(params).join(',') === 'topic' && Object.hasOwn(lessons, params.topic) && lessons[params.topic];
-  if (!lesson || typeof question !== 'string' || !lesson.match.test(question) || !/что|чем|как|объясни|расскажи|почему|зачем|означа|значени|отлич/iu.test(question) || /не\s+(?:объясняй|рассказывай)/iu.test(question)) throw new Error('Уточните, какой термин о фондах объяснить.');
+  if (!lesson || typeof question !== 'string' || !lesson.match.test(question) || !definitionRequest.test(question) || /не\s+(?:объясняй|рассказывай)/iu.test(question)) throw new Error('Уточните, какой термин о фондах объяснить.');
   return `${lesson.text}\nИсточник: ${BASE}${lesson.path}\nНе является инвестиционной рекомендацией`;
 }
 
+const definitionRequest = /что|чем|как|объясни|поясни|расскажи|почему|зачем|означа|значени|отлич/iu;
+
+// Только самостоятельный вопрос о термине. Тикер, число или второе действие
+// остаются для общего планировщика. Тему определяет тот же словарь, что у исполнителя.
 export function explicitTerm(question) {
-  const match = /^(?:объясни(?:те)?,?\s+(?:что такое\s+)?|что такое\s+)(сча|пай|пиф|бпиф|рейтинг|доходность|комиссии|выплаты|риск)[?.!]*$/iu.exec(question.trim());
+  const match = /^(?:объясни(?:те)?|поясни(?:те)?|что такое|что означает)\s+(?:(?:что такое|термин)\s+)?([а-яё]+)(?:\s+(?:фонда|пифа))?(?:\s+простыми словами)?[?.!]*$/iu.exec(question.trim().replace(/,\s+/gu,' '));
   if (!match) return null;
-  return Object.keys(lessons).find(key=>lessons[key].match.test(match[1])) || null;
+  const topics = Object.keys(lessons).filter(key => lessons[key].match.test(match[1]));
+  return topics.length === 1 ? topics[0] : null;
 }

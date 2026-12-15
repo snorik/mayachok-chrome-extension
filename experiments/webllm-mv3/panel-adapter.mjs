@@ -126,7 +126,9 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
       for (const [i, part] of parts.entries()) {
         const topic = explicitTerm(part);
         if (!topic) continue;
-        const patch = investmentConditions(parts[1-i], previous);
+        const other = parts[1-i];
+        const horizon = standaloneHorizon(other, awaitingHorizon);
+        const patch = horizon ? {horizon_months:horizon} : investmentConditions(other, previous);
         if (!patch) continue;
         const calls = [serializeCall('update_preferences',patch), serializeCall('explain_fund_term',{topic})];
         return [{generated_text:[{content:(i ? calls : calls.reverse()).join('')}]}];
@@ -134,11 +136,6 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     }
     const topic = explicitTerm(userMessage);
     if (topic && available('explain_fund_term')) return direct('explain_fund_term',{topic});
-    const mixed = /^срок до (?:\d+|двух|тр[её]х) (?:лет|месяцев) и что такое комиссии фонда\??$/iu.test(userMessage);
-    if (mixed && available('update_preferences') && available('explain_fund_term')) {
-      const [months]=numericEvidence(userMessage,'months');
-      if (months) return [{generated_text:[{content:serializeCall('update_preferences',{horizon_months:months})+serializeCall('explain_fund_term',{topic:'fees'})}]}];
-    }
     if (available('calculate_external_expenses') && /^(?:надбавка|скидка) \d+(?:[.,]\d+)?% (?:от|с базы) [\d ]+(?:[.,]\d+)?\s*(?:USD|CNY|EUR|RUB|₽)[.?!]?$/iu.test(userMessage)) {
       return direct('calculate_external_expenses',expenseEvidence(userMessage).expected);
     }

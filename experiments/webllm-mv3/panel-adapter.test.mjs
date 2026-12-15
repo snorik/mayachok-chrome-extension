@@ -234,3 +234,17 @@ test('аргументы в решении clarify не ломают экзем�
   const engine = {chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content}}]})}}};
   await expect(generatePanelCall(engine,[{content:'О каком фонде речь?'}],{tools:[tool]})).rejects.toMatchObject({code:'CLARIFY'});
 });
+
+test('вопрос о термине сочетается с любым проверенным самостоятельным сроком', async () => {
+  const {tool:update} = await import('../../extension/intent.mjs');
+  const {educationTool, explicitTerm, explainFundTerm} = await import('../../extension/education-tool.mjs');
+  for(const [part,topic] of [['что такое комиссии фонда','fees'],['объясните термин пай','unit'],['поясни расходы фонда простыми словами','fees'],['что такое просадка ПИФа','risk']]){
+    const result = await generatePanelCall({},[{content:part+' и срок до девяти месяцев'}],{tools:[update,educationTool]});
+    expect(parseToolCalls(result[0].generated_text[0].content)).toEqual([
+      {name:'explain_fund_term',params:{topic}},
+      {name:'update_preferences',params:{horizon_months:9}},
+    ]);
+    expect(explainFundTerm({topic},part)).toContain('Источник');
+  }
+  for(const text of ['поясни расходы LQDT','что такое риск и доходность','не объясняй пай']) expect(explicitTerm(text)).toBeNull();
+});
