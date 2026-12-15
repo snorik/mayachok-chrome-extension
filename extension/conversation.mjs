@@ -7,9 +7,21 @@ export function simpleInvestmentAmount(question) {
   return amounts.length === 1 && amounts[0] > 0 && amounts[0] <= 1e15 ? amounts[0] : null;
 }
 
+// Распознаём независимые части запроса в любом порядке. Вне этого набора
+// намерений оставляем планирование модели, чтобы не потерять другие действия.
+export function similarComparison(question) {
+  return typeof question === 'string' && /похож|аналог|сходн/iu.test(question)
+    && /сравн|сопостав|отлич|разниц/iu.test(question)
+    && /перв[а-яё]*\s+(?:два|двух|2)|(?:два|двух|2)\s+перв/iu.test(question)
+    && !/[a-z]|[013-9]|не\s+срав|выплат|истори|посчита|рассчита|пересеч/iu.test(question);
+}
+
 export function isCombinedFundResearch(question) {
-  if (typeof question !== 'string' || !/^\s*найди(?:те)?\s+похожие\s+на\s+этот\s+фонд\s*,?\s*сравни(?:те)?\s+расходы\s+и\s+посчитай(?:те)?\s+результат\s+на\s+\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?\s*(?:к|тысяч[а-яё]*|тыс\.?|млн\.?|руб(?:лей|ля|ль)?\.?|₽)\s*(?:руб(?:лей|ля|ль)?\.?|₽)?\s+за\s+прошлый\s+год\s*[.!?]*\s*$/iu.test(question)) return false;
-  return numericEvidence(question,'money').size === 1;
+  if (typeof question !== 'string' || /[a-z]|выплат|состав|пересеч|не\s+(?:ищ|срав|счита)|доллар|евро|юан|[$€¥£]/iu.test(question)) return false;
+  const actions = [/похож|аналог|сходн/iu, /сравн|сопостав|отлич|разниц/iu, /расход|комисси/iu,
+    /посчита|рассчита|сколько\s+(?:бы|получ)|результат/iu, /(?:прошл|предыдущ|минувш)[а-яё]*\s+год/iu];
+  const amounts = [...numericEvidence(question,'money')];
+  return actions.every(action => action.test(question)) && amounts.length === 1 && amounts[0] > 0;
 }
 
 export function validPendingFundResearch(value) {
@@ -27,4 +39,75 @@ export function isAmbiguousFundOrdinal(question) {
 export function isFundPageTopicQuestion(question) {
   if (typeof question !== 'string') return false;
   return /^\s*(?:какие\s+расходы\s+(?:я\s+)?понесу|(?:а\s+)?если\s+(?:я\s+)?выйду\s+через\s+(?:\d+|один|одного|два|двух|две|три|тр[её]х|четыре|четыр[её]х|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|год(?:а)?|лет)|(?:я\s+)?хочу\s+получать\s+выплаты\s+от\s+(?:этого\s+)?фонда)\s*[?!.,]*\s*$/iu.test(question);
+}
+
+export async function persistConversation(storage, { messages, ...context }) {
+  const history = messages.flatMap(message => {
+    if (!message.transient) return [message];
+    return message.persistentContent ? [{ role:'assistant', content:message.persistentContent, verified:true }] : [];
+  });
+  try {
+    await storage.set({ ...context, messages: history });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// История задаёт тему. Подтверждение чисел и условий всегда идёт по новой реплике.
+export function dialoguePrompt(messages, question, context) {
+  const turns = messages.slice(-8).filter(m => !m.transient && !m.funds?.length)
+    .map(m => [m.role, m.content.slice(0, 180)]);
+  const data = { ...context, conditions: { ...context.conditions }, turns };
+  const encode = () => 'Контекст: ' + JSON.stringify(data) + '\nПоследнее сообщение: ' + question;
+  while (turns.length && encode().length > 4000) turns.shift();
+  if (encode().length > 4000) delete data.conditions.holdings;
+  if (encode().length > 4000) data.previousFunds = [];
+  return encode().length <= 4000 ? encode() : question;
+}
+
+export function referencedPositions(question, funds) {
+  if (/[a-z]{2,}|\d/iu.test(question) || /месяц|год|квартал|мест[оае]|очеред|(?<![а-яё])раз(?![а-яё])/iu.test(question)) return [];
+  if (/четв[её]рт|пят(?:ый|ого)|последн/iu.test(question) && /перв|втор|трет/iu.test(question))
+    throw new Error('Уточните названия фондов, чтобы сравнить все указанные варианты.');
+  const matches = question.match(/(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))(?![а-яё])/giu) || [];
+  const indexes = [...new Set(matches.map(word => /перв/iu.test(word) ? 0 : /втор/iu.test(word) ? 1 : 2))];
+  if (!indexes.length && funds.length === 1 && /^(?:а\s+)?(?:что (?:у него )?внутри|какие (?:у него )?(?:риски|расходы|комиссии)|что (?:с|по) выплатам)[?.! ]*$/iu.test(question)) indexes.push(0);
+  if (!indexes.length && /сравн|отлич|разниц|пересеч/iu.test(question) && /(?<![а-яё])(?:их|эти|ними|оба|между собой)(?![а-яё])/iu.test(question) && funds.length >= 2 && funds.length <= 3) {
+    indexes.push(...funds.map((_, i) => i));
+  }
+  return indexes.map(i => {
+    const f = funds[i];
+    if (!Number.isSafeInteger(f?.id) || f.id <= 0 || f.url !== 'https://finmayak.com/funds/' + f.id)
+      throw new Error('Уточните, о каком фонде речь. Можно написать название или тикер.');
+    return f.id;
+  });
+}
+
+export function resolvePositions(ids, catalog) {
+  return ids.map(id => {
+    const fund = catalog.find(f => f.id === id);
+    if (!fund) throw new Error('Уточните название фонда. Его больше нет в каталоге.');
+    return fund;
+  });
+}
+
+export function checkedQuestion(candidate, pending) {
+  if (!pending?.includes('?') || typeof candidate !== 'string' || !/^[А-ЯЁа-яё ,—-]{8,145}\?$/u.test(candidate)
+      || !/^(?:как|что|когда|како|каку|каки|чере|на сколько|на какой|в как|сколько|нуж|готов|вам|важ|есть ли|можете|хотите|допустим)/iu.test(candidate)
+      || /гарант|доходност|совет|купи|безопас|выгод|точно|лучш|вложите|прода|рекоменд|обеща/iu.test(candidate)) return pending;
+  const topics = [/цель|важнее|сохран|растить/iu, /снижен|потер|убыт|просад/iu, /валют|рубл|юан/iu,
+    /доступ|отложить|момент/iu, /месяц|срок|когда|понадоб|лет/iu, /сумм|сколько денег/iu, /выплат|рост стоимости/iu, /назван|тикер|какой фонд/iu];
+  const topic = topics.find(re => re.test(pending));
+  if (!topic?.test(candidate)) return pending;
+  return candidate + pending.slice(pending.indexOf('?') + 1);
+}
+
+export function followupSize(action, question, count) {
+  if (action === 'details' && count === 1 && /состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question)) return 1;
+  if (action === 'overlap' && [2,3].includes(count) && /пересеч|общих эмитент|совпад/iu.test(question)) return count;
+  if (!/сравн|отлич|сопостав|разниц/iu.test(question) || /не\s+сравн/iu.test(question)) return 0;
+  if (action === 'first_two' && count >= 2 && /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return 2;
+  if (action === 'compare' && [2,3].includes(count) && !/перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return count;
+  return 0;
 }

@@ -30,3 +30,20 @@ assert.match(describeFund(data[0]), /СЧА: нет данных, дата не�
 console.log('Проверки поиска и показателей фондов пройдены');
 
 assert.throws(()=>queryFunds([f(1,'А','Фонд акций','2026-12-01',0.1,0.2),f(2,'Б','Фонд акций','2026-12-01',0.2,0.3)],{sort:'return_1y_desc'}),/разные группы/);
+
+import { test } from 'bun:test';
+import { approximateNames, searchTopic, topicMatches, lowerFeeAlternatives } from './fund-query.mjs';
+test('неточные совпадения отделены от расчётов', () => {
+  assert.deepEqual(approximateNames(data,'Ликвиднсоть'),[data[0]]);
+  assert.deepEqual(approximateNames(data,'LQDD'),[]);
+  assert.deepEqual(queryFunds(data,{query:'Ликвиднсоть'}).funds,[]);
+  const topic = searchTopic('Есть что-нибудь связанное с золотом?');
+  assert.deepEqual(topicMatches([{name:'Фонд Золото'}, {name:'Gold'}, {name:'Акции'}],topic).map(f=>f.name),['Фонд Золото','Gold']);
+  assert.equal(searchTopic('Покажи всё кроме золота'),null);
+});
+test('меньшие расходы сравниваются внутри одной группы по свежим значениям', () => {
+  assert.deepEqual(lowerFeeAlternatives(data,[{...data[0],actualFeePercent:0}]),[data[2]]);
+  assert.equal(lowerFeeAlternatives(data,[data[1]]),null);
+  assert.equal(lowerFeeAlternatives(data,[data[0],data[3]]),null);
+  assert.equal(lowerFeeAlternatives(data,[{id:999}]),null);
+});

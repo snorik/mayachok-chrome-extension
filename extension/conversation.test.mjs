@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
+import { persistConversation, simpleInvestmentAmount, isCombinedFundResearch, validPendingFundResearch, isAmbiguousFundOrdinal, isFundPageTopicQuestion } from './conversation.mjs';
 
 test('простой запрос сохраняет только явно названную сумму', () => {
   expect(simpleInvestmentAmount('У меня есть 50к рублей, куда вложить?')).toBe(50000);
@@ -31,4 +31,62 @@ test('составной запрос сохраняет явно названн
  expect(isCombinedFundResearch('Найди похожие на этот фонд, сравни расходы и посчитай результат на 100 тысячах за прошлый год')).toBe(true);
  expect(isCombinedFundResearch('Найди похожие на этот фонд, сравни расходы и посчитай результат на 50к рублей за прошлый год')).toBe(true);
  expect(isCombinedFundResearch('Найди похожие на этот фонд, сравни расходы и посчитай результат на 50к рублей за прошлый год и покажи выплаты')).toBe(false);
+});
+
+test('сбой записи не меняет диалог, повторная запись исключает данные каталога', async () => {
+  const request = { role:'user', content:'Сравни фонды' };
+  const state = { messages:[request, { transient:true, content:'Каталог' },
+    { transient:true, content:'Показатели', persistentContent:'Уточните период' }], preferences:{ amount:100 } };
+  expect(await persistConversation({ async set() { throw new Error('quota'); } }, state)).toBe(false);
+  expect(state.messages).toHaveLength(3);
+  let snapshot;
+  expect(await persistConversation({ async set(value) { snapshot = value; } }, state)).toBe(true);
+  expect(snapshot).toEqual({ messages:[request, { role:'assistant', content:'Уточните период', verified:true }], preferences:state.preferences });
+});
+
+import { dialoguePrompt, referencedPositions, resolvePositions, checkedQuestion, followupSize } from './conversation.mjs';
+const shown = [71,13,85].map(id => ({ id, url:'https://finmayak.com/funds/' + id }));
+
+test('порядок показа важнее позиции в свежем каталоге', () => {
+  const ids = referencedPositions('Почему второй хуже первого?', shown);
+  expect(ids).toEqual([13,71]);
+  expect(resolvePositions(ids, shown.toReversed())).toEqual([shown[1],shown[0]]);
+  expect(referencedPositions('А чем они отличаются между собой?', shown)).toEqual([71,13,85]);
+  expect(referencedPositions('Что внутри третьего?', shown)).toEqual([85]);
+  expect(referencedPositions('За первый год', shown)).toEqual([]);
+  expect(referencedPositions('Расскажи о втором фонде LQDT', shown)).toEqual([]);
+  expect(() => referencedPositions('А второй?', shown.slice(0,1))).toThrow();
+  expect(() => resolvePositions(ids, shown.slice(1))).toThrow();
+});
+test('контекст ограничен и не содержит старые показатели', () => {
+  const history = [{role:'user', content:'Я коплю на машину'}, {role:'assistant',content:'Старые сведения',transient:true}];
+  const prompt = dialoguePrompt(history, 'К лету', {});
+  expect(prompt).toContain('машину');
+  expect(prompt).not.toContain('Старые');
+  expect(prompt.endsWith('Последнее сообщение: К лету')).toBe(true);
+  const conditions = {holdings:['a'.repeat(5000)]};
+  expect(dialoguePrompt(history,'я'.repeat(2000),{conditions}).length).toBeLessThanOrEqual(4000);
+  expect(conditions.holdings).toHaveLength(1);
+});
+test('следующий инструмент ограничен запросом и числом найденных фондов', () => {
+  expect(followupSize('compare','Чем они отличаются?',3)).toBe(3);
+  expect(followupSize('first_two','Сравни первые два',3)).toBe(2);
+  expect(followupSize('compare','Сравни первые два',3)).toBe(0);
+  expect(followupSize('compare','Покажи список',3)).toBe(0);
+  expect(followupSize('details','А что внутри?',2)).toBe(0);
+  expect(followupSize('overlap','Проверь пересечения',2)).toBe(2);
+});
+test('переформулировка не меняет предмет вопроса', () => {
+  const pending = 'Через сколько месяцев или лет вам могут понадобиться деньги?';
+  expect(checkedQuestion('Когда планируете покупку?',pending)).toBe('Когда планируете покупку?');
+  for (const q of ['Какую сумму рассматриваете?', 'Когда получите 15%?', 'Когда купите фонд?', 'https://example.com']) expect(checkedQuestion(q,pending)).toBe(pending);
+});
+
+import { similarComparison } from './conversation.mjs';
+test('составные намерения не зависят от порядка слов', () => {
+  expect(similarComparison('Можешь сопоставить двух первых из похожих?')).toBe(true);
+  expect(similarComparison('Поищи аналоги, чем отличаются первые два?')).toBe(true);
+  expect(similarComparison('Сравни первые два квартала')).toBe(false);
+  expect(isCombinedFundResearch('Сопоставь комиссии аналогов и рассчитай за предыдущий год результат для 80 тысяч')).toBe(true);
+  expect(isCombinedFundResearch('Сравни расходы похожих и посчитай результат за прошлый год на 80 тысяч евро')).toBe(false);
 });

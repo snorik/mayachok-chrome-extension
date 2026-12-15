@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateConditionalCall } from './conditional-tool.mjs';
+import { calculateConditionalCall, isConditionalFollowup } from './conditional-tool.mjs';
 import { parseToolCall } from './intent.mjs';
 
 const question = 'Сколько получится из 100 тысяч за год при условной доходности 8%, без пополнений и дополнительных расходов?';
@@ -28,4 +28,23 @@ test('парсер отклоняет неверные типы и неполн�
   assert.deepEqual(parseToolCall(call).params, params);
   assert.throws(() => parseToolCall(call.replace('>12<', '>12x<')));
   assert.throws(() => parseToolCall(call.replace('<parameter=months>12</parameter>', '')));
+});
+
+test('минус не теряется, иностранная валюта не подменяется рублями', () => {
+  const negative = question.replace('8%', '−8%');
+  assert.throws(() => calculateConditionalCall(params, negative));
+  assert.match(calculateConditionalCall({ ...params, rate_percent: -8 }, negative), /92\s?000/);
+  for (const symbol of ['$','€','£','¥']) {
+    assert.throws(() => calculateConditionalCall(params, question.replace('тысяч', 'тысяч ' + symbol)));
+  }
+});
+
+test('уточнение допущений отделяется от новой темы', () => {
+  for (const reply of ['Без расходов и пополнений', 'Да, без пополнений, расходов.', 'Без пополнений и дополнительных расходов']) {
+    assert.ok(isConditionalFollowup(reply));
+    assert.match(calculateConditionalCall(params, question.split(', без')[0] + '\n' + reply), /108\s?000/);
+  }
+  for (const reply of ['Какие расходы у LQDT?', 'Без расходов и пополнений, сравни фонды', 'С пополнениями']) {
+    assert.ok(!isConditionalFollowup(reply));
+  }
 });

@@ -138,3 +138,13 @@ test('ошибка подтверждения просит уточнение, �
   await expect(generatePanelCall({},[{content:'тест'}],{tools:[tool]},{request:async()=>{throw Error('Неизвестный аргумент');}})).rejects.toMatchObject({code:'CLARIFY'});
   await expect(generatePanelCall({},[{content:'тест'}],{tools:[tool]},{request:async()=>{throw Error('GPU lost');}})).rejects.toThrow('GPU lost');
 });
+
+test('после результата модель выбирает только доступную операцию', async () => {
+  const review = {question:'Найди и сравни первые два',count:3,turns:[]};
+  const run = content => generatePanelCall({chat:{completions:{create:async request => {
+    expect(request.messages[1].content).toContain(review.question);
+    return {choices:[{finish_reason:'stop',message:{content}}]};
+  }}}},[],{review});
+  expect((await run('{"action":"first_two","question":""}')).action).toBe('first_two');
+  for (const text of ['oops','{"action":"details","question":""}','{"action":"unknown","question":""}']) expect((await run(text)).action).toBe('finish');
+});

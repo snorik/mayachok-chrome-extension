@@ -57,3 +57,56 @@ export function describeFund(fund) {
   const division = fund.ratingDivision === 'main' ? 'основной' : fund.ratingDivision === 'young' ? 'молодые фонды' : fund.ratingDivision || 'неизвестен';
   return `${fund.name}\nГруппа: ${fund.group || 'не указана'}; тип: ${fund.type || 'не указан'}; УК: ${fund.manager || 'не указана'}; статус: ${fund.status || 'не указан'}.\nТикер: ${fund.ticker || 'нет данных'}; ISIN: ${fund.isin || 'нет данных'}.\nДоходность за период: ${returns}; дата: ${fund.returnsAsOf || 'неизвестна'}.\nФактические расходы: ${fee}, дата неизвестна. Предельная комиссия: ${percent(fund.limitFeePercent)}, дата неизвестна. СЧА: ${nav}, дата неизвестна.\nРейтинг: ${Number.isFinite(fund.stars) ? `${fund.stars} из 5` : 'нет данных'}; дата: ${fund.ratingAsOf || 'неизвестна'}; дивизион: ${division}. Звёзды разных групп и дивизионов не составляют общий рейтинг. Методология: https://finmayak.com/methodology\n${fund.url}`;
 }
+
+// Поиск только по словам из запроса. Совпадение имени не доказывает состав активов.
+export function searchTopic(question) {
+  if (!/най|ищ|покаж|подска|быва|есть|связан|интерес|хоч|каки|подбер|подби|посмотр|что-нибудь|что-то/iu.test(question)
+      || /[a-z]{2,}|\d|(?<![а-яё])не\s+|кроме|без\s|сравн|выплат|доход|комисси|расход|риск|дешев|дорог|лучш|влож|портфел/iu.test(question)) return null;
+  const topics = [
+    [/золот[а-яё]*/iu, ['золот','gold']],
+    [/серебр[а-яё]*/iu, ['серебр','silver']],
+    [/нефт[а-яё]*/iu, ['нефт','oil']],
+    [/технолог[а-яё]*/iu, ['технолог','tech']],
+    [/недвижимост[а-яё]*/iu, ['недвижимост','real estate']],
+  ].filter(([pattern]) => pattern.test(question));
+  if (topics.length !== 1) return null;
+  const [pattern, terms] = topics[0];
+  return { label: question.match(pattern)[0], terms };
+}
+
+export function topicMatches(catalog, topic) {
+  return catalog.filter(f => topic.terms.some(term => [f.name, ...(f.strategyTags || [])].some(value => clean(value).includes(term))));
+}
+
+// Неточное совпадение разрешено только для подсказок в поиске, не для
+// идентификации фонда в расчёте или для изменения портфеля.
+function similarWord(a, b) {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 5) return false;
+  const stem = word => word.replace(/(?:иями|ами|ями|ого|ому|ыми|ой|ом|ах|ов|ей|ия|ии|ию|ие|ий|ая|ые|ый|ое|ую|[аяоыиеу])$/u, '');
+  if (stem(a) === stem(b)) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  if (a.length !== b.length) return a.slice(i + Number(a.length > b.length)) === b.slice(i + Number(b.length > a.length));
+  return a.slice(i+1) === b.slice(i+1) ||
+    (a[i] === b[i+1] && a[i+1] === b[i] && a.slice(i+2) === b.slice(i+2));
+}
+
+export function approximateNames(catalog, query) {
+  const words = clean(query).match(/[а-я]{3,}/gu) || [];
+  if (!words.length || /[a-z0-9]/iu.test(query) || words.length > 6) return [];
+  return catalog.filter(f => {
+    const tokens = clean([f.name, f.manager].join(' ')).match(/[а-я]{3,}/gu) || [];
+    return words.every(word => tokens.some(token => similarWord(word, token)));
+  });
+}
+
+export function lowerFeeAlternatives(catalog, previous) {
+  const originals = previous.map(item => catalog.find(f => f.id === item.id));
+  const group = originals[0]?.group;
+  if (!isComparableGroup(group) || originals.some(f => f?.group !== group || !Number.isFinite(f.actualFeePercent))) return null;
+  const threshold = Math.min(...originals.map(f => f.actualFeePercent));
+  return queryFunds(catalog.filter(f => f.group === group && Number.isFinite(f.actualFeePercent) && f.actualFeePercent < threshold),
+    {group,sort:'fee_asc'}).funds;
+}

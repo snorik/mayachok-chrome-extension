@@ -37,7 +37,7 @@ export function schemaFor(action) {
   return { ...original, function: { ...original.function, ...(description ? { name: `extract_${action}`, description } : {}), parameters } };
 }
 
-export async function chooseActions(engine, question, previous = {}) {
+export async function chooseActions(engine, question, previous = {}, lastQuestion = '') {
   const response = await engine.chat.completions.create({
     messages: [{ role: 'system', content: `${planTool.function.description} Верни только JSON со списком actions.` },
       { role: 'user', content: 'Ранее названные фонды: []\nСообщение: Есть 2000 рублей на два месяца, готов к убытку, уже держу LQDT.' },
@@ -48,7 +48,7 @@ export async function chooseActions(engine, question, previous = {}) {
       { role: 'assistant', content: '{"actions":["conditions"]}' },
       { role: 'user', content: 'Ранее названные фонды: []\nСообщение: Сколько будет 100 тысяч при условном росте 8% за год?' },
       { role: 'assistant', content: '{"actions":["other"]}' },
-      { role: 'user', content: `Ранее названные фонды: ${JSON.stringify((previous.holdings || []).map(h => h.query))}\nСообщение: ${question}` }],
+      { role: 'user', content: `Предыдущий вопрос помощника (только контекст): ${lastQuestion}\nРанее названные фонды: ${JSON.stringify((previous.holdings || []).map(h => h.query))}\nСообщение: ${question}` }],
     response_format: { type: 'json_object', schema: JSON.stringify(planTool.function.parameters) }, temperature: 0, max_tokens: 128,
   });
   const choice = response?.choices?.[0];
@@ -71,9 +71,9 @@ async function extractPartial(engine, tool, question) {
   return parseStructuredCall(JSON.stringify({ decision:'call', name:tool.function.name, arguments:args }), tool);
 }
 
-export async function planVerifiedCalls({ engine, question, previous = {}, request = requestStructuredCall }) {
+export async function planVerifiedCalls({ engine, question, previous = {}, lastQuestion = '', request = requestStructuredCall }) {
   if (typeof question !== 'string' || !question.trim()) throw new Error('Уточните запрос.');
-  const choice = request === requestStructuredCall ? await chooseActions(engine, question, previous) : await request(engine, planTool, question);
+  const choice = request === requestStructuredCall ? await chooseActions(engine, question, previous, lastQuestion) : await request(engine, planTool, question);
   if (choice.kind !== 'call') throw new Error('Уточните, что вы хотите узнать.');
   let selected = choice.params.actions;
   if (!Array.isArray(selected) || !selected.length || selected.some(action => !actions.includes(action)) || new Set(selected).size !== selected.length || (selected.includes('other') && selected.length > 1)) throw new Error('Уточните, что вы хотите узнать.');
@@ -86,7 +86,8 @@ export async function planVerifiedCalls({ engine, question, previous = {}, reque
   for (const action of selected) {
     if (action === 'other') { calls.push({ action, name: 'other', params: {} }); continue; }
     const tool = schemaFor(action);
-    let result = await request(engine, tool, question);
+    const input = lastQuestion ? 'Предыдущий вопрос помощника, не источник значений: ' + lastQuestion + '\nОтвет пользователя: ' + question : question;
+    let result = await request(engine, tool, input);
     if (result.kind === 'clarify' && request === requestStructuredCall && ['conditions','risk','holdings'].includes(action)) result = await extractPartial(engine, tool, question);
     if (result.kind !== 'call' || result.name !== tool.function.name) throw new Error('Уточните сведения: действие не удалось проверить.');
     if (action === 'conditions' || action === 'risk') {
