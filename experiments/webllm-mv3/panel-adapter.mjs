@@ -1,7 +1,7 @@
 import { explicitTerm } from '../../extension/education-tool.mjs';
 import { expenseEvidence } from '../../extension/expenses-tool.mjs';
 import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.mjs';
-import { requestStructuredCall } from './tool-adapter.mjs';
+import { InvalidToolResponse, requestStructuredCall } from './tool-adapter.mjs';
 import { chooseActions, planVerifiedCalls } from './orchestration.mjs';
 import { standaloneHorizon, investmentConditions, HORIZON_QUESTION, nextStep, validPreferences, numericEvidence, checkPreferenceEvidence } from '../../extension/preferences.mjs';
 import { withoutThinking } from '../../extension/intent.mjs';
@@ -14,8 +14,9 @@ async function checkedStep(action) {
   try { return await action(); }
   catch (error) {
     if (error?.code === 'CLARIFY') throw error;
+    if (error instanceof InvalidToolResponse) throw clarify('Уточните запрос: не удалось проверить ответ инструмента.');
     if (/^Уточните/u.test(String(error?.message || ''))) throw clarify(error.message);
-    if (/^(?:Не удалось подтвердить|Не удалось определить|Некорректн|Ответ не является JSON|Ответ инструмента не завершён|Неизвестный или некорректный вызов|Отсутствует обязательное поле|Неизвестный аргумент|Ожидал|Значение вне допустимого списка)/u.test(String(error?.message || ''))) throw clarify(`Уточните запрос: ${error.message}`);
+    if (/^(?:Не удалось подтвердить|Не удалось определить|Некорректн|Неизвестный аргумент)/u.test(String(error?.message || ''))) throw clarify(`Уточните запрос: ${error.message}`);
     throw error;
   }
 }
@@ -45,9 +46,9 @@ export async function generatePanelCall(engine, messages, options, { choose = ch
     if (choice?.finish_reason !== 'stop' || !content || content.length > 1000 || /[<>\d%₽$€]|https?:|www\.|доход|процент|рубл|инвест|стоимост|прибыл|потер|убыт|гарант|комисси|ставк|портфел|акци[йия]|облигац|риск|выгод|безопас|над[её]ж|богат|сохран|рынок|актив|банк|вклад|дивиденд|па[йяе]|деньг|капитал|инфляц|валют|тикер|возврат|покуп|продаж|заработ|распредел|лучш|идеальн|оптимальн|(?:тво|ваш)[а-яё]*\s+фонд/iu.test(content)) {
       const current = question.split('\nПоследнее сообщение: ').at(-1);
       const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(current) ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?' : /что\s+ты\s+умеешь/iu.test(current) ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?' : /кто\s+ты|расскажи\s+о\s+себе/iu.test(current) ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?' : /спасибо|благодарю/iu.test(current) ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.' : /доброй\s+ночи|пока/iu.test(current) ? 'До встречи! Буду здесь, когда захотите продолжить.' : 'Я рядом и помогу разобраться в фондах. Что вам интересно узнать?';
-      return [{ generated_text: [{ content: fallback }] }];
+      return [{ conversational:true, generated_text: [{ content: fallback }] }];
     }
-    return [{ generated_text: [{ content }] }];
+    return [{ conversational:true, generated_text: [{ content }] }];
   }
   if (!Array.isArray(tools) || !tools.length || typeof question !== 'string') throw clarify('Уточните запрос.');
   const marker = '\nПоследнее сообщение: ';

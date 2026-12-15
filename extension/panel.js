@@ -829,7 +829,7 @@ $('#form').addEventListener('submit', async (event) => {
         else if (/сча/i.test(question)) answer = 'СЧА — стоимость чистых активов всего фонда, а стоимость пая — одной доли. Большая СЧА сама по себе не доказывает более высокую доходность или меньший риск. Источник: https://finmayak.com/learn';
         else if (/влож|инвест|фонд|доход|руб|деньг|капитал|накоплен/i.test(question)) answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
         else {
-          const conversational = casual && withoutThinking(text)?.trim();
+          const conversational = result?.[0]?.conversational === true && withoutThinking(text)?.trim();
           answer = conversational && conversational.length <= 2000 && !/[<>]/.test(conversational) ? conversational : LIMIT_TEXT;
         }
       }

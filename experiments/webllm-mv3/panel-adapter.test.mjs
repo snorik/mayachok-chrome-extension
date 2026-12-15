@@ -20,6 +20,7 @@ test('обычная реплика без инструмента может п�
  const engine={chat:{completions:{create:async options=>{request=options;return {choices:[{finish_reason:'stop',message:{content:'Я здесь и с радостью поболтаю.'}}]};}}}};
  const update={type:'function',function:{name:'update_preferences',parameters:{type:'object',properties:{}}}};
  const result=await generatePanelCall(engine,[{role:'user',content:'Расскажи о себе'}],{tools:[update,tool]}, {choose:async()=>['clarify']});
+ expect(result[0].conversational).toBe(true);
  expect(result[0].generated_text[0].content).toBe('Я здесь и с радостью поболтаю.');
  expect(request.extra_body.enable_thinking).toBe(false);
  expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
@@ -226,4 +227,10 @@ test('условия с валютой, сроком и отдельным во�
   expect(investmentConditions('10к руб',{amount:50000,goal:'preserve',horizon_months:6,horizon:'medium',currency:'RUB'})).toBeNull();
   expect(investmentConditions('Планирую инвестировать 2 000 CNY')).toEqual({amount:2000,currency:'CNY'});
   for (const q of ['не хочу вложить 10к руб','10к или 20к','у меня 10к в LQDT','потеря 10к руб','10к и 10к','рассчитай 5% от 10к','10к руб на 2–3 года','-100 руб','10к не в рублях']) expect(investmentConditions(q)).toBeNull();
+});
+
+test('аргументы в решении clarify не ломают экземпляр модели', async () => {
+  const content = JSON.stringify({decision:'clarify',name:tool.function.name,arguments:{query:'LQDT'}});
+  const engine = {chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content}}]})}}};
+  await expect(generatePanelCall(engine,[{content:'О каком фонде речь?'}],{tools:[tool]})).rejects.toMatchObject({code:'CLARIFY'});
 });

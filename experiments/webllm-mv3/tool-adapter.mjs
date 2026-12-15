@@ -1,52 +1,54 @@
+export class InvalidToolResponse extends Error {}
+
 // Проверяет форму ответа модели; подтверждение намерения и аргументов данными
 // пользователя остаётся обязательной обязанностью вызывающего кода.
 function validate(value, schema, depth = 0) {
   if (depth > 12 || !schema || typeof schema !== 'object') throw new Error('Неподдерживаемая схема');
   const allowed = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description']);
   if (Object.keys(schema).some(key => !allowed.has(key))) throw new Error('Неподдерживаемое ограничение схемы');
-  if (schema.enum && (!Array.isArray(schema.enum) || !schema.enum.includes(value))) throw new Error('Значение вне допустимого списка');
+  if (schema.enum && (!Array.isArray(schema.enum) || !schema.enum.includes(value))) throw new InvalidToolResponse('Значение вне допустимого списка');
   switch (schema.type) {
     case 'object': {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ожидался объект');
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidToolResponse('Ожидался объект');
       const properties = schema.properties ?? {};
       if (schema.additionalProperties !== false || !Array.isArray(schema.required ?? [])) throw new Error('Схема объекта должна запрещать лишние поля');
-      for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) throw new Error('Отсутствует обязательное поле');
+      for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) throw new InvalidToolResponse('Отсутствует обязательное поле');
       for (const [key, item] of Object.entries(value)) {
-        if (!Object.hasOwn(properties, key)) throw new Error('Неизвестный аргумент');
+        if (!Object.hasOwn(properties, key)) throw new InvalidToolResponse('Неизвестный аргумент');
         validate(item, properties[key], depth + 1);
       }
       break;
     }
     case 'array':
-      if (!Array.isArray(value) || value.length > 30) throw new Error('Некорректный список');
+      if (!Array.isArray(value) || value.length > 30) throw new InvalidToolResponse('Некорректный список');
       for (const item of value) validate(item, schema.items, depth + 1);
       break;
     case 'string':
-      if (typeof value !== 'string' || value.length > 1000) throw new Error('Некорректный текст');
+      if (typeof value !== 'string' || value.length > 1000) throw new InvalidToolResponse('Некорректный текст');
       break;
     case 'integer':
-      if (!Number.isSafeInteger(value)) throw new Error('Ожидалось целое число');
+      if (!Number.isSafeInteger(value)) throw new InvalidToolResponse('Ожидалось целое число');
       break;
     case 'number':
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Ожидалось конечное число');
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new InvalidToolResponse('Ожидалось конечное число');
       break;
     case 'boolean':
-      if (typeof value !== 'boolean') throw new Error('Ожидалось логическое значение');
+      if (typeof value !== 'boolean') throw new InvalidToolResponse('Ожидалось логическое значение');
       break;
     case 'null':
-      if (value !== null) throw new Error('Ожидалось пустое значение');
+      if (value !== null) throw new InvalidToolResponse('Ожидалось пустое значение');
       break;
     default: throw new Error('Неподдерживаемый тип схемы');
   }
 }
 
 export function parseStructuredCall(text, tool) {
-  if (typeof text !== 'string' || text.length > 12000 || !tool?.function?.name || !tool.function.parameters) throw new Error('Некорректный ответ или инструмент');
+  if (typeof text !== 'string' || text.length > 12000 || !tool?.function?.name || !tool.function.parameters) throw new InvalidToolResponse('Некорректный ответ или инструмент');
   let value;
-  try { value = JSON.parse(text); } catch { throw new Error('Ответ не является JSON'); }
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'arguments,decision,name' || value.name !== tool.function.name || !['call', 'clarify'].includes(value.decision)) throw new Error('Неизвестный или некорректный вызов');
+  try { value = JSON.parse(text); } catch { throw new InvalidToolResponse('Ответ не является JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'arguments,decision,name' || value.name !== tool.function.name || !['call', 'clarify'].includes(value.decision)) throw new InvalidToolResponse('Неизвестный или некорректный вызов');
   if (value.decision === 'clarify') {
-    if (!value.arguments || typeof value.arguments !== 'object' || Array.isArray(value.arguments) || Object.keys(value.arguments).length) throw new Error('Уточнение не должно содержать аргументы');
+    if (!value.arguments || typeof value.arguments !== 'object' || Array.isArray(value.arguments) || Object.keys(value.arguments).length) throw new InvalidToolResponse('Уточнение не должно содержать аргументы');
     return { kind: 'clarify' };
   }
   validate(value.arguments, tool.function.parameters);
@@ -67,6 +69,6 @@ export async function requestStructuredCall(engine, tool, question) {
     temperature: 0, max_tokens: 256,
   });
   const choice = result?.choices?.[0];
-  if (choice?.finish_reason !== 'stop') throw new Error('Ответ инструмента не завершён');
+  if (choice?.finish_reason !== 'stop') throw new InvalidToolResponse('Ответ инструмента не завершён');
   return parseStructuredCall(choice?.message?.content, tool);
 }
