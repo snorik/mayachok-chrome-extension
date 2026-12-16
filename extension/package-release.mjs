@@ -1,23 +1,32 @@
 // Run from the repository root. Only this allowlist is shipped.
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 
-const build = Bun.spawnSync(['bun', 'build.mjs'], { cwd: 'extension', stdout: 'inherit', stderr: 'inherit' });
+const build = Bun.spawnSync(['bun', 'run', 'build'], { cwd: 'extension', stdout: 'inherit', stderr: 'inherit' });
 if (build.exitCode !== 0) throw new Error('Extension build failed');
 
+const chunks = (await readdir('extension/dist/chunks'))
+  .filter(name => /^[a-zA-Z0-9_-]+\.js$/.test(name))
+  .sort()
+  .map(name => `chunks/${name}`);
+
 const files = [
-  ...['manifest.json', 'background.js', 'site-context.mjs', 'panel.html', 'panel.css', 'bundle.js', 'runtime.html', 'runtime.js', 'model-bundle.js', 'qwen.wasm', 'logo.png'].map(name => [`extension/${name}`, `mayachok/${name}`]),
+  ...['manifest.json', 'background.js', 'panel.html', 'panel.css', 'bundle.js', 'runtime.html', 'runtime.js', 'model-bundle.js', 'qwen.wasm', 'logo.png', ...chunks].map(name => [`extension/dist/${name}`, `mayachok/${name}`]),
   ['docs/release-install.md', 'mayachok/INSTALL.md'],
   ['docs/release-notices.md', 'mayachok/THIRD-PARTY-NOTICES.md'],
-  ['experiments/webllm-mv3/node_modules/@mlc-ai/web-llm/LICENSE', 'mayachok/licenses/Apache-2.0.txt'],
-  ['experiments/webllm-mv3/node_modules/loglevel/LICENSE-MIT', 'mayachok/licenses/loglevel-MIT.txt'],
+  ['extension/node_modules/@mlc-ai/web-llm/LICENSE', 'mayachok/licenses/Apache-2.0.txt'],
+  ['extension/node_modules/loglevel/LICENSE-MIT', 'mayachok/licenses/loglevel-MIT.txt'],
 ];
 
-// The unbundled service worker must never refer to a module omitted from the ZIP.
+// Check the imports of every entry and shared chunk against the release allowlist.
 const included = new Set(files.map(([, target]) => target));
-const background = await Bun.file('extension/background.js').text();
-for (const match of background.matchAll(/\bfrom\s+['"]\.\/([^'"]+)['"]/g)) {
-  if (!included.has(`mayachok/${match[1]}`)) throw new Error(`Missing service worker dependency: ${match[1]}`);
+const scanner = new Bun.Transpiler({ loader: 'js' });
+for (const [source, target] of files) {
+  if (!target.endsWith('.js')) continue;
+  for (const { path } of scanner.scanImports(await Bun.file(source).text())) {
+    const dependency = new URL(path, 'file:///' + target).pathname.slice(1);
+    if (!included.has(dependency)) throw new Error(`Missing dependency: ${target} → ${path}`);
+  }
 }
 
 // ZIP32, stored entries, fixed DOS timestamp (1980-01-01) and UTF-8 filenames.

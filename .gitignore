@@ -81,3 +81,10 @@
 !/site/
 /site/*
 !/site/index.html
+
+!/extension/src/
+!/extension/tests/
+!/extension/package.json
+!/extension/bun.lock
+!/extension/tsconfig.json
+!/extension/vite.config.ts

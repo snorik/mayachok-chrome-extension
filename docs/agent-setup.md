@@ -20,15 +20,14 @@
 Из корня проекта:
 
 ```sh
-cd experiments/webllm-mv3
+cd extension
 bun install --frozen-lockfile
-cd ../../extension
-bun build.mjs
+bun run build
 cd ..
-bun test extension/*.test.mjs experiments/lfm3-mv3/*.test.mjs experiments/webllm-mv3/*.test.mjs
+bun run --cwd extension typecheck && bun run --cwd extension test
 ```
 
-Сборка создаёт игнорируемые файлы в `extension/`. Не переноси и не коммить `node_modules`, сборки и кэши. Если сеть или права не позволяют установить зависимости, сообщи пользователю, какие шаги не выполнены.
+Сборка создаёт игнорируемые файлы в `extension/dist/`. Не переноси и не коммить `node_modules`, сборки и кэши. Если сеть или права не позволяют установить зависимости, сообщи пользователю, какие шаги не выполнены.
 
 ## 3. Chrome DevTools MCP в WSL и Chrome в Windows
 
@@ -68,7 +67,7 @@ codex mcp list
 
 ## 4. Расширение и видеокарта
 
-В Windows Chrome открой `chrome://extensions`, включи режим разработчика и загрузи распакованную папку `extension`. Папка проекта в Ubuntu доступна Windows по пути вида `\\wsl.localhost\Ubuntu\home\ИМЯ\projects\ИМЯ_ПРОЕКТА\extension`; используй фактическое имя дистрибутива и путь. После изменений пересобери расширение и обнови его в Chrome. При необходимости попроси пользователя выполнить действия в интерфейсе.
+В Windows Chrome открой `chrome://extensions`, включи режим разработчика и загрузи распакованную папку `extension/dist`. Папка проекта в Ubuntu доступна Windows по пути вида `\\wsl.localhost\Ubuntu\home\ИМЯ\projects\ИМЯ_ПРОЕКТА\extension\dist`; используй фактическое имя дистрибутива и путь. После изменений пересобери расширение и обнови его в Chrome. При необходимости попроси пользователя выполнить действия в интерфейсе.
 
 Проверь `chrome://gpu` и работу расширения на finmayak.com. Для модели нужны WebGPU и `shader-f16`; первый запуск скачивает модель с Hugging Face и сохраняет её в браузерном кэше. Работоспособность и скорость модели зависят от Windows Chrome, GPU и драйвера; наличие WSL или Bun само по себе её не подтверждает.
 

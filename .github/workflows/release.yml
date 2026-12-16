@@ -37,7 +37,7 @@ jobs:
           }
 
       - name: Установить зависимости
-        working-directory: experiments/webllm-mv3
+        working-directory: extension
         run: bun install --frozen-lockfile
 
       - name: Собрать архив и проверить контрольную сумму
@@ -48,7 +48,7 @@ jobs:
           sha256sum -c mayachok.zip.sha256
 
       - name: Запустить тесты
-        run: bun test extension/*.test.mjs experiments/lfm3-mv3/*.test.mjs experiments/webllm-mv3/*.test.mjs
+        run: bun run --cwd extension typecheck && bun run --cwd extension test
 
       - name: Подготовить описание выпуска
         run: |

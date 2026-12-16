@@ -1,0 +1,248 @@
+import { numericEvidence, nextStep, GOAL_QUESTION, ACCESS_QUESTION, accessAnswers } from './preferences.ts';
+
+// Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
+export function simpleInvestmentAmount(question) {
+  if (
+    typeof question !== 'string' ||
+    !/^\s*(?:у\s+меня\s+(?:есть\s+)?)?\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?\s*(?:к|тыс(?:яч[а-яё]*)?\.?|млн\.?)?\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*[,;:.—-]?\s*(?:куда\s+(?:мне\s+)?(?:вложить|инвестировать)|что\s+(?:с\s+ними\s+)?делать)\s*[?!.,]*\s*$/iu.test(
+      question,
+    )
+  )
+    return null;
+  const amounts = [...numericEvidence(question, 'money')];
+  return amounts.length === 1 && amounts[0] > 0 && amounts[0] <= 1e15 ? amounts[0] : null;
+}
+
+// Распознаём независимые части запроса в любом порядке. Вне этого набора
+// намерений оставляем планирование модели, чтобы не потерять другие действия.
+export function similarComparison(question) {
+  return (
+    typeof question === 'string' &&
+    /похож|аналог|сходн/iu.test(question) &&
+    /сравн|сопостав|отлич|разниц/iu.test(question) &&
+    /перв[а-яё]*\s+(?:два|двух|2)|(?:два|двух|2)\s+перв/iu.test(question) &&
+    !/[a-z]|[013-9]|не\s+срав|выплат|истори|посчита|рассчита|пересеч/iu.test(question)
+  );
+}
+
+export function isCombinedFundResearch(question) {
+  if (
+    typeof question !== 'string' ||
+    /[a-z]|выплат|состав|пересеч|не\s+(?:ищ|срав|счита)|доллар|евро|юан|[$€¥£]/iu.test(question)
+  )
+    return false;
+  const actions = [
+    /похож|аналог|сходн/iu,
+    /сравн|сопостав|отлич|разниц/iu,
+    /расход|комисси/iu,
+    /посчита|рассчита|сколько\s+(?:бы|получ)|результат/iu,
+    /(?:прошл|предыдущ|минувш)[а-яё]*\s+год/iu,
+  ];
+  const amounts = [...numericEvidence(question, 'money')];
+  return actions.every((action) => action.test(question)) && amounts.length === 1 && amounts[0] > 0;
+}
+
+export function validPendingFundResearch(value) {
+  return typeof value === 'string' && value.length <= 2000 && isCombinedFundResearch(value) ? value : null;
+}
+
+export function isAmbiguousFundOrdinal(question) {
+  return (
+    typeof question === 'string' &&
+    /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))\s+фонд[а-яё]*/iu.test(
+      question,
+    ) &&
+    !/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/u.test(question)
+  );
+}
+
+// Контекст открытой карточки применяется только к коротким общим вопросам,
+// в которых нет названия другого фонда или нескольких действий.
+const cardTopics = new Set([
+  'состав',
+  'расходы',
+  'комиссии',
+  'риск',
+  'риски',
+  'рейтинг',
+  'выплаты',
+  'доходность',
+  'звезды',
+]);
+export function asksCardTopic(question) {
+  const subject = question
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[.!?]+$/u, '')
+    .replace(/^(?:покажи(?:те)?|объясни(?:те)?|поясни(?:те)?|почему нет)\s+/u, '')
+    .replace(/\s+(?:этого )?фонда$/u, '');
+  return cardTopics.has(subject) || subject === 'звезд';
+}
+
+export function isFundPageTopicQuestion(question) {
+  if (typeof question !== 'string') return false;
+  return /^\s*(?:какие\s+расходы\s+(?:я\s+)?понесу|(?:а\s+)?если\s+(?:я\s+)?выйду\s+через\s+(?:\d+|один|одного|два|двух|две|три|тр[её]х|четыре|четыр[её]х|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|год(?:а)?|лет)|(?:я\s+)?хочу\s+получать\s+выплаты\s+от\s+(?:этого\s+)?фонда)\s*[?!.,]*\s*$/iu.test(
+    question,
+  );
+}
+
+export async function persistConversation(storage, { messages, ...context }) {
+  const history = messages.flatMap((message) => {
+    if (!message.transient) return [message];
+    return message.persistentContent ? [{ role: 'assistant', content: message.persistentContent, verified: true }] : [];
+  });
+  try {
+    await storage.set({ ...context, messages: history });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// История задаёт тему. Подтверждение чисел и условий всегда идёт по новой реплике.
+export function dialoguePrompt(messages, question, context) {
+  const turns = messages
+    .slice(-8)
+    .filter((m) => !m.transient && !m.funds?.length)
+    .map((m) => [m.role, m.content.slice(0, 180)]);
+  const data = { ...context, conditions: { ...context.conditions }, turns };
+  const encode = () => 'Контекст: ' + JSON.stringify(data) + '\nПоследнее сообщение: ' + question;
+  while (turns.length && encode().length > 4000) turns.shift();
+  if (encode().length > 4000) delete data.conditions.holdings;
+  if (encode().length > 4000) data.previousFunds = [];
+  return encode().length <= 4000 ? encode() : question;
+}
+
+export function referencedPositions(question, funds) {
+  if (/[a-z]{2,}|\d/iu.test(question) || /месяц|год|квартал|мест[оае]|очеред|(?<![а-яё])раз(?![а-яё])/iu.test(question))
+    return [];
+  if (/четв[её]рт|пят(?:ый|ого)|последн/iu.test(question) && /перв|втор|трет/iu.test(question))
+    throw new Error('Уточните названия фондов, чтобы сравнить все указанные варианты.');
+  const matches =
+    question.match(
+      /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))(?![а-яё])/giu,
+    ) || [];
+  const indexes = [...new Set<number>(matches.map((word) => (/перв/iu.test(word) ? 0 : /втор/iu.test(word) ? 1 : 2)))];
+  if (!indexes.length && funds.length > 1 && /(?<![а-яё])(?:его|него|нему|нём|нем)(?![а-яё])/iu.test(question)) {
+    throw new Error('Уточните, о каком из показанных фондов речь. Можно назвать тикер или номер в списке.');
+  }
+  if (
+    !indexes.length &&
+    funds.length === 1 &&
+    /^(?:а\s+)?(?:что (?:у него )?внутри|какие (?:у него )?(?:риски|расходы|комиссии)|что (?:с|по) выплатам)[?.! ]*$/iu.test(
+      question,
+    )
+  )
+    indexes.push(0);
+  if (
+    !indexes.length &&
+    /сравн|отлич|разниц|пересеч/iu.test(question) &&
+    /(?<![а-яё])(?:их|эти|ними|оба|между собой)(?![а-яё])/iu.test(question) &&
+    funds.length >= 2 &&
+    funds.length <= 3
+  ) {
+    indexes.push(...funds.map((_, i) => i));
+  }
+  return indexes.map((i) => {
+    const f = funds[i];
+    if (!Number.isSafeInteger(f?.id) || f.id <= 0 || f.url !== 'https://finmayak.com/funds/' + f.id)
+      throw new Error('Уточните, о каком фонде речь. Можно написать название или тикер.');
+    return f.id;
+  });
+}
+
+export function resolvePositions(ids, catalog) {
+  return ids.map((id) => {
+    const fund = catalog.find((f) => f.id === id);
+    if (!fund) throw new Error('Уточните название фонда. Его больше нет в каталоге.');
+    return fund;
+  });
+}
+
+export function checkedQuestion(candidate, pending) {
+  if (
+    !pending?.includes('?') ||
+    typeof candidate !== 'string' ||
+    !/^[А-ЯЁа-яё ,—-]{8,145}\?$/u.test(candidate) ||
+    !/^(?:как|что|когда|како|каку|каки|чере|на сколько|на какой|в как|сколько|нуж|готов|вам|важ|есть ли|можете|хотите|допустим)/iu.test(
+      candidate,
+    ) ||
+    /гарант|доходност|совет|купи|безопас|выгод|точно|лучш|вложите|прода|рекоменд|обеща/iu.test(candidate)
+  )
+    return pending;
+  const topics = [
+    /цель|важнее|сохран|растить/iu,
+    /снижен|потер|убыт|просад/iu,
+    /валют|рубл|юан/iu,
+    /доступ|отложить|момент/iu,
+    /месяц|срок|когда|понадоб|лет/iu,
+    /сумм|сколько денег/iu,
+    /выплат|рост стоимости/iu,
+    /назван|тикер|какой фонд/iu,
+  ];
+  const topic = topics.find((re) => re.test(pending));
+  if (!topic?.test(candidate)) return pending;
+  return candidate + pending.slice(pending.indexOf('?') + 1);
+}
+
+export function followupSize(action, question, count) {
+  if (action === 'details' && count === 1 && /состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question))
+    return 1;
+  if (action === 'overlap' && [2, 3].includes(count) && /пересеч|общих эмитент|совпад/iu.test(question)) return count;
+  if (!/сравн|отлич|сопостав|разниц/iu.test(question) || /не\s+сравн/iu.test(question)) return 0;
+  if (action === 'first_two' && count >= 2 && /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return 2;
+  if (action === 'compare' && [2, 3].includes(count) && !/перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return count;
+  return 0;
+}
+
+// Разворачиваем только ответ на последний ещё актуальный вопрос.
+// В истории остаётся исходная реплика, в проверку попадает полный вариант ответа.
+const goalAnswers = new Map([
+  ['сохранить', 'сохранить деньги'],
+  ['сбережение', 'сохранить деньги'],
+  ['выплаты', 'получать выплаты'],
+  ['рост', 'растить капитал'],
+  ['растить', 'растить капитал'],
+]);
+
+export function contextualReply(input, last, preferences) {
+  const key = input
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/u, '')
+    .trim();
+  if (last?.role !== 'assistant' || !last.asked || last.asked !== nextStep(preferences)) return input;
+  if (last.asked === ACCESS_QUESTION)
+    return accessAnswers.find((option) => option.replies.includes(key))?.full ?? input;
+  return last.asked === GOAL_QUESTION ? (goalAnswers.get(key) ?? input) : input;
+}
+
+export function wantsExample(input, last, preferences) {
+  return (
+    last?.role === 'assistant' &&
+    !!last.asked &&
+    last.asked === nextStep(preferences) &&
+    /^(?:(?:пока )?не знаю[, ]+)?(?:покажи(?:те)?|давай(?:те)?|приведи(?:те)?) пример[.!?]*$/iu.test(input)
+  );
+}
+
+export function previousListIds(input, messages, rejected) {
+  if (
+    !/^(?:вернись к списку|верн[её]мся к списку|(?:покажи|верни) (?:прежний |предыдущий )?список)[.!?]*$/iu.test(input)
+  )
+    return null;
+  const list = messages.findLast((m) => m.role === 'assistant' && m.funds?.length > 1);
+  return (list?.funds ?? []).map((f) => f.id).filter((id) => !rejected.has(id));
+}
+
+export function moneyMarketExample(input, last) {
+  const reply = input
+    .toLowerCase()
+    .replace(/[.!?]+$/u, '')
+    .trim();
+  return (
+    reply === 'покажи фонды денежного рынка' ||
+    (last?.role === 'assistant' && last.offerExamples === true && ['да', 'покажи', 'давай'].includes(reply))
+  );
+}

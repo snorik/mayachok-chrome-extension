@@ -1,6 +1,6 @@
 // Изолированный эксперимент worker-контекста. Не подключён к расширению.
 import { CreateMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
-import { createModelRuntime } from '../../extension/model-runtime.mjs';
+import { createModelRuntime } from '../../extension/src/runtime/model-runtime.ts';
 import { generatePanelCall } from './panel-adapter.mjs';
 
 const MODEL = 'Qwen3.5-4B-q4f16_1-MLC';
