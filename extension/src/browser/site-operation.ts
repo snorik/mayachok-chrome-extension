@@ -4,19 +4,19 @@ export async function readSite<T>(
   operation: (context: { ensureSite: () => Promise<void>; signal: AbortSignal }) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
-  let tabId;
-  let windowId;
+  let tabId: number | undefined;
+  let windowId: number | undefined;
   const cancel = () => controller.abort();
-  const onActivated = (info) => {
+  const onActivated = (info: chrome.tabs.OnActivatedInfo) => {
     if (info.windowId === windowId && info.tabId !== tabId) cancel();
   };
-  const onUpdated = (id, change) => {
+  const onUpdated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
     if (id === tabId && (change.url || change.status === 'loading')) cancel();
   };
-  const onRemoved = (id) => {
+  const onRemoved = (id: number) => {
     if (id === tabId) cancel();
   };
-  const onFocus = (id) => {
+  const onFocus = (id: number) => {
     if (id !== chrome.windows.WINDOW_ID_NONE && id !== windowId) cancel();
   };
   try {
@@ -25,7 +25,7 @@ export async function readSite<T>(
     windowId = tab?.windowId;
     const ensureSite = async () => {
       const [current] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (controller.signal.aborted || current?.id !== tabId || !isFinmayak(current.url))
+      if (controller.signal.aborted || current?.id !== tabId || !isFinmayak(current?.url))
         throw new Error('Откройте «ФинМаяк» в текущей вкладке и повторите проверку.');
     };
     chrome.tabs.onActivated.addListener(onActivated);
@@ -38,7 +38,7 @@ export async function readSite<T>(
     throw new Error(
       controller.signal.aborted
         ? 'Проверка прервана: вкладка сайта изменилась.'
-        : error?.message || 'Не удалось проверить каталог.',
+        : (error instanceof Error && error.message) || 'Не удалось проверить каталог.',
     );
   } finally {
     chrome.tabs.onActivated.removeListener(onActivated);
@@ -46,4 +46,9 @@ export async function readSite<T>(
     chrome.tabs.onRemoved.removeListener(onRemoved);
     chrome.windows.onFocusChanged.removeListener(onFocus);
   }
+}
+export interface SiteRequest {
+  fetchPage?: (url: string, options: RequestInit) => Promise<Response>;
+  ensureSite: () => Promise<void>;
+  signal?: AbortSignal;
 }

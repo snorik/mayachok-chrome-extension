@@ -1,15 +1,17 @@
+import { makeFund } from '../fixtures/fund';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { compareFunds, similarFunds } from '../../src/domain/comparison.ts';
 
 test('comparison', async () => {
-  const fund = (id, name, group, date, annualReturn) => ({
-    id,
-    name,
-    group,
-    returnsAsOf: date,
-    return1y: annualReturn,
-  });
+  const fund = (id: number, name: string, group: string, date: string | null, annualReturn: number) =>
+    makeFund({
+      id,
+      name,
+      group,
+      returnsAsOf: date,
+      return1y: annualReturn,
+    });
   const funds = [
     fund(1, 'Бета', 'Фонд денежного рынка — RUB', '2026-12-01', 0.1),
     fund(2, 'Альфа', 'Фонд денежного рынка — RUB', '2026-12-01', 0.2),
@@ -42,7 +44,7 @@ test('comparison', async () => {
     ['А', 'Б'],
   );
   assert.equal(similarFunds(many, many[0]).total, 3);
-  assert.equal(similarFunds(many, { id: 20, group: 'неизвестно' }).funds.length, 0);
+  assert.equal(similarFunds(many, makeFund({ id: 20, group: 'неизвестно' })).funds.length, 0);
 
   assert.equal(
     compareFunds(

@@ -1,5 +1,5 @@
 const BASE = 'https://finmayak.com';
-const lessons = {
+const lessons: Record<string, { match: RegExp; text: string; path: string }> = {
   pif: {
     match: /(?<![а-яё])(?:пиф|бпиф)(?![а-яё])|паев[а-яё]*\s+(?:инвестиционн[а-яё]*\s+)?фонд|что\s+такое\s+фонд/iu,
     text: 'Паевой инвестиционный фонд объединяет деньги пайщиков; управляющая компания вкладывает их по правилам фонда. Пай отражает долю в фонде, а его стоимость может как расти, так и снижаться. Биржевой ПИФ можно купить и продать на бирже, а условия операций нужно проверять отдельно.',
@@ -56,7 +56,7 @@ export const educationTool = {
   },
 };
 
-export function requestsDefinition(question) {
+export function requestsDefinition(question: string) {
   return (
     typeof question === 'string' &&
     definitionRequest.test(question) &&
@@ -65,7 +65,7 @@ export function requestsDefinition(question) {
   );
 }
 
-export function explainFundTerm(params, question) {
+export function explainFundTerm(params: { topic: string }, question: string) {
   const lesson =
     params &&
     Object.keys(params).join(',') === 'topic' &&
@@ -80,7 +80,7 @@ const definitionRequest = /что|чем|как|объясни|поясни|ра
 
 // Только самостоятельный вопрос о термине. Тикер, число или второе действие
 // остаются для общего планировщика. Тему определяет тот же словарь, что у исполнителя.
-export function explicitTerm(question) {
+export function explicitTerm(question: string) {
   const match =
     /^(?:объясни(?:те)?|поясни(?:те)?|что такое|что означает)\s+(?:(?:что такое|термин)\s+)?([а-яё]+)(?:\s+(?:фонда|пифа))?(?:\s+простыми словами)?[?.!]*$/iu.exec(
       question.trim().replace(/,\s+/gu, ' '),

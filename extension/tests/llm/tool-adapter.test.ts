@@ -79,10 +79,14 @@ test('проверяет вложенные схемы и отказывает �
       },
     },
   };
-  const call = (arguments_) => JSON.stringify({ decision: 'call', name: 'save', arguments: arguments_ });
-  assert.equal(parseStructuredCall(call({ items: [{ kind: 'fund', amount: 10 }] }), nested).params.items[0].amount, 10);
+  const call = (arguments_: unknown) => JSON.stringify({ decision: 'call', name: 'save', arguments: arguments_ });
+  assert.deepEqual(parseStructuredCall(call({ items: [{ kind: 'fund', amount: 10 }] }), nested), {
+    kind: 'call',
+    name: 'save',
+    params: { items: [{ kind: 'fund', amount: 10 }] },
+  });
   assert.throws(() => parseStructuredCall(call({ items: [{ kind: 'other' }] }), nested));
   assert.throws(() => parseStructuredCall(call({ items: [{ kind: 'fund', extra: true }] }), nested));
-  nested.function.parameters.properties.items.items.properties.amount.minimum = 0;
+  Object.assign(nested.function.parameters.properties.items.items.properties.amount, { minimum: 0 });
   assert.throws(() => parseStructuredCall(call({ items: [{ kind: 'fund', amount: -1 }] }), nested));
 });

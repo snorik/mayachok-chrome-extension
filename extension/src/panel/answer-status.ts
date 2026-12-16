@@ -1,5 +1,5 @@
 // Статус на месте будущего ответа: описание реального действия, без технических имён.
-const LABELS = {
+const LABELS: Record<string, string> = {
   think: 'Думаю…',
   update_preferences: 'Проверяю условия…',
   cash_flow: 'Рассчитываю операции…',
@@ -27,6 +27,6 @@ export const UNKNOWN_TOOL_LABEL = 'Делаю дополнительную пр�
 export const UNKNOWN_TOOL_ANSWER =
   'Это действие я пока не могу выполнить проверенным способом. Могу разобрать названный фонд, найти фонды в каталоге или уточнить условия подбора — напишите, что выбрать. Не является инвестиционной рекомендацией';
 
-export function describeTool(name) {
-  return Object.hasOwn(LABELS, name) ? LABELS[name] : UNKNOWN_TOOL_LABEL;
+export function describeTool(name: unknown) {
+  return typeof name === 'string' && Object.hasOwn(LABELS, name) ? LABELS[name] : UNKNOWN_TOOL_LABEL;
 }

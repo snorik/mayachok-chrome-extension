@@ -1,4 +1,6 @@
-import { GROUPS, isComparableGroup } from './groups.ts';
+import type { Fund } from './fund';
+import type { Preferences } from '../dialogue/preferences';
+import { GROUPS, isComparableGroup, isGroupKey } from './groups.ts';
 import { nextStep } from '../dialogue/preferences.ts';
 import { describeFund } from './fund-query.ts';
 const COMMON = [
@@ -6,8 +8,8 @@ const COMMON = [
   'Звёзды относятся только к своей группе и дивизиону. Общего рейтинга категорий здесь нет; отсутствие звёзд само по себе не недостаток.',
   'Неизвестные расходы, валюта активов и условия выхода не считаются подходящими по умолчанию. Дата или значение, которых нет в источнике, остаются неизвестными.',
 ];
-export function routeCategories(state) {
-  const base: { groups: string[]; reasons: string[]; limitations: string[]; question?: string } = {
+export function routeCategories(state: Preferences) {
+  const base: { groups: string[]; reasons: string[]; limitations: string[] } = {
     groups: [],
     reasons: [],
     limitations: [...COMMON],
@@ -15,20 +17,20 @@ export function routeCategories(state) {
   if (state.risk === 'no' || state.hard_loss_limit)
     return {
       ...base,
-      status: 'unmatched',
+      status: 'unmatched' as const,
       reasons: [
         'Не могу подтвердить соответствие фонда условию об отсутствии убытка или гарантированном пределе потери. Можно продолжить изучение фондов без вывода о личном соответствии.',
       ],
     };
   const question = nextStep(state);
-  if (question) return { ...base, status: 'clarify', question };
+  if (question) return { ...base, status: 'clarify' as const, question };
   base.limitations.unshift(
     'Сообщённый допустимый убыток — ваше условие для обсуждения, а не гарантированная граница будущего снижения.',
   );
-  if (state.group)
+  if (state.group && isGroupKey(state.group))
     return {
       ...base,
-      status: 'explore',
+      status: 'explore' as const,
       groups: [GROUPS[state.group]],
       reasons: [
         'Вы явно назвали эту группу. Могу показать её данные для изучения; это не подтверждает личное соответствие группы только из указанного срока или процента риска.',
@@ -38,7 +40,7 @@ export function routeCategories(state) {
     const group = state.currency === 'RUB' ? GROUPS.money_rub : state.currency === 'CNY' ? GROUPS.money_cny : null;
     return {
       ...base,
-      status: 'explore',
+      status: 'explore' as const,
       groups: group ? [group] : [],
       reasons: [
         group
@@ -54,7 +56,7 @@ export function routeCategories(state) {
   if (state.goal === 'income' && state.income_mode === 'payouts')
     return {
       ...base,
-      status: 'explore',
+      status: 'explore' as const,
       reasons: [
         'Выплаты нужно проверять по правилам конкретных фондов: категория не гарантирует выплаты на счёт, их размер или периодичность. Назовите фонд для проверки условий выплат; рост стоимости пая не заменяет денежную выплату.',
       ],
@@ -62,7 +64,7 @@ export function routeCategories(state) {
   if (state.goal === 'growth' || (state.goal === 'income' && state.income_mode === 'capital_growth'))
     return {
       ...base,
-      status: 'explore',
+      status: 'explore' as const,
       groups: [
         GROUPS.stocks_growth,
         GROUPS.stocks_value,
@@ -84,16 +86,16 @@ export function routeCategories(state) {
     };
   return {
     ...base,
-    status: 'explore',
+    status: 'explore' as const,
     groups: Object.values(GROUPS),
     reasons: [
       'Доступны все опубликованные группы для изучения. Сначала можно обсудить различия стратегий; выбор режима или профиль для прямого вопроса о фонде не требуется.',
     ],
   };
 }
-const currencyLabel = (value) =>
-  ({ RUB: '₽', CNY: 'CNY', USD: 'USD', EUR: 'EUR', OTHER: 'другая валюта' })[value] || '(валюта не уточнена)';
-export function groupCriteria(group) {
+const currencyLabels: Record<string, string> = { RUB: '₽', CNY: 'CNY', USD: 'USD', EUR: 'EUR', OTHER: 'другая валюта' };
+const currencyLabel = (value?: string) => currencyLabels[value ?? ''] || '(валюта не уточнена)';
+export function groupCriteria(group: string) {
   if (group.startsWith('Фонд денежного рынка'))
     return 'Критерии изучения: валюта активов и будущих трат, ставка-ориентир, фактические расходы и условия покупки и продажи.';
   if (group.startsWith('Фонд облигаций'))
@@ -106,10 +108,10 @@ export function groupCriteria(group) {
     return 'Критерии изучения: базовый металл, подтверждённая валютная экспозиция, история и расходы. Защита портфеля в любой ситуации не обещается.';
   return 'Группа не распознана правилами сопоставления: доступны исходное название, подробности и ограничения, без придуманного уровня риска или общего рейтинга.';
 }
-export function describeGuidance(state, catalog = [], holdingsMessage = null) {
+export function describeGuidance(state: Preferences, catalog: Fund[] = [], holdingsMessage: string | null = null) {
   const route = routeCategories(state);
   const lines = [];
-  let displayedFunds = [];
+  let displayedFunds: Fund[] = [];
   if (state.amount != null)
     lines.push(`Сообщённая сумма: ${state.amount.toLocaleString('ru-RU')} ${currencyLabel(state.currency)}.`);
   if (state.horizon_months != null)
@@ -141,7 +143,7 @@ export function describeGuidance(state, catalog = [], holdingsMessage = null) {
   } else {
     lines.push(...route.reasons);
     if (route.groups.length) lines.push(`Направления изучения:\n${route.groups.map((g) => `• ${g}`).join('\n')}`);
-    if (route.groups.length) lines.push(...[...new Set(route.groups.map(groupCriteria))]);
+    if (route.groups.length) lines.push(...new Set(route.groups.map(groupCriteria)));
     lines.push(...route.limitations);
     if (route.groups.length === 1) {
       const candidates = catalog

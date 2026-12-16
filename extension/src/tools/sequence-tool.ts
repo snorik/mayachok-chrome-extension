@@ -23,11 +23,11 @@ export const sequenceTool = {
   },
 };
 
-export function requestsSequence(question) {
+export function requestsSequence(question: string) {
   return /последовательн|сначала[\s\S]*затем|сначала[\s\S]*потом/i.test(question);
 }
 
-export function calculateSequenceCall(params, question) {
+export function calculateSequenceCall(params: { amount: number; rates_percent: number[] }, question: string) {
   if (
     !params ||
     Object.keys(params).sort().join(',') !== 'amount,rates_percent' ||
@@ -59,7 +59,7 @@ export function calculateSequenceCall(params, question) {
   )
     throw new Error('Уточните начальную сумму в рублях и последовательные изменения в процентах со знаками.');
   const result = compoundReturns(params.amount, rates);
-  const fmt = (number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const fmt = (number: number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const changes = rates.map((rate) => `${rate >= 0 ? '+' : '−'}${fmt(Math.abs(rate))}%`).join(', затем ');
   return `Расчёт по указанным изменениям: ${fmt(result.initial)} ₽, последовательно ${changes} → ${fmt(result.result)} ₽. Каждое изменение применяется к результату предыдущего периода; проценты не складываются. Периоды и источник изменений указаны пользователем, даты не установлены. ${result.excluded} Округление — до копеек. Это арифметический пример, не прогноз. Не является инвестиционной рекомендацией`;
 }

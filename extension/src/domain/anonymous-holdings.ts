@@ -1,5 +1,5 @@
 // Два неназванных вложения можно сравнить численно, но не идентифицировать.
-function parseAmount(text) {
+function parseAmount(text: string) {
   const match =
     /^\s*(\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?)\s*(к|тыс\.?|тысяч[а-яё]*|млн\.?|миллион[а-яё]*)?\s*(руб[а-яё]*\.?|₽|rub|юан[а-яё]*|cny|доллар[а-яё]*|usd|евро|eur)?\s*$/iu.exec(
       text,
@@ -25,7 +25,7 @@ function parseAmount(text) {
   return { amount, currency };
 }
 
-export function parseAnonymousHoldings(question) {
+export function parseAnonymousHoldings(question: string) {
   if (typeof question !== 'string' || question.length > 2000) return null;
   const match =
     /^\s*(?:у\s+меня\s+)?в\s+одном\s+фонде\s+(.+?)\s*[,;]\s*(?:а\s+)?в\s+другом\s+(.+?)\s*[.!?]*\s*$/iu.exec(question);
@@ -36,8 +36,8 @@ export function parseAnonymousHoldings(question) {
   return { first, second };
 }
 
-export function describeAnonymousHoldings({ first, second }) {
-  const fmt = (n) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+export function describeAnonymousHoldings({ first, second }: NonNullable<ReturnType<typeof parseAnonymousHoldings>>) {
+  const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const introduction = 'Сообщены суммы двух вложений без названий фондов.';
   if (first.currency && second.currency && first.currency !== second.currency)
     return `${introduction} Валюты различаются, поэтому без подтверждённого курса суммы не складываются. Уточните названия или тикеры фондов и валюту каждого вложения. Это не данные брокерского счёта. Не является инвестиционной рекомендацией`;

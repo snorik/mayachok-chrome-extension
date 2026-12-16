@@ -3,21 +3,20 @@ import assert from 'node:assert/strict';
 import { createModelRuntime, trackProgress } from '../../src/runtime/model-runtime.ts';
 
 test('Повторные события переиспользуют подготовку и готовый экземпляр', async () => {
-  let finish;
+  const deferred = Promise.withResolvers<(() => Promise<string>) & { dispose: () => Promise<void> }>();
   let loads = 0;
   const runtime = createModelRuntime({
+    clearFiles: async () => {},
     load: () => {
       loads++;
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
+      return deferred.promise;
     },
   });
   const first = runtime.prepare();
   const second = runtime.prepare();
   await Promise.resolve();
   assert.equal(loads, 1);
-  finish(Object.assign(async () => 'ответ', { dispose: async () => {} }));
+  deferred.resolve(Object.assign(async () => 'ответ', { dispose: async () => {} }));
   await Promise.all([first, second]);
   await runtime.prepare();
   assert.equal(loads, 1);
@@ -36,7 +35,7 @@ test('запрос уточнения не выгружает исправную
       },
     },
   );
-  const runtime = createModelRuntime({ load: async () => model });
+  const runtime = createModelRuntime({ clearFiles: async () => {}, load: async () => model });
   await runtime.prepare();
   await assert.rejects(runtime.generate([], {}), /Уточните/);
   assert.equal(runtime.state.phase, 'ready');
@@ -45,6 +44,7 @@ test('запрос уточнения не выгружает исправную
 test('Ошибки не запускают автоматический цикл; явная попытка разрешена', async () => {
   let loads = 0;
   const runtime = createModelRuntime({
+    clearFiles: async () => {},
     load: async () => {
       loads++;
       throw Object.assign(new Error(), { code: 'WEBGPU' });
@@ -64,11 +64,11 @@ test('Удаление освобождает экземпляр и файлы, 
   const runtime = createModelRuntime({
     load: async () => {
       loads++;
-      return {
+      return Object.assign(async () => '', {
         dispose: async () => {
           disposed++;
         },
-      };
+      });
     },
     clearFiles: async () => {
       cleared++;
@@ -82,23 +82,22 @@ test('Удаление освобождает экземпляр и файлы, 
   assert.equal(loads, 2);
 });
 test('Параллельная генерация и удаление занятой модели отклоняются', async () => {
-  let finish;
+  const deferred = Promise.withResolvers<string>();
   const runtime = createModelRuntime({
-    load: async () => () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+    clearFiles: async () => {},
+    load: async () => Object.assign(() => deferred.promise, { dispose: async () => {} }),
   });
   await runtime.prepare();
   const generating = runtime.generate([], {});
   await assert.rejects(runtime.generate([], {}));
   await assert.rejects(runtime.clear());
-  finish('готово');
+  deferred.resolve('готово');
   await generating;
 });
 test('Потерянный экземпляр становится ошибкой, а не готовой моделью', async () => {
   let disposed = 0;
   const runtime = createModelRuntime({
+    clearFiles: async () => {},
     load: async () =>
       Object.assign(
         async () => {
@@ -118,7 +117,7 @@ test('Потерянный экземпляр становится ошибко�
 });
 
 test('Прогресс: процент только при известных размерах, затем отдельный локальный запуск', () => {
-  const reports = [];
+  const reports: import('../../src/runtime/state').ModelProgress[] = [];
   const track = trackProgress((item) => reports.push(item));
   track({ status: 'initiate', file: 'config.json' });
   track({ status: 'progress', file: 'config.json', loaded: 100, total: 200 });
@@ -131,9 +130,9 @@ test('Прогресс: процент только при известных р
     reports.map((item) => item.percent),
     [null, 50, 80, 100, null, undefined],
   );
-  assert.equal(reports.at(-1).stage, 'launch');
+  assert.equal(reports.at(-1)?.stage, 'launch');
   assert.equal(reports.length, 6);
-  const cache = [];
+  const cache: typeof reports = [];
   trackProgress((item) => cache.push(item))({ status: 'progress', file: 'a', loaded: 5 });
   assert.equal(cache[0].percent, null);
   assert.equal(cache[0].overallTotal, 5);
@@ -142,6 +141,7 @@ test('Прогресс: процент только при известных р
 test('Синхронный отказ загрузчика также допускает явную повторную попытку', async () => {
   let attempts = 0;
   const runtime = createModelRuntime({
+    clearFiles: async () => {},
     load: () => {
       attempts++;
       throw new Error('failed');

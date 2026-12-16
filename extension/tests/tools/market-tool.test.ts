@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { normalizeMarketPage, validateMarketCall, describeMarket, fetchMarket } from '../../src/tools/market-tool.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 
@@ -38,17 +38,19 @@ test('модель не может запустить неподтверждён
   expect(() => validateMarketCall({ topic: 'fees' }, 'Какой размер рынка фондов?')).toThrow();
   expect(
     parseToolCall('<tool_call><function=get_market_summary><parameter=topic>fees</parameter></function></tool_call>')
-      .params.topic,
-  ).toBe('fees');
+      .params,
+  ).toMatchObject({ topic: 'fees' });
 });
 
 test('запрос требует свежую страницу и повторно проверяет вкладку', async () => {
-  const original = globalThis.DOMParser;
-  globalThis.DOMParser = class {
-    parseFromString() {
-      return { querySelector: () => ({ textContent: JSON.stringify(page()) }) };
-    }
-  };
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return { querySelector: () => ({ textContent: JSON.stringify(page()) }) };
+      }
+    },
+  );
   let checks = 0;
   try {
     const data = await fetchMarket({
@@ -58,7 +60,7 @@ test('запрос требует свежую страницу и повтор�
       fetchPage: async (url, opts) => {
         expect(url).toBe('https://finmayak.com/market');
         expect(opts.cache).toBe('no-store');
-        return { ok: true, url, text: async () => '' };
+        return Object.defineProperty(new Response(''), 'url', { value: url });
       },
     });
     expect(data.totalBn).toBe(4907.2);
@@ -72,6 +74,6 @@ test('запрос требует свежую страницу и повтор�
       }),
     ).rejects.toThrow('недоступны');
   } finally {
-    globalThis.DOMParser = original;
+    vi.unstubAllGlobals();
   }
 });

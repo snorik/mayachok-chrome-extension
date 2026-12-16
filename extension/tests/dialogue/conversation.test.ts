@@ -1,3 +1,4 @@
+import { makeFund } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import {
   persistConversation,
@@ -53,12 +54,12 @@ test('составной запрос сохраняет явно названн
 });
 
 test('сбой записи не меняет диалог, повторная запись исключает данные каталога', async () => {
-  const request = { role: 'user', content: 'Сравни фонды' };
+  const request = { role: 'user' as const, content: 'Сравни фонды' };
   const state = {
     messages: [
       request,
-      { transient: true, content: 'Каталог' },
-      { transient: true, content: 'Показатели', persistentContent: 'Уточните период' },
+      { role: 'assistant' as const, transient: true, content: 'Каталог' },
+      { role: 'assistant' as const, transient: true, content: 'Показатели', persistentContent: 'Уточните период' },
     ],
     preferences: { amount: 100 },
   };
@@ -73,7 +74,7 @@ test('сбой записи не меняет диалог, повторная �
     ),
   ).toBe(false);
   expect(state.messages).toHaveLength(3);
-  let snapshot;
+  let snapshot: unknown;
   expect(
     await persistConversation(
       {
@@ -85,7 +86,7 @@ test('сбой записи не меняет диалог, повторная �
     ),
   ).toBe(true);
   expect(snapshot).toEqual({
-    messages: [request, { role: 'assistant', content: 'Уточните период', verified: true }],
+    messages: [request, { role: 'assistant' as const, content: 'Уточните период', verified: true }],
     preferences: state.preferences,
   });
 });
@@ -97,7 +98,7 @@ import {
   checkedQuestion,
   followupSize,
 } from '../../src/dialogue/conversation.ts';
-const shown = [71, 13, 85].map((id) => ({ id, url: 'https://finmayak.com/funds/' + id }));
+const shown = [71, 13, 85].map((id) => makeFund({ id, url: 'https://finmayak.com/funds/' + id }));
 
 test('порядок показа важнее позиции в свежем каталоге', () => {
   const ids = referencedPositions('Почему второй хуже первого?', shown);
@@ -114,15 +115,16 @@ test('порядок показа важнее позиции в свежем к
 });
 test('контекст ограничен и не содержит старые показатели', () => {
   const history = [
-    { role: 'user', content: 'Я коплю на машину' },
-    { role: 'assistant', content: 'Старые сведения', transient: true },
+    { role: 'user' as const, content: 'Я коплю на машину' },
+    { role: 'assistant' as const, content: 'Старые сведения', transient: true },
   ];
-  const prompt = dialoguePrompt(history, 'К лету', {});
+  const context = { conditions: {}, previousFunds: [], pageFund: null, previousFundsCount: 0, lastQuestion: '' };
+  const prompt = dialoguePrompt(history, 'К лету', context);
   expect(prompt).toContain('машину');
   expect(prompt).not.toContain('Старые');
   expect(prompt.endsWith('Последнее сообщение: К лету')).toBe(true);
-  const conditions = { holdings: ['a'.repeat(5000)] };
-  expect(dialoguePrompt(history, 'я'.repeat(2000), { conditions }).length).toBeLessThanOrEqual(4000);
+  const conditions = { holdings: [{ query: 'a'.repeat(5000) }] };
+  expect(dialoguePrompt(history, 'я'.repeat(2000), { ...context, conditions }).length).toBeLessThanOrEqual(4000);
   expect(conditions.holdings).toHaveLength(1);
 });
 test('следующий инструмент ограничен запросом и числом найденных фондов', () => {
@@ -157,7 +159,7 @@ import { contextualReply, wantsExample, previousListIds } from '../../src/dialog
 import { nextStep } from '../../src/dialogue/preferences.ts';
 
 test('короткий ответ дополняет только актуальный вопрос о цели', () => {
-  const last = { role: 'assistant', asked: nextStep({}) };
+  const last = { role: 'assistant' as const, content: '', asked: nextStep({}) ?? undefined };
   for (const [input, full] of [
     ['Сохранить!', 'сохранить деньги'],
     ['рост', 'растить капитал'],
@@ -173,7 +175,11 @@ test('короткий ответ дополняет только актуаль
 });
 
 test('возврат сохраняет порядок списка и учитывает исключения после разбора', () => {
-  const history = [[3, 1, 2], [1]].map((ids) => ({ role: 'assistant', funds: ids.map((id) => ({ id })) }));
+  const history = [[3, 1, 2], [1]].map((ids) => ({
+    role: 'assistant' as const,
+    content: '',
+    funds: ids.map((id) => makeFund({ id })),
+  }));
   expect(previousListIds('Вернись к списку', history, new Set([1]))).toEqual([3, 2]);
   expect(previousListIds('Покажи список новых фондов', history, new Set())).toBeNull();
 });
@@ -181,9 +187,9 @@ test('возврат сохраняет порядок списка и учит�
 import { moneyMarketExample } from '../../src/dialogue/conversation.ts';
 
 test('согласие относится к предложению примеров только на следующем ходу', () => {
-  const offer = { role: 'assistant', offerExamples: true };
+  const offer = { role: 'assistant' as const, content: '', offerExamples: true };
   expect(moneyMarketExample('Да!', offer)).toBe(true);
-  expect(moneyMarketExample('да', { role: 'assistant' })).toBe(false);
+  expect(moneyMarketExample('да', { role: 'assistant', content: '' })).toBe(false);
   expect(moneyMarketExample('покажи фонды денежного рынка в юанях', offer)).toBe(false);
 });
 

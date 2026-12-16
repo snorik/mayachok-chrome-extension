@@ -1,5 +1,5 @@
 // Ссылка становится активной только после получения проверенного фонда из адаптера.
-export function fundLinks(funds) {
+export function fundLinks(funds: { id: number; url: string }[]) {
   if (!Array.isArray(funds)) return [];
   return [
     ...new Set<string>(
@@ -10,7 +10,7 @@ export function fundLinks(funds) {
   ];
 }
 
-export function fundSectionLinks(details) {
+export function fundSectionLinks(details: { id: number; url: string; sections?: string[] }) {
   const [base] = fundLinks([details]);
   if (!base || !Array.isArray(details.sections)) return [];
   return [
@@ -22,7 +22,7 @@ export function fundSectionLinks(details) {
   ];
 }
 
-export function splitFundLinks(content, allowed = []) {
+export function splitFundLinks(content: string, allowed: string[] = []) {
   const methods = [
     'https://finmayak.com/leaders/flows',
     'https://finmayak.com/learn',

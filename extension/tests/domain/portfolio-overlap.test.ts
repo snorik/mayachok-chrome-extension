@@ -1,13 +1,18 @@
+import { makeDetails } from '../fixtures/fund';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { disclosedIssuerOverlap, describeIssuerOverlap } from '../../src/domain/portfolio-overlap.ts';
 
-const fund = (id, asOf, coveragePercent, positions) => ({
-  id,
-  name: `Фонд ${id}`,
-  url: `https://finmayak.com/funds/${id}`,
-  holdings: { asOf, coveragePercent, positions },
-});
+const fund = (
+  id: number,
+  asOf: string | null,
+  coveragePercent: number | null,
+  positions: { legalName: string; type: string; weightPercent: number }[],
+) => {
+  const d = makeDetails(id, `Фонд ${id}`);
+  d.holdings = { ...d.holdings, asOf, coveragePercent, positions: positions.map((p) => ({ ...p, name: p.legalName })) };
+  return d;
+};
 test('пересечения показывают эмитента, исходные веса, покрытие и разные даты', () => {
   const rows = [
     fund(1, '2026-01-01', 50, [

@@ -1,3 +1,5 @@
+import type { Schema } from '../llm/types';
+import { isRecord } from '../validation';
 import { GROUPS } from '../domain/groups.ts';
 const enums = {
   goal: ['preserve', 'income', 'growth', 'explore'],
@@ -21,15 +23,20 @@ export interface Holding {
   amount?: number | null;
   currency?: string;
 }
+export type PreferencePatch = Omit<Preferences, 'holdings'> & {
+  holdings?: (Holding & { replace_query?: string; remove?: boolean })[];
+};
 export type Preferences = Partial<Record<keyof typeof enums, string> & Record<keyof typeof ranges, number>> & {
   hard_loss_limit?: boolean;
   holdings?: Holding[];
 };
+const isEnum = (key: string): key is keyof typeof enums => Object.hasOwn(enums, key);
+const isRange = (key: string): key is keyof typeof ranges => Object.hasOwn(ranges, key);
 const flags = ['hard_loss_limit'];
-const clean = (v) => typeof v === 'string' && v.trim() && v.length <= 100 && !/[<>\x00-\x1f\x7f]/.test(v);
-export function validPreferenceField(key, value) {
-  if (enums[key]) return enums[key].includes(value);
-  if (ranges[key])
+const clean = (v: unknown) => typeof v === 'string' && v.trim() && v.length <= 100 && !/[<>\x00-\x1f\x7f]/.test(v);
+export function validPreferenceField(key: string, value: unknown): boolean {
+  if (isEnum(key)) return typeof value === 'string' && enums[key].includes(value);
+  if (isRange(key))
     return typeof value === 'number' && Number.isFinite(value) && value >= ranges[key][0] && value <= ranges[key][1];
   if (flags.includes(key)) return typeof value === 'boolean';
   if (key === 'holdings')
@@ -37,29 +44,30 @@ export function validPreferenceField(key, value) {
       Array.isArray(value) &&
       value.length <= 30 &&
       value.every(
-        (h) =>
-          h &&
-          typeof h === 'object' &&
-          !Array.isArray(h) &&
+        (h: unknown) =>
+          isRecord(h) &&
           clean(h.query) &&
           Object.keys(h).every((k) => ['query', 'amount', 'currency', 'replace_query', 'remove'].includes(k)) &&
           (h.amount == null || h.amount === 0 || validPreferenceField('amount', h.amount)) &&
-          (h.currency == null || enums.currency.includes(h.currency)) &&
+          (h.currency == null || (typeof h.currency === 'string' && enums.currency.includes(h.currency))) &&
           (h.replace_query == null || clean(h.replace_query)) &&
           (h.remove == null || typeof h.remove === 'boolean'),
       )
     );
   return false;
 }
-export function validPreferences(value): Preferences {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const fields = Object.fromEntries(Object.entries(value).filter(([k, v]) => validPreferenceField(k, v)));
-  if (!fields.horizon_months || fields.horizon_min_months >= fields.horizon_months) delete fields.horizon_min_months;
+export function validPreferences(value: unknown): Preferences {
+  if (!isRecord(value)) return {};
+  const fields: PreferencePatch = Object.fromEntries(
+    Object.entries(value).filter(([k, v]) => validPreferenceField(k, v)),
+  );
+  if (!fields.horizon_months || fields.horizon_min_months == null || fields.horizon_min_months >= fields.horizon_months)
+    delete fields.horizon_min_months;
   return mergePreferences({}, fields);
 }
-export function decodePreference(key, raw) {
-  let value = raw;
-  if (ranges[key] || flags.includes(key) || key === 'holdings') {
+export function decodePreference(key: string, raw: string) {
+  let value: unknown = raw;
+  if (isRange(key) || flags.includes(key) || key === 'holdings') {
     try {
       value = JSON.parse(raw);
     } catch {
@@ -69,10 +77,10 @@ export function decodePreference(key, raw) {
   if (!validPreferenceField(key, value)) throw new Error('Некорректные условия.');
   return value;
 }
-export function mergePreferences(previous, patch) {
+export function mergePreferences(previous: Preferences, patch: PreferencePatch): Preferences {
   const next = { ...previous, ...patch };
   if (patch.goal && patch.goal !== 'income') delete next.income_mode;
-  if (Object.hasOwn(patch, 'horizon_months')) {
+  if (patch.horizon_months != null) {
     if (!Object.hasOwn(patch, 'horizon_min_months')) delete next.horizon_min_months;
     const earliest = next.horizon_min_months ?? patch.horizon_months;
     next.horizon = earliest <= 3 ? 'short' : earliest <= 12 ? 'medium' : 'long';
@@ -118,8 +126,8 @@ export function mergePreferences(previous, patch) {
   return next;
 }
 // Не принимаем числа, отсутствующие в сообщении: модель не назначает сумму и убыток сама.
-export function normalizeNumbers(text) {
-  const words = {
+export function normalizeNumbers(text: string) {
+  const words: Record<string, number> = {
     один: 1,
     одна: 1,
     одного: 1,
@@ -153,11 +161,11 @@ export function normalizeNumbers(text) {
     .toLowerCase()
     .replace(/^\s*(?:(?:через|на)\s+)?пар[ау]\s+(лет|месяцев)[.!\s]*$/u, '2 $1')
     .replace(/(?<![а-яё])полгода(?![а-яё])/gu, '6 месяцев')
-    .replace(/[а-яё]+/gu, (word) => words[word] ?? word);
+    .replace(/[а-яё]+/gu, (word) => String(words[word] ?? word));
 }
 
 // Распознавание срока и проверка его значения используют один словарь числительных.
-export function standaloneHorizon(text, awaitingHorizon) {
+export function standaloneHorizon(text: string, awaitingHorizon: boolean) {
   const normalized = normalizeNumbers(text)
     .trim()
     .replace(/[.!?]+$/u, '')
@@ -173,7 +181,7 @@ export function standaloneHorizon(text, awaitingHorizon) {
   return validPreferenceField('horizon_months', months) ? months : null;
 }
 
-export function numericEvidence(text, unit = 'all') {
+export function numericEvidence(text: string, unit: 'all' | 'money' | 'percent' | 'months' = 'all') {
   const normalized = normalizeNumbers(text);
   const values = new Set<number>();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
@@ -204,36 +212,36 @@ export function numericEvidence(text, unit = 'all') {
 
 // «Падение на 10%» в сообщённых условиях означает снижение; падение ставок
 // или другого названного показателя само по себе не подтверждает риск портфеля.
-export function hasLossEvidence(text) {
+export function hasLossEvidence(text: string) {
   return (
     /убыт|потер|снижен|просад|риск/iu.test(text) ||
     /падени[еяю]\s+(?:на\s+)?\d+(?:[.,]\d+)?\s*(?:%|процент)/iu.test(text)
   );
 }
-function readHorizonRange(text) {
+function readHorizonRange(text: string) {
   const range =
     /(?:от\s+)?(\d+(?:[.,]\d+)?)\s*(?:[-–—]|до)\s*(\d+(?:[.,]\d+)?)\s*(месяц[аев]*|мес\.?|лет|год(?:а)?)/iu.exec(text);
-  let horizonRange = null;
+
   if (range) {
     const factor = /^(год|лет)/iu.test(range[3]) ? 12 : 1;
     const min = Number(range[1].replace(',', '.')) * factor;
     const max = Number(range[2].replace(',', '.')) * factor;
     if (validPreferenceField('horizon_min_months', min) && validPreferenceField('horizon_months', max) && min < max)
-      horizonRange = { min, max, raw: range[0] };
+      return { min, max, raw: range[0] };
   }
-  return horizonRange;
+  return null;
 }
 
-export function checkPreferenceEvidence(patch, text, previous: Preferences = {}) {
+export function checkPreferenceEvidence(patch: PreferencePatch, text: string, previous: Preferences = {}) {
   // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
   const horizonRange = readHorizonRange(text);
   if (Object.hasOwn(patch, 'horizon_min_months')) throw new Error('Границы срока должны подтверждаться сообщением.');
-  if (horizonRange && Object.hasOwn(patch, 'horizon_months')) {
+  if (horizonRange && patch.horizon_months != null) {
     if (![horizonRange.min, horizonRange.max].includes(patch.horizon_months))
       throw new Error('Уточните диапазон срока: нельзя заменить его неподтверждённым числом.');
     patch = { ...patch, horizon_months: horizonRange.max, horizon_min_months: horizonRange.min };
   }
-  const explicitGroups = {
+  const explicitGroups: Record<string, RegExp> = {
     money_rub: /денежн.*(?:руб|rub)|(?:руб|rub).*денежн/i,
     money_cny: /денежн.*(?:юан|cny)|(?:юан|cny).*денежн/i,
     government_bonds: /гособлиг|государствен.*облиг/i,
@@ -253,7 +261,7 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
   };
   if (patch.group && patch.group !== previous.group && !explicitGroups[patch.group].test(text))
     throw new Error('Уточните явно названную группу: её нельзя выбирать только из суммы или процента риска.');
-  const explicitGoal = {
+  const explicitGoal: Record<string, RegExp> = {
     preserve: /сохран|сбереч|сбережени|не\s+потерять\s+(?:деньг|капитал)/iu,
     income:
       /(?:хочу|нужен|нужна|нужны|цель|получать|получение)[\s\S]{0,40}(?:доход|выплат|поступлен)|(?:доход|выплат)[\s\S]{0,30}(?:нужен|нужна|нужны|получать)/iu,
@@ -263,7 +271,7 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
   };
   if (patch.goal && patch.goal !== previous.goal && !explicitGoal[patch.goal]?.test(text))
     throw new Error('Уточните цель: её нельзя определять только по сумме или сроку.');
-  const explicitLiquidity = {
+  const explicitLiquidity: Record<string, RegExp> = {
     anytime:
       /(?:доступ|снять|забрать|вывести|понадоб|нужн)[\s\S]{0,40}(?:любой\s+момент|в\s+любо[ей]|внезап|срочн)|(?:любой\s+момент|в\s+любо[ей])[\s\S]{0,40}(?:доступ|снять|забрать|вывести|деньг)/iu,
     by_date:
@@ -273,7 +281,7 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
   };
   if (patch.liquidity && patch.liquidity !== previous.liquidity && !explicitLiquidity[patch.liquidity]?.test(text))
     throw new Error('Уточните, когда потребуется доступ к деньгам.');
-  const explicitIncome = {
+  const explicitIncome: Record<string, RegExp> = {
     payouts: /выплат|получать\s+(?:деньги|доход|проценты)/iu,
     capital_growth: /рост\s+(?:стоимости|пая|капитала)|реинвест/iu,
     unknown: /не\s+знаю|не\s+уверен|пока\s+не\s+решил/iu,
@@ -283,7 +291,11 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
   if (patch.horizon && patch.horizon !== previous.horizon) {
     const earliest = patch.horizon_min_months ?? patch.horizon_months;
     const derived = earliest == null ? null : earliest <= 3 ? 'short' : earliest <= 12 ? 'medium' : 'long';
-    const explicit = { short: /коротк[а-яё]*\s+срок/iu, medium: /средн[а-яё]*\s+срок/iu, long: /долг[а-яё]*\s+срок/iu };
+    const explicit: Record<string, RegExp> = {
+      short: /коротк[а-яё]*\s+срок/iu,
+      medium: /средн[а-яё]*\s+срок/iu,
+      long: /долг[а-яё]*\s+срок/iu,
+    };
     if (derived ? patch.horizon !== derived : !explicit[patch.horizon]?.test(text))
       throw new Error('Уточните срок вложения.');
   }
@@ -325,17 +337,20 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
     !numericEvidence(text, 'money').has(patch.risk_loss_amount)
   )
     throw new Error('Уточните сумму допустимого снижения и её валюту; она не вычисляется из процента.');
+  const lossPercent = patch.risk_loss_percent;
+  const lossCurrency = patch.risk_loss_currency;
+  const lossAmount = patch.risk_loss_amount;
   const lossSegments = text.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(hasLossEvidence);
   if (
-    patch.risk_loss_percent != null &&
-    patch.risk_loss_percent !== previous.risk_loss_percent &&
-    !lossSegments.some((segment) => numericEvidence(segment, 'percent').has(patch.risk_loss_percent))
+    lossPercent != null &&
+    lossPercent !== previous.risk_loss_percent &&
+    !lossSegments.some((segment) => numericEvidence(segment, 'percent').has(lossPercent))
   )
     throw new Error('Уточните, какой процент относится к возможной потере.');
   if (
-    patch.risk_loss_amount != null &&
-    patch.risk_loss_amount !== previous.risk_loss_amount &&
-    !lossSegments.some((segment) => numericEvidence(segment, 'money').has(patch.risk_loss_amount))
+    lossAmount != null &&
+    lossAmount !== previous.risk_loss_amount &&
+    !lossSegments.some((segment) => numericEvidence(segment, 'money').has(lossAmount))
   )
     throw new Error('Уточните, какая сумма относится к возможной потере.');
   const numbers = numericEvidence(text);
@@ -364,37 +379,33 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
     !/(?:не\s+(?:требую|нужна|нужно|прошу)|без)[\s\S]{0,30}(?:гарант|ж[её]стк|предел)/iu.test(text)
   )
     throw new Error('Уточните, требуется ли гарантированный предел потери.');
-  for (const key of Object.keys(ranges))
-    if (
-      key !== 'horizon_min_months' &&
-      Object.hasOwn(patch, key) &&
-      patch[key] !== previous[key] &&
-      !numbers.has(patch[key])
-    )
+  for (const key of Object.keys(ranges) as (keyof typeof ranges)[])
+    if (key !== 'horizon_min_months' && patch[key] != null && patch[key] !== previous[key] && !numbers.has(patch[key]))
       throw new Error('Не удалось подтвердить число в условиях. Уточните сумму, срок или допустимый убыток.');
-  const currencyWords = {
+  const currencyWords: Record<string, RegExp> = {
     RUB: /руб|₽|\brub\b/i,
     CNY: /юан|\bcny\b/i,
     USD: /доллар|\busd\b|\$/i,
     EUR: /евро|\beur\b|€/i,
     OTHER: /валют|друг|франк|фунт|иен|йен|тенге|дирхам|\b(chf|gbp|jpy|kzt|aed)\b/i,
   };
-  for (const key of ['currency', 'risk_loss_currency'])
+  for (const key of ['currency', 'risk_loss_currency'] as const)
     if (patch[key] && patch[key] !== previous[key] && !currencyWords[patch[key]].test(text))
       throw new Error('Уточните валюту будущих трат или допустимого снижения: рубли, юани или другую.');
   if (
-    patch.risk_loss_currency &&
-    patch.risk_loss_currency !== previous.risk_loss_currency &&
-    patch.risk_loss_amount != null &&
+    lossCurrency &&
+    lossCurrency !== previous.risk_loss_currency &&
+    lossAmount != null &&
     !lossSegments.some(
-      (segment) =>
-        currencyWords[patch.risk_loss_currency].test(segment) &&
-        numericEvidence(segment, 'money').has(patch.risk_loss_amount),
+      (segment) => currencyWords[lossCurrency].test(segment) && numericEvidence(segment, 'money').has(lossAmount),
     )
   )
     throw new Error('Уточните валюту суммы возможной потери.');
   for (const h of patch.holdings || []) {
-    if (h.replace_query && !previous.holdings?.some((old) => old.query.toLowerCase() === h.replace_query.toLowerCase()))
+    if (
+      h.replace_query &&
+      !previous.holdings?.some((old) => old.query.toLowerCase() === h.replace_query?.toLowerCase())
+    )
       throw new Error('Уточните, какой имеющийся фонд вы исправляете.');
     if (h.remove && !/убери|удали|продал|не держ|не владе/i.test(text))
       throw new Error('Уточните, какой имеющийся фонд нужно убрать.');
@@ -415,6 +426,7 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
     )
       throw new Error('Уточните название или тикер имеющегося фонда.');
     if (h.currency && !previous.holdings?.some((old) => old.query === h.query && old.currency === h.currency)) {
+      const currency = h.currency;
       const own = h.query.toLocaleLowerCase('ru');
       const segments = text.split(/\s+и\s+|[;\n]|,(?=\s)/iu);
       const associatedCurrency = segments.some((segment) => {
@@ -422,7 +434,7 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
         const evidence = lower.replace(own, '');
         return (
           lower.includes(own) &&
-          currencyWords[h.currency].test(evidence) &&
+          currencyWords[currency].test(evidence) &&
           (patch.holdings || []).every((other) => other === h || !lower.includes(other.query.toLocaleLowerCase('ru')))
         );
       });
@@ -438,20 +450,21 @@ export function checkPreferenceEvidence(patch, text, previous: Preferences = {})
         );
       if (
         !associatedCurrency &&
-        !(oneCurrency && (currencyOnly || reference) && currencyWords[h.currency].test(evidence))
+        !(oneCurrency && (currencyOnly || reference) && currencyWords[currency].test(evidence))
       )
         throw new Error('Уточните валюту суммы в каждом имеющемся фонде.');
     }
     if (h.amount != null && !previous.holdings?.some((old) => old.query === h.query && old.amount === h.amount)) {
       if (!numbers.has(h.amount)) throw new Error('Уточните сумму в имеющемся фонде.');
-      const updates = patch.holdings.filter((item) => item.amount != null);
+      const amount = h.amount;
+      const updates = (patch.holdings ?? []).filter((item) => item.amount != null);
       const segments = text.split(/\s+и\s+|[;\n]|,(?=\s)/iu);
       const own = h.query.toLocaleLowerCase('ru');
       const associated = segments.some((segment) => {
         const lower = segment.toLocaleLowerCase('ru');
         const evidence = lower.replace(own, '');
-        const explicitMoney = numericEvidence(evidence, 'money').has(h.amount);
-        const unscaledNumber = !/тыс|миллион|млн|%|процент/i.test(evidence) && numericEvidence(evidence).has(h.amount);
+        const explicitMoney = numericEvidence(evidence, 'money').has(amount);
+        const unscaledNumber = !/тыс|миллион|млн|%|процент/i.test(evidence) && numericEvidence(evidence).has(amount);
         return (
           lower.includes(own) &&
           (explicitMoney || unscaledNumber) &&
@@ -514,7 +527,7 @@ export const accessAnswers = [
   { value: 'flexible', full: 'могу отложить выход', replies: ['могу отложить', 'отложить выход'] },
 ];
 
-export function nextStep(state) {
+export function nextStep(state: Preferences) {
   if (state.risk === 'no' || state.hard_loss_limit) return null;
   if (!state.goal) return GOAL_QUESTION;
   if (!state.amount) return 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.';
@@ -529,7 +542,7 @@ export function nextStep(state) {
     return 'Вам нужны выплаты на счёт или рост стоимости пая?';
   return null;
 }
-export const preferenceProperties = {
+export const preferenceProperties: Record<string, Schema> = {
   ...Object.fromEntries(Object.entries(enums).map(([key, values]) => [key, { type: 'string', enum: values }])),
   amount: { type: 'number', description: 'Явно указанная сумма, в единицах валюты, не в тысячах' },
   horizon_months: { type: 'number', description: 'Явно названный срок в месяцах; для диапазона 2–3 месяца передай 3' },
@@ -567,7 +580,7 @@ export const preferenceProperties = {
 
 // Разбираем только полностью объяснимую реплику. Остаток (название фонда,
 // второе действие, отрицание, неизвестная единица) требует обычного плана.
-export function investmentConditions(text, previous: Preferences = {}) {
+export function investmentConditions(text: string, previous: Preferences = {}) {
   const values = [...numericEvidence(text, 'money')];
   if (values.length !== 1 || !validPreferenceField('amount', values[0])) return null;
   const patch: Preferences = { amount: values[0] };

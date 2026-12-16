@@ -26,7 +26,7 @@ test('условный расчёт проверяет числа и явные 
     [params, question.replace('8%', '8% годовых')],
     [params, question.replace('100 тысяч', '100 тысяч долларов')],
     [params, question.replace('100 тысяч', '100 тысяч не в рублях')],
-  ])
+  ] as const)
     assert.throws(() => calculateConditionalCall(invalid, text));
 });
 test('парсер отклоняет неверные типы и неполные аргументы расчёта', () => {

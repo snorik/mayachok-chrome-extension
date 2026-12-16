@@ -1,17 +1,19 @@
+import { isRecord as record } from '../validation';
+import type { SiteRequest } from './site-operation';
+export type FundDetails = ReturnType<typeof normalizeFundDetails> & { sections?: string[] };
 export type AnalyticsWindows = Record<string, Record<string, number | boolean | null>>;
 // Внутренний контракт funds/show; результат живёт только в текущей операции.
 const ORIGIN = 'https://finmayak.com';
-const number = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const string = (v) => (typeof v === 'string' && v.trim() ? v : null);
-const date = (v) => {
+const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const string = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+const date = (v: unknown) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
   const parsed = new Date(v);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === v ? v : null;
 };
-const boolean = (v) => (typeof v === 'boolean' ? v : null);
-const rows = (v) => (v == null ? [] : Array.isArray(v) ? v : fail());
-const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-function analytics(value) {
+const boolean = (v: unknown) => (typeof v === 'boolean' ? v : null);
+const rows = (v: unknown): unknown[] => (v == null ? [] : Array.isArray(v) ? v : fail());
+function analytics(value: unknown) {
   if (value == null) return null;
   if (!record(value) || !record(value.windows)) fail();
   const windows: AnalyticsWindows = {};
@@ -39,19 +41,20 @@ function fail(): never {
   throw new Error('Формат подробностей фонда изменился.');
 }
 
-export function normalizeFundDetails(page, id) {
+export function normalizeFundDetails(page: unknown, id: number) {
+  if (!record(page) || !record(page.props) || !record(page.props.fund)) fail();
   const p = page?.props,
-    f = p?.fund;
+    f = page.props.fund;
   if (page?.component !== 'funds/show' || !Number.isSafeInteger(id) || id <= 0 || f?.id !== id || !string(f.full_name))
     fail();
   const url = `${ORIGIN}/funds/${id}`;
-  const fact = (value, asOf = null) => ({ value, asOf, source: url });
-  const months = new Set();
+  const fact = <T>(value: T, asOf: string | null = null) => ({ value, asOf, source: url });
+  const months = new Set<string>();
   const monthlySeries = rows(p.monthlySeries)
     .map((r) => {
-      if (!r || !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month) || months.has(r.month)) fail();
+      if (!record(r) || typeof r.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month) || months.has(r.month))
+        fail();
       months.add(r.month);
-      if (!record(r) || typeof r.month !== 'string') fail();
       if (r.fund != null && (typeof r.fund !== 'number' || !Number.isFinite(r.fund) || r.fund < -1)) fail();
       return {
         month: r.month,
@@ -86,7 +89,7 @@ export function normalizeFundDetails(page, id) {
       source: url,
     };
   });
-  const flowMonths = new Set();
+  const flowMonths = new Set<string>();
   const flows = rows(p.flows)
     .map((row) => {
       if (
@@ -100,7 +103,7 @@ export function normalizeFundDetails(page, id) {
       return { month: row.month, rub: number(row.flow), source: url };
     })
     .sort((a, b) => a.month.localeCompare(b.month));
-  const normalizeRating = (row, division) => {
+  const normalizeRating = (row: unknown, division: string) => {
     if (!record(row)) fail();
     const stars = number(row.stars_overall);
     if (stars !== null && (!Number.isInteger(stars) || stars < 1 || stars > 5)) fail();
@@ -121,7 +124,7 @@ export function normalizeFundDetails(page, id) {
   if (coverage !== null && (coverage < 0 || coverage > 100)) fail();
   return {
     id,
-    name: f.full_name,
+    name: String(f.full_name),
     type: string(f.fund_type),
     group: string(f.rating_group),
     url,
@@ -172,7 +175,7 @@ export function normalizeFundDetails(page, id) {
         };
       }),
     },
-    analytics: fact(analytics(p.analytics), date(p.analytics?.as_of)),
+    analytics: fact(analytics(p.analytics), date(record(p.analytics) ? p.analytics.as_of : null)),
     actualFeePercent: fact(number(f.actual_ter_pct), date(f.actual_ter_through)),
     limitFeePercent: fact(number(f.limit_fee_pct), date(f.rules_date)),
     payoutTerms: fact(string(f.income_payout_text), date(f.rules_date)),
@@ -184,7 +187,10 @@ export function normalizeFundDetails(page, id) {
     // Дата реестра не подставляется как дата неизвестного порога входа.
     minimumInvestmentRub: fact(number(f.min_investment_rub)),
     registryAsOf: date(f.registry_as_of),
-    ratingStatus: fact(string(p.ratingStatus?.reason), date(p.ratingStatus?.asOf)),
+    ratingStatus: fact(
+      string(record(p.ratingStatus) ? p.ratingStatus.reason : null),
+      date(record(p.ratingStatus) ? p.ratingStatus.asOf : null),
+    ),
     limitations: [
       'Месячные доходности выражены долями, не процентами. Пробелы истории не заполняются.',
       'Покрытие состава не подтверждает раскрытие отдельных инструментов внутри агрегированных позиций.',
@@ -196,11 +202,11 @@ export function normalizeFundDetails(page, id) {
   };
 }
 
-export async function fetchFundDetails({ id, ensureSite, fetchPage = fetch, signal }) {
+export async function fetchFundDetails({ id, ensureSite, fetchPage = fetch, signal }: SiteRequest & { id: number }) {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Нужен проверенный идентификатор фонда.');
   if (typeof ensureSite !== 'function') throw new Error('Не удалось проверить открытую страницу сайта.');
   await ensureSite();
-  let response;
+  let response: Response;
   try {
     response = await fetchPage(`${ORIGIN}/funds/${id}`, { credentials: 'omit', cache: 'no-store', signal });
   } catch (error) {
@@ -209,7 +215,7 @@ export async function fetchFundDetails({ id, ensureSite, fetchPage = fetch, sign
   }
   if (!response.ok || (response.url && response.url !== `${ORIGIN}/funds/${id}`))
     throw new Error('Подробности фонда недоступны.');
-  let page;
+  let page: unknown;
   let sections = [];
   try {
     const document = new DOMParser().parseFromString(await response.text(), 'text/html');

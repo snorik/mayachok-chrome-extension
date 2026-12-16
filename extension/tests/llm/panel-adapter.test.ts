@@ -1,7 +1,15 @@
+import type { CompletionRequest, Engine } from '../../src/llm/types';
+import { unusedEngine } from './unused-engine';
+import { assert } from 'vitest';
 import { test, expect } from 'vitest';
-import { generatePanelCall, serializeCall, isCasualQuestion } from '../../src/llm/panel-adapter.ts';
-import { parseToolCall, parseToolCalls } from '../../src/dialogue/intent.ts';
+import { generatePanelCall as generate, serializeCall, isCasualQuestion } from '../../src/llm/panel-adapter.ts';
+import { parseToolCall, parseToolCalls, tool as update } from '../../src/dialogue/intent.ts';
 
+async function generatePanelCall(...args: Parameters<typeof generate>) {
+  const result = await generate(...args);
+  assert(Array.isArray(result));
+  return result;
+}
 const tool = {
   type: 'function',
   function: {
@@ -10,11 +18,11 @@ const tool = {
   },
 };
 test('обычный разговор возвращает текст модели и отклоняет неподтверждённые финансовые утверждения', async () => {
-  const engine = (content) => ({
+  const engine = (content: string) => ({
     chat: { completions: { create: async () => ({ choices: [{ finish_reason: 'stop', message: { content } }] }) } },
   });
-  const messages = [{ role: 'user', content: 'Как дела?' }];
-  const answer = async (content) =>
+  const messages = [{ role: 'user' as const, content: 'Как дела?' }];
+  const answer = async (content: string) =>
     (await generatePanelCall(engine(content), messages, { tools: [] }))[0].generated_text[0].content;
   expect(await answer('Всё хорошо, спасибо! Чем могу помочь?')).toBe('Всё хорошо, спасибо! Чем могу помочь?');
   expect(await answer('<think>черновик</think>Всё хорошо!')).toBe('Всё хорошо!');
@@ -25,8 +33,8 @@ test('обычный разговор возвращает текст модел
   expect(await answer('Помогу с вашими фондами.')).toContain('Спасибо, что спросили');
 });
 test('обычная реплика без инструмента может получить разговорный ответ, финансовый вопрос не переходит в этот путь', async () => {
-  let request;
-  const engine = {
+  let request: CompletionRequest | undefined;
+  const engine: Engine = {
     chat: {
       completions: {
         create: async (options) => {
@@ -48,7 +56,7 @@ test('обычная реплика без инструмента может п�
   );
   expect(result[0].conversational).toBe(true);
   expect(result[0].generated_text[0].content).toBe('Я здесь и с радостью поболтаю.');
-  expect(request.extra_body.enable_thinking).toBe(false);
+  expect(request?.extra_body?.enable_thinking).toBe(false);
   expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
   expect(isCasualQuestion('Какой фонд выбрать?')).toBe(false);
   expect(isCasualQuestion('Как относишься к депозитам?')).toBe(false);
@@ -70,7 +78,7 @@ test('точное исправление неоднозначного имею�
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: message }],
     { tools: [update, tool] },
     {
@@ -90,7 +98,7 @@ test('прямой ответ на вопрос о цели сохраняетс
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Хочу растить капитал' }],
     { tools: [update, tool] },
     {
@@ -111,7 +119,7 @@ test('прямой ответ о возможности отложить вых�
   };
   const context = `Контекст: ${JSON.stringify({ conditions: { holdings: [{ query: 'LQDT' }] } })}\nПоследнее сообщение: Могу отложить выход`;
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: context }],
     { tools: [update, tool] },
     {
@@ -131,7 +139,7 @@ test('прямое сравнение двух тикеров не теряет 
     function: { name: 'compare_named_funds', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Сравни LQDT и SBMX' }],
     { tools: [comparison, tool] },
     {
@@ -151,7 +159,7 @@ test('прямой запрос о фонде по тикеру не превр�
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Объясни LQDT' }],
     { tools: [update, tool] },
     {
@@ -168,7 +176,7 @@ test('прямой запрос о фонде по тикеру не превр�
 test('запрос списка денежного рынка с явной валютой не превращается в профиль', async () => {
   const list = { type: 'function', function: { name: 'get_funds', parameters: { type: 'object', properties: {} } } };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Покажи фонды денежного рынка в рублях' }],
     { tools: [list, tool] },
     {
@@ -188,7 +196,7 @@ test('исправленный срок с числительным в роди�
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Нет, срок до трёх месяцев' }],
     { tools: [update, tool] },
     {
@@ -208,7 +216,7 @@ test('прямой отказ от убытка сохраняется как и
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const result = await generatePanelCall(
-    {},
+    unusedEngine,
     [{ role: 'user', content: 'Теперь не готов к убытку' }],
     { tools: [update, tool] },
     {
@@ -224,8 +232,8 @@ test('прямой отказ от убытка сохраняется как и
 });
 test('экспериментальный мост возвращает один вызов существующему строгому парсеру', async () => {
   const output = await generatePanelCall(
-    {},
-    [{ content: 'LQDT' }],
+    unusedEngine,
+    [{ role: 'user', content: 'LQDT' }],
     { tools: [tool] },
     { request: async () => ({ kind: 'call', name: 'get_fund_details', params: { query: 'LQDT' } }) },
   );
@@ -238,7 +246,7 @@ test('экспериментальный мост возвращает один 
 test('не исполняет частичный план и не принимает чужое имя', async () => {
   const options = { tools: [tool, { ...tool, function: { ...tool.function, name: 'get_funds' } }] };
   await expect(
-    generatePanelCall({}, [{ content: 'тест' }], options, {
+    generatePanelCall(unusedEngine, [{ role: 'user', content: 'тест' }], options, {
       choose: async () => ['get_funds', 'get_fund_details'],
       request: async (_engine, t) =>
         t.function.name === 'get_funds' ? { kind: 'call', name: 'get_funds', params: {} } : { kind: 'clarify' },
@@ -246,8 +254,8 @@ test('не исполняет частичный план и не принима
   ).rejects.toThrow('Уточните');
   await expect(
     generatePanelCall(
-      {},
-      [{ content: 'тест' }],
+      unusedEngine,
+      [{ role: 'user', content: 'тест' }],
       { tools: [tool] },
       { request: async () => ({ kind: 'call', name: 'delete', params: {} }) },
     ),
@@ -255,7 +263,7 @@ test('не исполняет частичный план и не принима
 });
 test('выдаёт все проверенные вызовы одним планом', async () => {
   const options = { tools: [tool, { ...tool, function: { ...tool.function, name: 'get_funds' } }] };
-  const output = await generatePanelCall({}, [{ content: 'тест' }], options, {
+  const output = await generatePanelCall(unusedEngine, [{ role: 'user', content: 'тест' }], options, {
     choose: async () => ['get_funds', 'get_fund_details'],
     request: async (_engine, t) => ({
       kind: 'call',
@@ -274,16 +282,17 @@ test('условия собираются из проверенных этапо
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const output = await generatePanelCall(
-    {},
-    [{ content: 'Контекст: {"conditions":{}}\nПоследнее сообщение: 100000 рублей на три месяца' }],
+    unusedEngine,
+    [{ role: 'user', content: 'Контекст: {"conditions":{}}\nПоследнее сообщение: 100000 рублей на три месяца' }],
     { tools: [prefTool] },
     {
       plan: async () => ({
         calls: [
-          { action: 'conditions', params: { amount: 100000, horizon_months: 3 } },
-          { action: 'risk', params: { risk: 'accept' } },
+          { name: 'extract_conditions', action: 'conditions', params: { amount: 100000, horizon_months: 3 } },
+          { name: 'extract_risk', action: 'risk', params: { risk: 'accept' } },
         ],
         clarifications: ['goal'],
+        preferences: {},
       }),
     },
   );
@@ -306,8 +315,8 @@ test('простые явные условия сохраняются при о�
     },
   };
   const result = await generatePanelCall(
-    {},
-    [{ content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги.' }],
+    unusedEngine,
+    [{ role: 'user', content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги.' }],
     options,
     dependencies,
   );
@@ -319,8 +328,8 @@ test('простые явные условия сохраняются при о�
   });
   await expect(
     generatePanelCall(
-      {},
-      [{ content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги, готов к риску.' }],
+      unusedEngine,
+      [{ role: 'user', content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги, готов к риску.' }],
       options,
       dependencies,
     ),
@@ -332,14 +341,18 @@ test('независимый выбор модели добавляет проп
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const output = await generatePanelCall(
-    {},
-    [{ content: 'У меня LQDT' }],
+    unusedEngine,
+    [{ role: 'user', content: 'У меня LQDT' }],
     { tools: [tool, prefTool] },
     {
       choose: async () => ['get_fund_details'],
-      profileChooser: async () => ({ params: { actions: ['holdings'] } }),
+      profileChooser: async () => ({ kind: 'call', params: { actions: ['holdings'] } }),
       request: async () => ({ kind: 'call', name: 'get_fund_details', params: { query: 'LQDT' } }),
-      plan: async () => ({ calls: [{ action: 'holdings', params: { holdings: [{ query: 'LQDT' }] } }] }),
+      plan: async () => ({
+        preferences: {},
+        clarifications: [],
+        calls: [{ name: 'extract_holdings', action: 'holdings', params: { holdings: [{ query: 'LQDT' }] } }],
+      }),
     },
   );
   expect(parseToolCalls(output[0].generated_text[0].content).map((call) => call.name)).toEqual([
@@ -357,8 +370,8 @@ test('гипотетическая сумма в истории не превр�
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
   };
   const output = await generatePanelCall(
-    {},
-    [{ content: 'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?' }],
+    unusedEngine,
+    [{ role: 'user', content: 'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?' }],
     { tools: [historyTool, prefTool] },
     {
       choose: async () => ['historical_windows', 'update_preferences'],
@@ -387,8 +400,8 @@ test('исторический срок без дат направляется �
     function: { name: 'calculate_historical_period', parameters: { type: 'object', properties: {} } },
   };
   const output = await generatePanelCall(
-    {},
-    [{ content: 'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?' }],
+    unusedEngine,
+    [{ role: 'user', content: 'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?' }],
     { tools: [historyTool, periodTool] },
     {
       choose: async () => ['calculate_historical_period'],
@@ -411,8 +424,8 @@ test('поиск фонда без запроса выплат не превра
     function: { name: 'search_payout_terms', parameters: { type: 'object', properties: {} } },
   };
   const output = await generatePanelCall(
-    {},
-    [{ content: 'Найди фонды управляющей компании Ингосстрах.' }],
+    unusedEngine,
+    [{ role: 'user', content: 'Найди фонды управляющей компании Ингосстрах.' }],
     { tools: [fundsTool, payoutsTool] },
     {
       choose: async () => ['search_payout_terms'],
@@ -428,8 +441,8 @@ test('поиск фонда без запроса выплат не превра
 test('ошибка подтверждения просит уточнение, а ошибка движка не маскируется', async () => {
   await expect(
     generatePanelCall(
-      {},
-      [{ content: 'тест' }],
+      unusedEngine,
+      [{ role: 'user', content: 'тест' }],
       { tools: [tool] },
       {
         request: async () => {
@@ -440,8 +453,8 @@ test('ошибка подтверждения просит уточнение, �
   ).rejects.toMatchObject({ code: 'CLARIFY' });
   await expect(
     generatePanelCall(
-      {},
-      [{ content: 'тест' }],
+      unusedEngine,
+      [{ role: 'user', content: 'тест' }],
       { tools: [tool] },
       {
         request: async () => {
@@ -453,9 +466,9 @@ test('ошибка подтверждения просит уточнение, �
 });
 
 test('после результата модель выбирает только доступную операцию', async () => {
-  const review = { question: 'Найди и сравни первые два', count: 3, turns: [] };
-  const run = (content) =>
-    generatePanelCall(
+  const review = { pending: null, available: [], question: 'Найди и сравни первые два', count: 3, turns: [] };
+  const run = async (content: string) => {
+    const result = await generate(
       {
         chat: {
           completions: {
@@ -469,13 +482,15 @@ test('после результата модель выбирает только
       [],
       { review },
     );
+    assert(!Array.isArray(result));
+    return result;
+  };
   expect((await run('{"action":"first_two","question":""}')).action).toBe('first_two');
   for (const text of ['oops', '{"action":"details","question":""}', '{"action":"unknown","question":""}'])
     expect((await run(text)).action).toBe('finish');
 });
 
 test('после суммы и цели короткий срок ведёт к вопросу о валюте, включая повтор после ошибки', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { dialoguePrompt } = await import('../../src/dialogue/conversation.ts');
   const { nextStep, checkPreferenceEvidence } = await import('../../src/dialogue/preferences.ts');
   const { routeCategories } = await import('../../src/domain/category-rules.ts');
@@ -484,9 +499,9 @@ test('после суммы и цели короткий срок ведёт к 
   const choose = async () => {
     throw Error('Обычный маршрут');
   };
-  const run = (question, lastQuestion = nextStep(conditions)) =>
+  const run = (question: string, lastQuestion: string | null = nextStep(conditions)) =>
     generatePanelCall(
-      {},
+      unusedEngine,
       [{ role: 'user', content: dialoguePrompt([], question, { conditions, lastQuestion }) }],
       options,
       { choose },
@@ -498,14 +513,17 @@ test('после суммы и цели короткий срок ведёт к 
     ['полгода', 6],
     ['год', 12],
     ['18 месяцев', 18],
-  ]) {
+  ] as const) {
     for (const last of [nextStep(conditions), '']) {
       const result = await run(question, last);
       const call = parseToolCall(result[0].generated_text[0].content);
       expect(call).toEqual({ name: 'update_preferences', params: { horizon_months: months } });
+      assert(call.name === 'update_preferences');
       const state = checkPreferenceEvidence(call.params, question, conditions);
       expect(state).toMatchObject({ ...conditions, horizon_months: months });
-      expect(routeCategories(state).question).toContain('валюте');
+      const route = routeCategories(state);
+      assert('question' in route);
+      expect(route.question).toContain('валюте');
     }
   }
   await expect(run('не через пару лет')).rejects.toThrow('Через сколько');
@@ -516,8 +534,7 @@ test('после суммы и цели короткий срок ведёт к 
 });
 
 test('явная цель получать выплаты сохраняет и способ получения дохода', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
-  const result = await generatePanelCall({}, [{ role: 'user', content: 'получать выплаты' }], {
+  const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: 'получать выплаты' }], {
     tools: [update, tool],
   });
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -527,17 +544,18 @@ test('явная цель получать выплаты сохраняет и 
 });
 
 test('сумма, цель и повтор переживают сериализацию и ведут к сроку без выбора портфеля', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { allocationTool } = await import('../../src/tools/local-tools.ts');
   const { dialoguePrompt } = await import('../../src/dialogue/conversation.ts');
   const { nextStep, checkPreferenceEvidence, validPreferences, HORIZON_QUESTION } =
     await import('../../src/dialogue/preferences.ts');
   let conditions = {};
-  async function turn(question) {
+  async function turn(question: string) {
     const content = dialoguePrompt([], question, { conditions, lastQuestion: nextStep(conditions) });
-    const result = await generatePanelCall({}, [{ content }], { tools: [update, allocationTool, tool] });
+    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content }], {
+      tools: [update, allocationTool, tool],
+    });
     const call = parseToolCall(result[0].generated_text[0].content);
-    expect(call.name).toBe('update_preferences');
+    assert(call.name === 'update_preferences');
     conditions = validPreferences(
       JSON.parse(JSON.stringify(checkPreferenceEvidence(call.params, question, conditions))),
     );
@@ -555,14 +573,15 @@ test('сумма, цель и повтор переживают сериализ
 });
 
 test('условия с валютой, сроком и отдельным вопросом проверяются независимо', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { educationTool } = await import('../../src/tools/education-tool.ts');
   const { investmentConditions } = await import('../../src/dialogue/preferences.ts');
   for (const q of [
     'Хочу сохранить 30000 рублей на год, объясни комиссии',
     'Что такое комиссии и хочу сохранить 30к ₽ на год',
-  ]) {
-    const result = await generatePanelCall({}, [{ content: q }], { tools: [update, educationTool] });
+  ] as const) {
+    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: q }], {
+      tools: [update, educationTool],
+    });
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual(
       expect.arrayContaining([
         {
@@ -607,26 +626,29 @@ test('условия с валютой, сроком и отдельным во�
 
 test('аргументы в решении clarify не ломают экземпляр модели', async () => {
   const content = JSON.stringify({ decision: 'clarify', name: tool.function.name, arguments: { query: 'LQDT' } });
-  const engine = {
+  const engine: Engine = {
     chat: { completions: { create: async () => ({ choices: [{ finish_reason: 'stop', message: { content } }] }) } },
   };
   await expect(
-    generatePanelCall(engine, [{ content: 'О каком фонде речь?' }], { tools: [tool] }),
+    generatePanelCall(engine, [{ role: 'user', content: 'О каком фонде речь?' }], { tools: [tool] }),
   ).rejects.toMatchObject({ code: 'CLARIFY' });
 });
 
 test('вопрос о термине сочетается с любым проверенным самостоятельным сроком', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { educationTool, explicitTerm, explainFundTerm } = await import('../../src/tools/education-tool.ts');
   for (const [part, topic] of [
     ['что такое комиссии фонда', 'fees'],
     ['объясните термин пай', 'unit'],
     ['поясни расходы фонда простыми словами', 'fees'],
     ['что такое просадка ПИФа', 'risk'],
-  ]) {
-    const result = await generatePanelCall({}, [{ content: part + ' и срок до девяти месяцев' }], {
-      tools: [update, educationTool],
-    });
+  ] as const) {
+    const result = await generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content: part + ' и срок до девяти месяцев' }],
+      {
+        tools: [update, educationTool],
+      },
+    );
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual([
       { name: 'explain_fund_term', params: { topic } },
       { name: 'update_preferences', params: { horizon_months: 9 } },
@@ -638,14 +660,14 @@ test('вопрос о термине сочетается с любым пров
 });
 
 test('S03 обе границы срока подтверждаются исходным сообщением до выбора модели', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { checkPreferenceEvidence, nextStep, investmentConditions } = await import('../../src/dialogue/preferences.ts');
   for (const [text, min, max] of [
     ['Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги', 2, 3],
     ['Хочу сохранить 10к руб на 2–3 года', 24, 36],
-  ]) {
-    const result = await generatePanelCall({}, [{ content: text }], { tools: [update, tool] });
+  ] as const) {
+    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: text }], { tools: [update, tool] });
     const call = parseToolCall(result[0].generated_text[0].content);
+    assert(call.name === 'update_preferences');
     const state = checkPreferenceEvidence(call.params, text);
     expect(state).toMatchObject({ currency: 'RUB', goal: 'preserve', horizon_min_months: min, horizon_months: max });
     expect(nextStep(state)).toContain('снижение');
@@ -655,7 +677,6 @@ test('S03 обе границы срока подтверждаются исхо
 });
 
 test('ответы о доступе проверяем в контексте последнего вопроса', async () => {
-  const { tool: update } = await import('../../src/dialogue/intent.ts');
   const { contextualReply } = await import('../../src/dialogue/conversation.ts');
   const { checkPreferenceEvidence, nextStep } = await import('../../src/dialogue/preferences.ts');
   const state = {
@@ -671,12 +692,16 @@ test('ответы о доступе проверяем в контексте п
     ['к указанной дате', 'by_date'],
     ['в любой момент', 'anytime'],
     ['могу отложить', 'flexible'],
-  ]) {
-    const content = contextualReply(reply, { role: 'assistant', asked: nextStep(state) }, state);
-    const result = await generatePanelCall({}, [{ content }], { tools: [update, tool] });
-    expect(
-      checkPreferenceEvidence(parseToolCall(result[0].generated_text[0].content).params, content, state).liquidity,
-    ).toBe(value);
+  ] as const) {
+    const content = contextualReply(
+      reply,
+      { role: 'assistant', content: nextStep(state) ?? '', asked: nextStep(state) ?? undefined },
+      state,
+    );
+    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content }], { tools: [update, tool] });
+    const call = parseToolCall(result[0].generated_text[0].content);
+    assert(call.name === 'update_preferences');
+    expect(checkPreferenceEvidence(call.params, content, state).liquidity).toBe(value);
     expect(contextualReply(reply, null, state)).toBe(reply);
   }
 });

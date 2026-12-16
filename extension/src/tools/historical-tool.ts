@@ -1,3 +1,5 @@
+import type { FundDetails } from '../browser/fund-details';
+import type { Fund, FundReference } from '../domain/fund';
 import { numericEvidence } from '../dialogue/preferences.ts';
 import { fundHistoricalWindows } from '../domain/calculations.ts';
 import { fundIdFromUrl } from '../browser/site-context.ts';
@@ -21,7 +23,7 @@ export const historicalTool = {
   },
 };
 
-export function validateHistoricalCall(params, question) {
+export function validateHistoricalCall(params: { amount: number; query: string; months: number }, question: string) {
   if (
     !params ||
     Object.keys(params).sort().join(',') !== 'amount,months,query' ||
@@ -35,8 +37,19 @@ export function validateHistoricalCall(params, question) {
   const amounts = numericEvidence(question, 'money');
   if (amounts.size !== 1 || !amounts.has(params.amount))
     throw new Error('Уточните фонд, сумму в рублях и срок исследования.');
-  const words = { один: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, десять: 10, двенадцать: 12 };
-  const periods = new Set();
+  const words: Record<string, number> = {
+    один: 1,
+    одна: 1,
+    два: 2,
+    две: 2,
+    три: 3,
+    четыре: 4,
+    пять: 5,
+    шесть: 6,
+    десять: 10,
+    двенадцать: 12,
+  };
+  const periods = new Set<number>();
   for (const match of question
     .toLocaleLowerCase('ru')
     .matchAll(
@@ -50,8 +63,13 @@ export function validateHistoricalCall(params, question) {
   return params;
 }
 
-export function validateHistoricalFund(fund, query, question, { siteUrl = undefined, contextFunds = [] } = {}) {
-  const normalize = (value) =>
+export function validateHistoricalFund(
+  fund: Fund,
+  query: string,
+  question: string,
+  { siteUrl, contextFunds = [] }: { siteUrl?: string | null; contextFunds?: FundReference[] } = {},
+) {
+  const normalize = (value: unknown) =>
     String(value ?? '')
       .normalize('NFKC')
       .toLocaleLowerCase('ru')
@@ -87,12 +105,13 @@ export function validateHistoricalFund(fund, query, question, { siteUrl = undefi
   return fund;
 }
 
-export function describeHistoricalWindows(details, amount, months) {
+export function describeHistoricalWindows(details: FundDetails, amount: number, months: number) {
   const result = fundHistoricalWindows(details, amount, months);
-  const fmt = (n) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const coverage = result.coverage ? `${result.coverage.from} — ${result.coverage.to}` : 'нет наблюдений';
-  const summary = result.count
-    ? `Окон: ${result.count}, из них убыточных: ${result.losses}. Минимум: ${fmt(result.min)} ₽, медиана: ${fmt(result.median)} ₽, максимум: ${fmt(result.max)} ₽.`
-    : result.limitation;
+  const summary =
+    result.count && result.min !== undefined && result.max !== undefined && result.median !== undefined
+      ? `Окон: ${result.count}, из них убыточных: ${result.losses}. Минимум: ${fmt(result.min)} ₽, медиана: ${fmt(result.median)} ₽, максимум: ${fmt(result.max)} ₽.`
+      : result.limitation;
   return `Исторические месячные окна: ${result.fund}. Начальная сумма: ${fmt(amount)} ₽; срок каждого окна: ${months} мес. Доступных наблюдений: ${result.observations}; охват: ${coverage}. ${summary}\n\nДоходности последовательных месяцев перемножены, пропущенные месяцы не заполняются. ${result.payoutLimitation} ${result.expenses} ${result.limitation} ${result.rounding}. Источник: ${result.source}\nНе является инвестиционной рекомендацией`;
 }

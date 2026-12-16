@@ -1,9 +1,10 @@
+import { isRecord } from '../validation';
+import type { ReviewGenerator, ToolGenerator, Conditional, ChatMessage } from '../application/context';
 import { ui } from './elements';
-import type { Fund } from '../domain/fund';
-import type { ChatMessage } from '../application/context';
+import type { FundReference } from '../domain/fund';
 import { answerQuestion } from '../application/answer-question';
 import type { Preferences } from '../dialogue/preferences';
-import type { ModelState } from '../runtime/state';
+import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
 import { CalculationError } from '../domain/calculations.ts';
 import { contextualReply, persistConversation, validPendingFundResearch } from '../dialogue/conversation.ts';
 import { getHints, createHintCycle } from './suggestions.ts';
@@ -20,25 +21,36 @@ const settings = ui.dialog;
 ui.settingsOpen.addEventListener('click', () => settings.showModal());
 ui.close.addEventListener('click', () => settings.close());
 
-async function requestRuntime(action, data = {}) {
-  const response = await chrome.runtime.sendMessage({ target: 'coordinator', action, ...data });
-  if (response?.error) throw new Error(response.error);
+async function requestRuntime<A extends Exclude<keyof RuntimeResults, 'prepare'>>(
+  action: A,
+  data: Record<string, unknown> = {},
+) {
+  const response: RuntimeResponse<RuntimeResults[A]> | undefined = await chrome.runtime.sendMessage({
+    target: 'coordinator',
+    action,
+    ...data,
+  });
+  if (response?.error !== undefined) throw new Error(response.error);
   if (!response) throw new Error('Модель не отвечает. Повторите попытку.');
   return response.result;
 }
-const generator = (prompt, options) => requestRuntime('generate', { prompt, options, tabId: siteTabId });
+function generator(...args: Parameters<ReviewGenerator>): ReturnType<ReviewGenerator>;
+function generator(...args: Parameters<ToolGenerator>): ReturnType<ToolGenerator>;
+function generator(prompt: unknown, options: unknown) {
+  return requestRuntime('generate', { prompt, options, tabId: siteTabId });
+}
 let messages: ChatMessage[] = [];
-let suggestionFunds: Fund[] = [];
+let suggestionFunds: FundReference[] = [];
 let busy = false;
 let clearingChat = false;
 let preferences: Preferences = {};
 let awaitingConfirmation = false;
-let pendingConditional = null;
-let pendingFundResearch = null;
+let pendingConditional: Conditional | null = null;
+let pendingFundResearch: string | null = null;
 let onSite = false;
 let siteEpoch = 0;
-let siteTabId = null;
-let siteUrl = null;
+let siteTabId: number | undefined;
+let siteUrl: string | undefined;
 let refreshSequence = 0;
 async function refreshSite() {
   const sequence = ++refreshSequence;
@@ -62,7 +74,8 @@ async function refreshSite() {
   ui.load.disabled = !onSite || preparing;
   ui.clearModel.disabled = preparing || busy;
   const item = runtimeState.phase === 'loading' ? runtimeState.progress : undefined;
-  const preparingModel = runtimeState.phase === 'loading' && ['prepare', 'restore', 'shaders'].includes(item?.stage);
+  const preparingModel =
+    runtimeState.phase === 'loading' && ['prepare', 'restore', 'shaders'].includes(item?.stage ?? '');
   const fetchingModel = runtimeState.phase === 'loading' && item?.stage === 'fetch';
   const downloading = runtimeState.phase === 'loading' && item?.stage !== 'launch' && !preparingModel;
   const launching = runtimeState.phase === 'loading' && item?.stage === 'launch';
@@ -89,21 +102,22 @@ async function refreshSite() {
   ui.status.textContent = labels[runtimeState.phase] || '';
   ui.progress.hidden = !['starting', 'loading'].includes(runtimeState.phase);
   // Процент показывается только когда известен размер каждого файла; иначе неопределённое состояние.
-  if ((fetchingModel || downloading || preparingModel) && Number.isFinite(item?.percent)) {
+  if ((fetchingModel || downloading || preparingModel) && item?.percent != null && Number.isFinite(item.percent)) {
     ui.progress.max = 100;
     ui.progress.value = item.percent;
   } else ui.progress.removeAttribute('value');
-  const size = (bytes) =>
+  const size = (bytes: number) =>
     bytes >= 1024 ** 3
       ? `${(bytes / 1024 ** 3).toFixed(2).replace('.', ',')} ГБ`
       : `${Math.round(bytes / 1024 / 1024)} МБ`;
-  const stageLabel = {
+  const stageLabels: Record<string, string> = {
     fetch: 'Загрузка файлов',
     restore: 'Загрузка модели из кэша',
     shaders: 'Подготовка графических ресурсов',
-  }[item?.stage];
+  };
+  const stageLabel = stageLabels[item?.stage ?? ''];
   ui.detail.textContent = stageLabel
-    ? Number.isFinite(item?.percent)
+    ? item?.percent != null && Number.isFinite(item.percent)
       ? `${stageLabel}: ${item.percent}%.`
       : `${stageLabel}; точный прогресс пока неизвестен.`
     : preparingModel
@@ -112,8 +126,8 @@ async function refreshSite() {
         ? 'Файлы получены, модель запускается локально.'
         : !downloading
           ? ''
-          : Number.isFinite(item?.percent)
-            ? `Загружено ${item.percent}% · ${size(item.overallLoaded)} из ${size(item.overallTotal)}`
+          : item?.percent != null && Number.isFinite(item.percent)
+            ? `Загружено ${item.percent}% · ${size(item.overallLoaded ?? 0)} из ${size(item.overallTotal ?? 0)}`
             : item?.stage
               ? 'Скачиваю файлы; точный прогресс пока неизвестен.'
               : '';
@@ -123,7 +137,7 @@ async function refreshSite() {
 }
 const hints = createHintCycle(ui.question, () => matchMedia('(prefers-reduced-motion: reduce)').matches);
 // Индикатор и статус стоят на месте будущего сообщения Маячка, а не под полем ввода.
-function setWork(label) {
+function setWork(label: string) {
   ui.pending.hidden = false;
   ui.stopAnswer.hidden = ![describeTool('think'), describeTool('select_funds')].includes(label);
   ui.chatStatus.textContent = label;
@@ -137,7 +151,7 @@ function endWork() {
 ui.stopAnswer.addEventListener('click', () => {
   void requestRuntime('cancel').catch(() => {});
 });
-async function requireSite(epoch) {
+async function requireSite(epoch: number) {
   await refreshSite();
   if (!onSite || (epoch !== undefined && epoch !== siteEpoch))
     throw new Error('Проверка прервана: вкладка сайта изменилась.');
@@ -152,7 +166,7 @@ chrome.tabs.onUpdated.addListener((id, change) => {
 chrome.windows.onFocusChanged.addListener(() => {
   void refreshSite();
 });
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
   if (message.target === 'runtime-state') {
     runtimeState = message.state;
     void refreshSite();
@@ -184,11 +198,11 @@ function render() {
     const author = document.createElement('strong');
     author.textContent = message.role === 'user' ? 'Вы' : 'Маячок';
     item.append(author);
-    const appendText = (target, text) => {
+    const appendText = (target: HTMLElement, text: string) => {
       const parts = message.role === 'assistant' ? splitFundLinks(text, message.links) : [{ text, href: null }];
       for (const part of parts) {
         if (part.href) {
-          const labels = {
+          const labels: Record<string, string> = {
             '#chart': 'Доходность фонда',
             '#mrar': 'Рейтинг фонда',
             '#costs': 'Расходы фонда',
@@ -262,21 +276,68 @@ async function save() {
     ui.historyWarning.hidden = false;
   }
 }
+function isConditional(value: unknown): value is Conditional {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('question' in value) ||
+    typeof value.question !== 'string' ||
+    value.question.length > 2000 ||
+    !('params' in value)
+  )
+    return false;
+  const { params } = value;
+  return (
+    params !== null &&
+    typeof params === 'object' &&
+    !Array.isArray(params) &&
+    'amount' in params &&
+    'rate_percent' in params &&
+    'months' in params &&
+    Object.values(params).every(Number.isFinite)
+  );
+}
+function isFundReference(value: unknown): value is FundReference {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'number' &&
+    Number.isSafeInteger(value.id) &&
+    value.id > 0 &&
+    typeof value.name === 'string' &&
+    value.url === `https://finmayak.com/funds/${value.id}` &&
+    ['isin', 'ticker'].every((key) => value[key] == null || typeof value[key] === 'string') &&
+    ['actualFeePercent', 'return1y'].every((key) => value[key] == null || Number.isFinite(value[key]))
+  );
+}
+function isSavedMessage(m: unknown): m is ChatMessage {
+  if (!isRecord(m) || typeof m.content !== 'string') return false;
+  if (
+    m.role !== 'user' &&
+    !(
+      m.role === 'assistant' &&
+      m.verified === true &&
+      !/^(Актуальный каталог ФинМаяка|Сравнение внутри группы на )/.test(m.content)
+    )
+  )
+    return false;
+  return (
+    ['transient', 'confirmAmount', 'offerExamples', 'verified'].every(
+      (key) => m[key] === undefined || typeof m[key] === 'boolean',
+    ) &&
+    ['asked', 'persistentContent'].every((key) => m[key] == null || typeof m[key] === 'string') &&
+    ['links', 'fundDescriptions'].every(
+      (key) =>
+        m[key] === undefined || (Array.isArray(m[key]) && m[key].every((item: unknown) => typeof item === 'string')),
+    ) &&
+    (m.excludedIds === undefined || (Array.isArray(m.excludedIds) && m.excludedIds.every(Number.isSafeInteger))) &&
+    (m.funds === undefined || (Array.isArray(m.funds) && m.funds.every(isFundReference)))
+  );
+}
 const historyReady = chrome.storage.local
   .get(historyKeys)
   .then((stored) => {
     preferences = validPreferences(stored.preferences);
-    const pending = stored.pendingConditional as { question?: unknown; params?: Record<string, unknown> };
-    pendingConditional =
-      pending &&
-      typeof pending.question === 'string' &&
-      pending.question.length <= 2000 &&
-      pending.params &&
-      ['amount', 'rate_percent', 'months'].every(
-        (key) => typeof pending.params[key] === 'number' && Number.isFinite(pending.params[key]),
-      )
-        ? pending
-        : null;
+    pendingConditional = isConditional(stored.pendingConditional) ? stored.pendingConditional : null;
     pendingFundResearch = validPendingFundResearch(stored.pendingFundResearch);
     awaitingConfirmation =
       stored.awaitingConfirmation === true &&
@@ -284,14 +345,7 @@ const historyReady = chrome.storage.local
       !preferences.hard_loss_limit &&
       nextStep(preferences) === null;
     if (Array.isArray(stored.messages)) {
-      messages = stored.messages.filter(
-        (m) =>
-          typeof m?.content === 'string' &&
-          (m.role === 'user' ||
-            (m.role === 'assistant' &&
-              m.verified === true &&
-              !/^(Актуальный каталог ФинМаяка|Сравнение внутри группы на )/.test(m.content))),
-      );
+      messages = stored.messages.filter(isSavedMessage);
     }
     render();
   })
@@ -360,7 +414,7 @@ ui.form.addEventListener('submit', async (event) => {
       messages,
       preferences,
       suggestionFunds,
-      siteUrl,
+      siteUrl: siteUrl ?? null,
       conditional,
       confirmed,
       pendingBefore,
@@ -409,8 +463,10 @@ ui.form.addEventListener('submit', async (event) => {
     let message =
       error instanceof CalculationError
         ? error.message
-        : (error?.message?.startsWith('Уточните') ? doubtFallback(question) : null) ||
-          (typeof error?.message === 'string' && known.some((prefix) => error.message.startsWith(prefix))
+        : ((error instanceof Error ? error.message : undefined)?.startsWith('Уточните')
+            ? doubtFallback(question)
+            : null) ||
+          (error instanceof Error && known.some((prefix) => error.message.startsWith(prefix))
             ? error.message
             : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
     if (

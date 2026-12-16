@@ -39,7 +39,7 @@ import {
 } from '../tools/named-comparison-tool.ts';
 import { explainFundTerm } from '../tools/education-tool.ts';
 import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfolio-overlap.ts';
-import type { Fund } from '../domain/fund';
+import type { Fund, FundReference } from '../domain/fund';
 import type { QuestionContext, ChatMessage, Conditional } from './context';
 export async function modelAnswer({
   preferences,
@@ -59,16 +59,16 @@ export async function modelAnswer({
   const readCatalog = () => readSite(fetchCatalog);
   let awaitingConfirmation = false;
   let pendingConditional: Conditional | null = null;
-  let answer;
+  let answer: string | undefined;
   let transient = false;
-  let nextSuggestions: Fund[] = [];
+  let nextSuggestions: FundReference[] = [];
   let nextLinks: string[] = [];
   let fundDescriptions: string[] = [];
   let searchDone = false;
-  let pending = null;
+  let pending: string | null = null;
   const pendingQuestion = nextStep(preferences);
   const previousAssistant = previousTurns.filter((m) => m.role === 'assistant').at(-1);
-  let pageFund = null;
+  let pageFund: Fund | null = null;
   const activeFundId = fundIdFromUrl(siteUrl);
   if (
     activeFundId &&
@@ -114,15 +114,15 @@ export async function modelAnswer({
     tokenizer_encode_kwargs: { enable_thinking: false },
   });
   await requireSite();
-  const text = result?.[0]?.generated_text?.at(-1)?.content;
-  let calls;
+  const text = result?.[0]?.generated_text?.at(-1)?.content ?? '';
+  let calls: (import('../dialogue/intent').ToolCall | null)[];
   try {
     calls = parseToolCalls(text);
   } catch {
     calls = [null];
   }
   const replies: string[] = [],
-    combinedFunds: Fund[] = [],
+    combinedFunds: FundReference[] = [],
     combinedLinks: string[] = [];
   let anyTransient = false;
   for (const call of calls) {
@@ -152,7 +152,7 @@ export async function modelAnswer({
       const result = await readSite(async (context) => {
         setWork(describeTool('get_funds'));
         const catalog = await fetchCatalog(context);
-        const selected = [];
+        const selected: Fund[] = [];
         for (const query of queries) {
           const resolution = resolveDetailsFund(catalog, query);
           if (!resolution.fund) return { message: resolution.message };
@@ -165,7 +165,7 @@ export async function modelAnswer({
         setWork(describeTool(call.name));
         return { selected, details };
       });
-      if (result.message) answer = result.message;
+      if (!result.details) answer = result.message;
       else {
         answer =
           call.name === 'compare_fund_holdings'
@@ -201,7 +201,7 @@ export async function modelAnswer({
         groups.url,
         ...groups.categories
           .flatMap((category) => [category.url, ...category.children.map((child) => child.url)])
-          .filter(Boolean),
+          .filter((url): url is string => !!url),
       ];
       transient = true;
     } else if (call?.name === 'calculate_historical_period') {
@@ -231,7 +231,12 @@ export async function modelAnswer({
         return searchPayoutTerms(context, catalog, call.params.query);
       });
       answer = describePayoutSearch(found);
-      nextSuggestions = found.scheduled;
+      nextSuggestions = found.scheduled.map(({ id, name, url, actualFeePercent }) => ({
+        id,
+        name,
+        url,
+        actualFeePercent: actualFeePercent.value,
+      }));
       nextLinks = [...fundLinks(found.checked), 'https://finmayak.com/funds'];
       transient = true;
     } else if (call?.name === 'get_market_summary') {
@@ -270,7 +275,7 @@ export async function modelAnswer({
       try {
         answer = calculateConditionalCall(call.params, question);
       } catch (error) {
-        if (!String(error?.message).startsWith('Уточните')) throw error;
+        if (!(error instanceof Error) || !error.message.startsWith('Уточните')) throw error;
         pendingConditional = { params: call.params, question };
         answer = error.message;
       }
@@ -303,7 +308,7 @@ export async function modelAnswer({
       } else {
         const broadMoney =
           !call.params.group_name &&
-          ['money_rub', 'money_cny'].includes(call.params.group) &&
+          ['money_rub', 'money_cny'].includes(call.params.group ?? '') &&
           /денежн[а-яё]*\s+рын/iu.test(question) &&
           !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
         const evidenceParams = broadMoney
@@ -315,7 +320,7 @@ export async function modelAnswer({
         transient = true;
         const group = call.params.group ? GROUPS[call.params.group] : call.params.group_name || null;
         const searchCatalog = broadMoney
-          ? catalog.filter((fund) => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group))
+          ? catalog.filter((fund) => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group ?? ''))
           : catalog;
         const result = queryFunds(
           call.params.query ? searchCatalog : searchCatalog.filter((f) => !rejected.has(f.id)),
@@ -337,7 +342,7 @@ export async function modelAnswer({
               ].join('\n\n')
             : 'По этим условиям совпадений в каталоге нет. Какой критерий можно изменить?';
         } else {
-          const sortLabels = {
+          const sortLabels: Record<string, string> = {
             return_1y_desc: 'доходность за год',
             return_2y_desc: 'доходность за два года',
             return_3y_desc: 'доходность за три года',
@@ -353,7 +358,7 @@ export async function modelAnswer({
           const displayed = /(?<![а-яё])(?:все|весь)(?![а-яё])|полный\s+список/iu.test(question)
             ? result.funds
             : result.funds.slice(0, 3);
-          const noun = { one: 'фонд', few: 'фонда', many: 'фондов', other: 'фонда' }[
+          const noun = { zero: 'фондов', two: 'фонда', one: 'фонд', few: 'фонда', many: 'фондов', other: 'фонда' }[
             new Intl.PluralRules('ru').select(count)
           ];
           const intro = `Актуальный каталог ФинМаяка${broadMoney ? ', фонды денежного рынка в разных валютах' : group ? `, группа: ${group}` : ''}. Найдено ${count} ${noun}.${displayed.length < count ? ` Для начала показываю ${displayed.length}; остальные можно изучить в каталоге.` : ''} ${basis} Прошлая доходность не гарантирует будущую, стоимость пая может снижаться. Даты СЧА и расходов не подтверждены.\nНе является инвестиционной рекомендацией`;
@@ -364,9 +369,9 @@ export async function modelAnswer({
       }
     } else if (call?.name === 'update_preferences') {
       preferences = checkPreferenceEvidence(call.params, question, preferences);
-      let catalog = null;
-      let holdingsMessage = null;
-      const resolvedHoldings = [];
+      let catalog: Fund[] | null = null;
+      let holdingsMessage: string | null = null;
+      const resolvedHoldings: Fund[] = [];
       if (preferences.holdings?.length) {
         setWork(describeTool('get_funds'));
         catalog = await readCatalog();
@@ -410,7 +415,7 @@ export async function modelAnswer({
         if (preferences.holdings?.length) {
           const allocation = holdingAllocation(preferences.holdings);
           if (allocation.total !== null) {
-            const fmt = (number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+            const fmt = (number: number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
             answer += `\n\nСообщённые вложения: ${fmt(allocation.total)} ${allocation.currency}. ${allocation.rows.map((row) => `${row.name}: ${fmt(row.amount)} ${allocation.currency} (${fmt(row.percent)}%)`).join('; ')}. Округление долей — до двух знаков. ${allocation.limitation}`;
           } else {
             const rows = allocation.rows
@@ -435,7 +440,7 @@ export async function modelAnswer({
               ...new Map([...nextSuggestions, ...resolvedHoldings].map((fund) => [fund.id, fund])).values(),
             ];
             transient = true;
-          } catch (error) {
+          } catch {
             await requireSite();
             answer += '\n\nНе удалось получить свежие составы фондов, поэтому пересечения не проверены.';
           }

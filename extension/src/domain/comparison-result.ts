@@ -1,4 +1,9 @@
 import { describeFund } from './fund-query.ts';
+import type { Fund } from './fund';
+import type { AnalyticsWindows } from '../browser/fund-details';
+type RiskDetail = Pick<Fund, 'id' | 'name' | 'url'> & {
+  analytics: { value: { windows?: AnalyticsWindows } | null; asOf?: string | null };
+};
 
 export function describeComparison({
   comparison,
@@ -6,16 +11,22 @@ export function describeComparison({
   fallback = undefined,
   alphabetical = false,
   selectionText = null,
+}: {
+  comparison: { date: string | null; total?: number };
+  selected: Fund[];
+  fallback?: boolean;
+  alphabetical?: boolean;
+  selectionText?: string | null;
 }) {
-  const returns = selected.map((fund) => fund.return1y);
+  const returns = selected.map((fund) => fund.return1y).filter((v) => v !== null);
   const spread =
     returns.length > 1
       ? `Разница годовой доходности между показанными фондами: ${((Math.max(...returns) - Math.min(...returns)) * 100).toFixed(2).replace('.', ',')} п.п. `
       : '';
-  const fees = selected.filter((fund) => Number.isFinite(fund.actualFeePercent));
+  const fees = selected.map((fund) => fund.actualFeePercent).filter((value): value is number => Number.isFinite(value));
   const feeRange =
     fees.length > 1
-      ? `Разница известных фактических расходов: ${(Math.max(...fees.map((fund) => fund.actualFeePercent)) - Math.min(...fees.map((fund) => fund.actualFeePercent))).toFixed(2).replace('.', ',')} п.п. в год; даты расходов неизвестны. `
+      ? `Разница известных фактических расходов: ${(Math.max(...fees) - Math.min(...fees)).toFixed(2).replace('.', ',')} п.п. в год; даты расходов неизвестны. `
       : '';
   const selection =
     selectionText ||
@@ -29,11 +40,13 @@ export function describeComparison({
   return [intro, ...lines].join('\n\n');
 }
 
-export function describeComparisonRisk(details) {
+export function describeComparisonRisk(details: RiskDetail[]) {
   if (!Array.isArray(details) || !details.length)
     return 'Свежие показатели риска выбранных фондов недоступны; проверить их можно в карточках фондов.';
-  const pct = (value) =>
-    Number.isFinite(value) ? `${(value * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%` : 'нет данных';
+  const pct = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? `${(value * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`
+      : 'нет данных';
   const rows = details.map((fund) => {
     const windows = fund.analytics?.value?.windows || {};
     const months = Object.keys(windows)
@@ -52,7 +65,7 @@ export function describeComparisonRisk(details) {
   ].join('\n');
 }
 
-export function selectionRiskFacts(funds, details) {
+export function selectionRiskFacts(funds: Fund[], details: RiskDetail[]) {
   return funds.map((fund) => {
     const detail = details.find((item) => item.id === fund.id);
     const windows = detail?.analytics?.value?.windows || {};
@@ -62,14 +75,14 @@ export function selectionRiskFacts(funds, details) {
         .map(Number)
         .sort((a, b) => b - a)[0] || null;
     const risk = months ? windows[months] : null;
-    const finite = (value) => (Number.isFinite(value) ? value : null);
+    const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
     return {
       id: fund.id,
       return1y: finite(fund.return1y),
       fee: finite(fund.actualFeePercent),
       nav: finite(fund.nav),
       stars: finite(fund.stars),
-      ratingDivision: ['main', 'young'].includes(fund.ratingDivision) ? fund.ratingDivision : null,
+      ratingDivision: ['main', 'young'].includes(fund.ratingDivision ?? '') ? fund.ratingDivision : null,
       ratingAsOf: fund.ratingAsOf || null,
       riskMonths: months,
       riskAsOf: detail?.analytics?.asOf || null,

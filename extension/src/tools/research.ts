@@ -1,3 +1,5 @@
+import type { SiteRequest } from '../browser/site-operation';
+import { isRecord, isUnknownArray, isStringArray } from '../validation';
 import { action } from './local-tools.ts';
 import { fetchFundGroups } from './groups-tool.ts';
 import { explainFundTerm } from './education-tool.ts';
@@ -7,18 +9,24 @@ export const researchTool = action(
   'Лидеры по притоку, потоки рынка за 1, 3 или 12 месяцев, концентрация УК, карта доходностей, статистика конкретной группы, поиск по справке или методологии ФинМаяка.',
 );
 const origin = 'https://finmayak.com';
-const fail = () => {
+function fail(): never {
   throw new Error('Не удалось подтвердить формат, период или охват данных ФинМаяка.');
-};
-const fmt = (n) =>
-  n === null ? 'нет данных' : Number.isFinite(n) ? n.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : fail();
-const label = (s) => (typeof s === 'string' && s.trim() && s.length <= 250 && !/[<>\n]|https?:/i.test(s) ? s : fail());
-function date(d) {
+}
+const fmt = (n: unknown) =>
+  n === null
+    ? 'нет данных'
+    : typeof n === 'number' && Number.isFinite(n)
+      ? n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
+      : fail();
+const label = (s: unknown) =>
+  typeof s === 'string' && s.trim() && s.length <= 250 && !/[<>\n]|https?:/i.test(s) ? s : fail();
+function date(d: unknown) {
+  if (typeof d !== 'string') fail();
   if (!/^\d{4}-\d\d-\d\d$/.test(d) || !Number.isFinite(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d)
     fail();
   return d;
 }
-function list(rows, format) {
+function list<T>(rows: T[], format: (row: T) => string) {
   if (!Array.isArray(rows)) fail();
   if (!rows.length) return 'Нет данных.';
   return (
@@ -26,7 +34,18 @@ function list(rows, format) {
     rows.slice(0, 5).map(format).join('\n')
   );
 }
-async function page(ctx, path, component) {
+type PageComponent = 'market/index' | 'leaders/show' | 'groups/show' | 'methodology' | 'learn/index';
+type Props = Record<string, unknown>;
+function records(value: unknown): value is Props[] {
+  return isUnknownArray(value) && value.every(isRecord);
+}
+function rankedFunds(value: unknown): value is { name: string; value: number }[] {
+  return (
+    records(value) &&
+    value.every((row) => typeof row.name === 'string' && typeof row.value === 'number' && Number.isFinite(row.value))
+  );
+}
+async function page(ctx: SiteRequest, path: string, component: PageComponent) {
   await ctx.ensureSite();
   const response = await (ctx.fetchPage || fetch)(origin + path, {
     credentials: 'omit',
@@ -38,62 +57,80 @@ async function page(ctx, path, component) {
   const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
   await ctx.ensureSite();
   if (ctx.signal?.aborted) fail();
-  let data;
+  let data: unknown;
   try {
-    data = JSON.parse(doc.querySelector('script[data-page]').textContent);
+    data = JSON.parse(doc.querySelector('script[data-page]')?.textContent || '');
   } catch {
     fail();
   }
-  if (data.component !== component || !data.props || data.props.unavailable) fail();
+  if (!isRecord(data) || data.component !== component || !isRecord(data.props) || data.props.unavailable) fail();
+  // Поля конкретной страницы проверяются в соответствующем отчёте.
   return data.props;
 }
-export function marketRows(p, topic, n) {
+export function marketRows(p: Props, topic: string, n: number) {
   const d = date(p.asOf);
   if (topic === 'concentration') {
-    const { top5Share: five, top10Share: ten } = p.concentration || {};
-    if (![five, ten].every((v) => Number.isFinite(v) && v >= 0 && v <= 100) || five > ten) fail();
+    if (!isRecord(p.concentration)) fail();
+    const { top5Share: five, top10Share: ten } = p.concentration;
+    if (
+      typeof five !== 'number' ||
+      typeof ten !== 'number' ||
+      ![five, ten].every((v) => Number.isFinite(v) && v >= 0 && v <= 100) ||
+      five > ten
+    )
+      fail();
     return `Доля СЧА рынка у крупнейших УК на ${d}. Топ-5 — ${fmt(five)}%, топ-10 — ${fmt(ten)}%.`;
   }
   if (topic === 'flows') {
-    if (![1, 3, 12].includes(n) || p.flows?.months?.at(-1) !== d.slice(0, 7)) fail();
+    if (
+      ![1, 3, 12].includes(n) ||
+      !isRecord(p.flows) ||
+      !records(p.flows.table) ||
+      !isStringArray(p.flows.months) ||
+      p.flows.months.at(-1) !== d.slice(0, 7)
+    )
+      fail();
     return (
       `Чистые потоки по группам за ${n} мес. по ${d}, млрд ₽. ` +
-      list(p.flows.table, (r) => label(r.label) + ' — ' + fmt(r['m' + n]))
+      list(p.flows.table, (r) => label(r.label) + ' — ' + fmt(r[`m${n}`]))
     );
   }
   const h = p.returnsHeatmap;
   if (
     topic !== 'map' ||
-    !Array.isArray(h?.rows) ||
-    !Array.isArray(h?.years) ||
+    !isRecord(h) ||
+    !records(h.rows) ||
+    !isUnknownArray(h.years) ||
     !h.years.includes(n) ||
     h.lastMonth !== d.slice(0, 7)
   )
     fail();
+  const years = h.years;
   return (
     `Карта доходностей классов за ${n}, % (данные по ${d}). ` +
     list(
       h.rows.filter((r) => r.level === 'class'),
       (r) => {
-        if (!Array.isArray(r.cells) || r.cells.length !== h.years.length) fail();
-        return label(r.label) + ' — ' + fmt(r.cells[h.years.indexOf(n)]);
+        if (!isUnknownArray(r.cells) || r.cells.length !== years.length) fail();
+        return label(r.label) + ' — ' + fmt(r.cells[years.indexOf(n)]);
       },
     )
   );
 }
-export function leaders(p, n, klass) {
+export function leaders(p: Props, n: number, klass: string) {
   if (
     ![1, 12].includes(n) ||
     !['all', 'bond', 'equity', 'mm'].includes(klass) ||
-    p.card?.key !== 'flows' ||
+    !isRecord(p.card) ||
+    p.card.key !== 'flows' ||
     p.card.unit !== 'rub' ||
     p.period !== n + 'm' ||
     p.pole !== 'top' ||
     p.klass !== klass ||
-    !Array.isArray(p.rows)
+    !rankedFunds(p.rows)
   )
     fail();
-  if (p.rows.some((r, i) => !Number.isFinite(r.value) || (i && r.value > p.rows[i - 1].value))) fail();
+  if (p.rows.some((r, i, rows) => i > 0 && r.value > rows[i - 1].value)) fail();
   return (
     `Приток за ${n} мес. по ${date(p.as_of)}, ₽. Выборка сайта — ${p.rows.length} строк. ` +
     list(
@@ -103,43 +140,49 @@ export function leaders(p, n, klass) {
     ' Доля в потоке рынка неизвестна без независимого сопоставимого итога.'
   );
 }
-export function groupReport(p, slug) {
+export function groupReport(p: Props, slug: string) {
   const s = p.stats;
   if (
-    p.group?.slug !== slug ||
-    !Number.isSafeInteger(s?.total) ||
+    !isRecord(p.group) ||
+    p.group.slug !== slug ||
+    !isRecord(s) ||
+    typeof s.total !== 'number' ||
+    typeof s.rated !== 'number' ||
+    !Number.isSafeInteger(s.total) ||
     !Number.isSafeInteger(s.rated) ||
     s.rated < 0 ||
     s.rated > s.total
   )
     fail();
-  const ter = p.rankings?.lists?.find((x) => x.key === 'ter' && x.unit === 'pct');
+  if (p.rankings != null && !isRecord(p.rankings)) fail();
+  const lists = p.rankings?.lists;
+  if (lists != null && !records(lists)) fail();
+  const ter = lists?.find((x) => x.key === 'ter' && x.unit === 'pct');
+  const intro = `${label(p.group.title)}. На ${date(s.ratingAsOf)} фондов ${s.total}, с рейтингом ${s.rated}. `;
+  if (!ter) return intro + 'Список расходов недоступен.';
   if (
-    ter &&
-    (!Array.isArray(ter.rows) ||
-      ter.rows.length > s.total ||
-      ter.rows.some((r, i) => !Number.isFinite(r.value) || r.value < 0 || (i && r.value < ter.rows[i - 1].value)))
+    !rankedFunds(ter.rows) ||
+    ter.rows.length > s.total ||
+    ter.rows.some((r, i, rows) => r.value < 0 || (i > 0 && r.value < rows[i - 1].value))
   )
     fail();
   return (
-    `${label(p.group.title)}. На ${date(s.ratingAsOf)} фондов ${s.total}, с рейтингом ${s.rated}. ` +
-    (ter
-      ? `Самые низкие фактические расходы за 12 месяцев по ${date(ter.asOf)}, % средней СЧА. ` +
-        list(ter.rows, (r) => label(r.name) + ' — ' + fmt(r.value))
-      : 'Список расходов недоступен.')
+    intro +
+    `Самые низкие фактические расходы за 12 месяцев по ${date(ter.asOf)}, % средней СЧА. ` +
+    list(ter.rows, (r) => label(r.name) + ' — ' + fmt(r.value))
   );
 }
-const result = (answer, path) => ({
+const result = (answer: string, path: string) => ({
   answer: answer + '\nИсточник: ' + origin + path + '\nНе является инвестиционной рекомендацией',
   links: [origin + path],
 });
 
 // Из внешнего текста не строим ни ответ, ни адрес. Проверяем наличие
 // подходящей статьи из локального словаря или опорных данных методологии.
-export function helpReport(q, p) {
+export function helpReport(q: string, p: Props) {
   if (/рейтинг|зв[её]зд|mrar/.test(q)) {
     if (
-      !Array.isArray(p.faq) ||
+      !records(p.faq) ||
       !p.faq.some(
         (x) =>
           x?.anchor === 'formula-mrar' &&
@@ -154,9 +197,9 @@ export function helpReport(q, p) {
       '/methodology',
     );
   }
-  if (!Array.isArray(p.articles)) fail();
+  if (!records(p.articles)) fail();
   for (const topic of ['fees', 'returns', 'risk', 'payouts', 'pif', 'unit', 'nav']) {
-    let answer;
+    let answer: string;
     try {
       answer = explainFundTerm({ topic }, 'Объясни ' + q);
     } catch {
@@ -169,7 +212,7 @@ export function helpReport(q, p) {
   return result('В проверенных материалах подходящая тема не найдена.', '/learn');
 }
 
-export async function research(ctx, question) {
+export async function research(ctx: SiteRequest, question: string) {
   const q = question.toLowerCase();
   if (/справк|методолог|как.*рейтинг/.test(q)) {
     return helpReport(
@@ -190,6 +233,7 @@ export async function research(ctx, question) {
   }
   if (/карт.*доходност|концентрац/.test(q)) {
     const p = await page(ctx, '/market', 'market/index');
+    if (typeof p.asOf !== 'string') fail();
     return result(
       marketRows(
         p,

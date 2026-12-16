@@ -15,7 +15,7 @@ const tools = [
     },
   },
 ];
-const engine = (response) => ({
+const engine = (response: string) => ({
   chat: {
     completions: { create: async () => ({ choices: [{ finish_reason: 'stop', message: { content: response } }] }) },
   },

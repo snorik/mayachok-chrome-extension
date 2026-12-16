@@ -1,9 +1,10 @@
-import type { AnalyticsWindows } from '../browser/fund-details';
+import type { FundDetails } from '../browser/fund-details';
+import type { Fund, FundReference } from '../domain/fund';
 import { queryFunds } from '../domain/fund-query.ts';
 import { fundSectionLinks } from '../panel/trusted-links.ts';
 import { fundIdFromUrl } from '../browser/site-context.ts';
 
-export function resolveDetailsFund(catalog, query) {
+export function resolveDetailsFund(catalog: Fund[], query: string) {
   if (
     typeof query === 'string' &&
     /^(?:фонд|пиф|бпиф)(?:\s+(?:российских|иностранных|валютных|государственных|корпоративных|крупных|малых|смешанных))?\s+(?:акций|облигаций|денежного\s+рынка|драгоценных\s+металлов|золота)$/iu.test(
@@ -16,7 +17,7 @@ export function resolveDetailsFund(catalog, query) {
         'Это описание категории, а не однозначное название фонда. Уточните управляющую компанию, тикер, ISIN или полное название.',
     };
   const matches = queryFunds(catalog, { query }).funds;
-  const clean = (value) =>
+  const clean = (value: unknown) =>
     String(value ?? '')
       .normalize('NFKC')
       .toLocaleLowerCase('ru')
@@ -35,10 +36,15 @@ export function resolveDetailsFund(catalog, query) {
 
 // Идентификатор из модели сам по себе не доказывает, что пользователь
 // назвал фонд; допустим также однозначный проверенный контекст ссылки.
-export function resolveMentionedFund(catalog, query, question, { siteUrl = undefined, contextFunds = [] } = {}) {
+export function resolveMentionedFund(
+  catalog: Fund[],
+  query: string,
+  question: string,
+  { siteUrl, contextFunds = [] }: { siteUrl?: string | null; contextFunds?: FundReference[] } = {},
+) {
   if (typeof query !== 'string' || typeof question !== 'string' || !query.trim())
     throw new Error('Уточните название фонда.');
-  const normalize = (value) =>
+  const normalize = (value: unknown) =>
     String(value ?? '')
       .normalize('NFKC')
       .toLocaleLowerCase('ru')
@@ -64,7 +70,7 @@ export function resolveMentionedFund(catalog, query, question, { siteUrl = undef
   return { fund };
 }
 
-export function describePayoutTerms(d) {
+export function describePayoutTerms(d: FundDetails) {
   if (
     !d ||
     !Number.isSafeInteger(d.id) ||
@@ -83,7 +89,7 @@ export function describePayoutTerms(d) {
   return `Условия выплат: ${terms}; дата: ${d.payoutTerms.asOf || 'неизвестна'}. По данным карточки ${inclusion}. ${d.payoutCaveat ? 'На сайте есть предупреждение о неполной истории выплат. ' : ''}Полнота месячной истории выплат не подтверждена. Отметка об условиях не определяет график или сумму будущих выплат. Выплата отличается от изменения стоимости пая; условия не гарантируют будущую сумму или периодичность. Годовую доходность нельзя делить на 12 и считать гарантированной ежемесячной выплатой. Источник: ${d.url} Справка о выплатах: https://finmayak.com/learn/vyplaty`;
 }
 
-export function describeSimpleFundDetails(d) {
+export function describeSimpleFundDetails(d: FundDetails) {
   if (
     !d ||
     !Number.isSafeInteger(d.id) ||
@@ -94,7 +100,7 @@ export function describeSimpleFundDetails(d) {
     !d.strategy
   )
     throw new TypeError('Нужны проверенные подробности фонда');
-  const section = (name) => fundSectionLinks(d).find((url) => url.endsWith(`#${name}`)) || d.url;
+  const section = (name: string) => fundSectionLinks(d).find((url) => url.endsWith(`#${name}`)) || d.url;
   const disclosed = d.holdings.positions || [];
   const technical = disclosed.some((p) => p.name && /сделка\s*№/iu.test(p.name));
   const plain = disclosed.filter((p) => p.name && !/сделка\s*№/iu.test(p.name));
@@ -117,8 +123,8 @@ export function describeSimpleFundDetails(d) {
 }
 
 // Ответ собирается из проверенных полей без свободных чисел и ссылок модели.
-export function describeFundDetails(d, { question = '' } = {}) {
-  const text = (v) =>
+export function describeFundDetails(d: FundDetails, { question = '' } = {}) {
+  const text = (v: unknown) =>
     v == null
       ? 'нет данных'
       : typeof v === 'number' && Number.isFinite(v)
@@ -128,7 +134,7 @@ export function describeFundDetails(d, { question = '' } = {}) {
     d.actualFeePercent.value == null ? 'нет данных' : `${d.actualFeePercent.value.toLocaleString('ru-RU')}% в год`;
   const minimum =
     d.minimumInvestmentRub.value == null ? 'нет данных' : `${d.minimumInvestmentRub.value.toLocaleString('ru-RU')} ₽`;
-  const periods = {
+  const periods: Record<string, string> = {
     '1m': 'месяц',
     '3m': 'три месяца',
     '6m': 'полгода',
@@ -138,9 +144,10 @@ export function describeFundDetails(d, { question = '' } = {}) {
     '4y': 'четыре года',
     ytd: 'период с начала года',
   };
-  const value = (f) => `${text(f.value)}; дата: ${f.asOf || 'неизвестна'}`;
-  const pct = (v) => (v == null ? 'нет данных' : `${(v * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`);
-  const section = (name) => fundSectionLinks(d).find((url) => url.endsWith(`#${name}`)) || d.url;
+  const value = (f: { value: unknown; asOf: string | null }) => `${text(f.value)}; дата: ${f.asOf || 'неизвестна'}`;
+  const pct = (v: number | boolean | null) =>
+    typeof v !== 'number' ? 'нет данных' : `${(v * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
+  const section = (name: string) => fundSectionLinks(d).find((url) => url.endsWith(`#${name}`)) || d.url;
   const showPrices =
     /(?:истори|динамик|ряд)[\s\S]{0,40}(?:цен|стоимост[ьи]\s+па)|(?:цен|стоимост[ьи]\s+па)[\s\S]{0,40}(?:истори|динамик|ряд)/iu.test(
       question,
@@ -172,10 +179,10 @@ export function describeFundDetails(d, { question = '' } = {}) {
       );
     if (topics.payout) focused.push(describePayoutTerms(d));
     if (topics.risk) {
-      const windows: AnalyticsWindows = d.analytics.value?.windows;
+      const windows = d.analytics.value?.windows;
       focused.push(
         windows
-          ? `Риск на ${d.analytics.asOf || 'неизвестную дату'}; бенчмарк: ${d.analytics.value.benchmarkLabel || 'неизвестен'}. ${
+          ? `Риск на ${d.analytics.asOf || 'неизвестную дату'}; бенчмарк: ${d.analytics.value?.benchmarkLabel || 'неизвестен'}. ${
               Object.entries(windows)
                 .map(
                   ([months, w]) =>
@@ -196,7 +203,7 @@ export function describeFundDetails(d, { question = '' } = {}) {
       focused.push(
         ...d.returns.map(
           (r) =>
-            `Доходность за ${periods[r.period] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}. ${d.returnsIncludePayouts === true ? 'Известные выплаты учтены.' : d.returnsIncludePayouts === false ? 'Выплаты не включены.' : 'Учёт выплат неизвестен.'} Источник: ${section('chart')}`,
+            `Доходность за ${periods[r.period ?? ''] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}. ${d.returnsIncludePayouts === true ? 'Известные выплаты учтены.' : d.returnsIncludePayouts === false ? 'Выплаты не включены.' : 'Учёт выплат неизвестен.'} Источник: ${section('chart')}`,
         ),
       );
     return [
@@ -244,15 +251,15 @@ export function describeFundDetails(d, { question = '' } = {}) {
     `Причина отсутствия рейтинга / статус: ${value(d.ratingStatus)}. Источник: ${section('mrar')} Методология: https://finmayak.com/methodology`,
     ...d.returns.map(
       (r) =>
-        `Доходность за ${periods[r.period] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}.`,
+        `Доходность за ${periods[r.period ?? ''] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}.`,
     ),
-    `Месячных наблюдений: ${d.monthlySeries.length}${d.monthlySeries.length ? `, ${d.monthlySeries[0].month} — ${d.monthlySeries.at(-1).month}` : ''}. Пропуски не заполняются.`,
+    `Месячных наблюдений: ${d.monthlySeries.length}${d.monthlySeries.length ? `, ${d.monthlySeries[0].month} — ${d.monthlySeries.at(-1)?.month}` : ''}. Пропуски не заполняются.`,
   ];
   if (d.analytics.value) {
     lines.push(
-      `Риск на ${d.analytics.asOf || 'неизвестную дату'}; бенчмарк аналитики: ${d.analytics.value.benchmarkLabel || 'неизвестен'}.`,
+      `Риск на ${d.analytics.asOf || 'неизвестную дату'}; бенчмарк аналитики: ${d.analytics.value?.benchmarkLabel || 'неизвестен'}.`,
     );
-    for (const [months, w] of Object.entries(d.analytics.value.windows as AnalyticsWindows))
+    for (const [months, w] of Object.entries(d.analytics.value.windows))
       lines.push(
         `Окно ${months} мес: волатильность ${pct(w.volatility)}, максимальная месячная просадка ${pct(w.max_drawdown)}${w.capm_caveat ? '; на сайте есть оговорка о применимости CAPM' : ''}.`,
       );

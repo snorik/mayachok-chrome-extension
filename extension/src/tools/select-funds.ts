@@ -1,3 +1,4 @@
+import type { Fund } from '../domain/fund';
 import { withoutThinking } from '../dialogue/intent.ts';
 
 export const selectFundsTool = {
@@ -18,7 +19,7 @@ export const selectFundsTool = {
   },
 };
 
-export function parseSelection(text, candidates) {
+export function parseSelection(text: string | undefined, candidates: Fund[]): Fund[] {
   if (typeof text !== 'string' || !Array.isArray(candidates)) throw new Error('Не удалось проверить выбор модели.');
   text = withoutThinking(text);
   const outer = /^\s*<tool_call>\s*<function=select_funds>\s*([\s\S]*?)\s*<\/function>\s*<\/tool_call>\s*$/.exec(text);
@@ -37,5 +38,6 @@ export function parseSelection(text, candidates) {
   if (!params.first || (params.third && !params.second)) throw new Error('Не удалось проверить выбор модели.');
   return ['first', 'second', 'third']
     .filter((key) => params[key])
-    .map((key) => candidates.find((fund) => fund.id === params[key]));
+    .map((key) => candidates.find((fund) => fund.id === params[key]))
+    .filter((fund) => fund !== undefined);
 }

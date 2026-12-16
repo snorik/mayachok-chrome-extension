@@ -1,3 +1,4 @@
+import { makeDetails } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import {
   validateNamedComparison,
@@ -6,17 +7,25 @@ import {
 } from '../../src/tools/named-comparison-tool.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 
-const detail = (id, group, date, fraction) => ({
-  id,
-  name: `Фонд ${id}`,
-  group,
-  url: `https://finmayak.com/funds/${id}`,
-  returns: [{ period: '1y', fraction, startDate: '2025-01-01', asOf: date, priceSource: 'moex' }],
-  actualFeePercent: { value: 0.5, asOf: '2026-09-01' },
-  latestNav: { nav: 1000000, asOf: date },
-  analytics: { asOf: '2026-11-30', value: { windows: { 36: { volatility: 0.2, max_drawdown: 0.1 } } } },
-  ratings: [{ stars: 4, asOf: '2026-11-30' }],
-});
+const detail = (id: number, group: string, date: string, fraction: number) => {
+  const source = `https://finmayak.com/funds/${id}`;
+  return {
+    ...makeDetails(id, `Фонд ${id}`),
+    id,
+    name: `Фонд ${id}`,
+    group,
+    url: `https://finmayak.com/funds/${id}`,
+    returns: [{ source, period: '1y', fraction, startDate: '2025-01-01', asOf: date, priceSource: 'moex' }],
+    actualFeePercent: { source, value: 0.5, asOf: '2026-09-01' },
+    latestNav: { source, unitPrice: null, upstreamSource: null, nav: 1000000, asOf: date },
+    analytics: {
+      source,
+      asOf: '2026-11-30',
+      value: { benchmarkLabel: null, benchmarkKey: null, windows: { 36: { volatility: 0.2, max_drawdown: 0.1 } } },
+    },
+    ratings: [{ source, division: 'main', group, priceSource: null, stars: 4, asOf: '2026-11-30' }],
+  };
+};
 
 test('запрос требует все названные разные фонды', () => {
   const question = 'Сравни LQDT и SBMM';

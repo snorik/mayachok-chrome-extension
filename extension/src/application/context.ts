@@ -1,16 +1,16 @@
 import type { Preferences } from '../dialogue/preferences';
-import type { Fund } from '../domain/fund';
+import type { FundReference } from '../domain/fund';
 export interface ChatMessage {
   role: 'assistant' | 'user';
   content: string;
   transient?: boolean;
   excludedIds?: number[];
-  asked?: string;
+  asked?: string | null;
   confirmAmount?: boolean;
   offerExamples?: boolean;
   verified?: boolean;
   links?: string[];
-  funds?: Fund[];
+  funds?: FundReference[];
   fundDescriptions?: string[];
   persistentContent?: string | null;
 }
@@ -22,7 +22,7 @@ export interface Conditional {
 
 type Prompt = { role: string; content: string }[];
 
-interface ModelGenerator {
+export interface ToolGenerator {
   (
     prompt: Prompt,
     options: {
@@ -32,6 +32,8 @@ interface ModelGenerator {
       tokenizer_encode_kwargs: { enable_thinking: boolean };
     },
   ): Promise<{ generated_text: { content: string }[]; conversational?: boolean; clarifications?: string[] }[]>;
+}
+export interface ReviewGenerator {
   (
     prompt: Prompt,
     options: {
@@ -50,14 +52,14 @@ export interface QuestionContext {
   question: string;
   messages: ChatMessage[];
   preferences: Preferences;
-  suggestionFunds: Fund[];
+  suggestionFunds: FundReference[];
   siteUrl: string | null;
   conditional: Conditional | null;
   confirmed: boolean;
   pendingBefore: string | null;
   researchFollowup: boolean;
   pendingFundResearch: string | null;
-  generator: ModelGenerator;
+  generator: ToolGenerator & ReviewGenerator;
   setWork: (label: string) => void;
   requireSite: () => Promise<void>;
 }

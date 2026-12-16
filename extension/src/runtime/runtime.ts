@@ -1,21 +1,21 @@
-import type { ModelState } from '../runtime/state';
-let worker;
+import type { ExtensionMessage, ModelState } from '../runtime/state';
+let worker: Worker;
 let failed = false;
 let sequence = 0;
-const pending = new Map();
+const pending = new Map<number, (reply: unknown) => void>();
 let state: ModelState = { phase: 'idle' };
-let generationId = null;
-let generationTimer = null;
+let generationId: number | null = null;
+let generationTimer: ReturnType<typeof setTimeout> | null = null;
 const GENERATION_TIMEOUT_MS = 120_000;
 function clearGeneration() {
   generationId = null;
-  clearTimeout(generationTimer);
+  if (generationTimer !== null) clearTimeout(generationTimer);
   generationTimer = null;
 }
 function publish() {
   void chrome.runtime.sendMessage({ target: 'runtime-state', state }).catch(() => {});
 }
-function stopGeneration(message) {
+function stopGeneration(message: string) {
   if (generationId === null) return false;
   clearGeneration();
   worker.terminate();
@@ -29,8 +29,8 @@ function stopGeneration(message) {
 function startWorker() {
   worker = new Worker('model-bundle.js', { type: 'module' });
   failed = false;
-  worker.onmessage = ({ data }) => {
-    if (data.state) {
+  worker.onmessage = ({ data }: MessageEvent<import('./state').WorkerReply>) => {
+    if ('state' in data) {
       state = data.state;
       publish();
       return;
@@ -51,7 +51,7 @@ function startWorker() {
   };
 }
 startWorker();
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message.target !== 'model-runtime') return;
   if (message.action === 'state') {
     respond({ result: state });

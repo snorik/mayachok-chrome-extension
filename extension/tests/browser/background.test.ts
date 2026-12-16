@@ -1,11 +1,11 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 const event = () => {
-  const listeners = new Set();
+  const listeners = new Set<(...args: unknown[]) => void>();
   return {
-    addListener: (fn) => listeners.add(fn),
-    removeListener: (fn) => listeners.delete(fn),
-    fire: (...args) => {
+    addListener: (fn: (...args: unknown[]) => void) => listeners.add(fn),
+    removeListener: (fn: (...args: unknown[]) => void) => listeners.delete(fn),
+    fire: (...args: unknown[]) => {
       for (const fn of listeners) fn(...args);
     },
   };
@@ -20,16 +20,17 @@ test('Координатор: граница сайта, подготовка т
   let panel = false;
   let fail = false;
   let state = { phase: 'idle' };
-  const stored = {};
-  globalThis.chrome = {
+  const stored: Record<string, unknown> = {};
+  const chrome = {
     tabs: { query: async () => [tab], onActivated: event(), onUpdated: event(), onRemoved: event() },
     windows: { onFocusChanged: event() },
     sidePanel: { setPanelBehavior: async () => {} },
     storage: {
       session: {
-        get: async (keys) => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map((k) => [k, stored[k]])),
-        set: async (data) => Object.assign(stored, data),
-        remove: async (key) => {
+        get: async (keys: string | string[]) =>
+          Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map((k) => [k, stored[k]])),
+        set: async (data: Record<string, unknown>) => Object.assign(stored, data),
+        remove: async (key: string) => {
           delete stored[key];
         },
       },
@@ -41,15 +42,15 @@ test('Координатор: граница сайта, подготовка т
     },
     runtime: {
       id: 'test',
-      getURL: (p) => p,
-      getContexts: async ({ contextTypes }) => {
+      getURL: (p: string) => p,
+      getContexts: async ({ contextTypes }: { contextTypes: string[] }) => {
         if (contextTypes.includes('SIDE_PANEL')) return panel ? [{}] : [];
         return created ? [{}] : [];
       },
       onInstalled: event(),
       onStartup: event(),
       onMessage: event(),
-      sendMessage: async (message) => {
+      sendMessage: async (message: { action?: string; retry?: boolean }) => {
         if (message.action === 'prepare' && (message.retry || state.phase === 'idle')) {
           loads++;
           state = fail ? { phase: 'error' } : { phase: 'ready' };
@@ -59,8 +60,9 @@ test('Координатор: граница сайта, подготовка т
       },
     },
   };
-  const command = (action, fromPanel = false, extra = {}) =>
-    new Promise((resolve) =>
+  vi.stubGlobal('chrome', chrome);
+  const command = (action: string, fromPanel = false, extra = {}) =>
+    new Promise<{ result?: typeof state; error?: string }>((resolve) =>
       chrome.runtime.onMessage.fire(
         { target: 'coordinator', action, ...extra },
         fromPanel ? { id: 'test', url: 'chrome-extension://test/panel.html' } : { id: 'test' },
@@ -86,7 +88,7 @@ test('Координатор: граница сайта, подготовка т
   assert.ok((await command('state')).result);
   assert.equal(created, 0);
   // Открытие панели на ФинМаяке запускает подготовку без кнопки.
-  assert.equal((await command('state', true)).result.phase, 'ready');
+  assert.equal((await command('state', true)).result?.phase, 'ready');
   assert.deepEqual([created, loads], [1, 1]);
   panel = true;
   // S19: повторные события переиспользуют подготовку и готовый экземпляр.
@@ -98,7 +100,7 @@ test('Координатор: граница сайта, подготовка т
   await siteEvents();
   assert.equal(loads, 1);
   assert.equal(state.phase, 'paused');
-  assert.equal((await command('state', true)).result.phase, 'ready');
+  assert.equal((await command('state', true)).result?.phase, 'ready');
   assert.equal(loads, 2);
   await command('clear', true);
   panel = false;
@@ -106,7 +108,7 @@ test('Координатор: граница сайта, подготовка т
   tab.url = 'https://example.com/';
   chrome.tabs.onActivated.fire();
   await settle();
-  assert.equal((await command('state', true)).result.phase, 'paused');
+  assert.equal((await command('state', true)).result?.phase, 'paused');
   assert.ok((await command('generate', false, { tabId: 1 })).error);
   tab.url = 'https://finmayak.com/';
   chrome.tabs.onActivated.fire();
@@ -115,7 +117,7 @@ test('Координатор: граница сайта, подготовка т
   chrome.runtime.onStartup.fire();
   await settle();
   assert.deepEqual([created, loads], [1, 2]);
-  assert.equal((await command('state', true)).result.phase, 'ready');
+  assert.equal((await command('state', true)).result?.phase, 'ready');
   assert.equal(loads, 3);
   // S21: ошибка не повторяется автоматически; явная попытка после устранения причины доступна.
   fail = true;
@@ -128,5 +130,5 @@ test('Координатор: граница сайта, подготовка т
   fail = false;
   await command('retry', true);
   assert.equal(loads, 4);
-  delete globalThis.chrome;
+  vi.unstubAllGlobals();
 });

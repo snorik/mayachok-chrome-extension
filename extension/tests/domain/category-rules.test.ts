@@ -1,3 +1,4 @@
+import { makeFund } from '../fixtures/fund';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { GROUPS } from '../../src/domain/groups.ts';
@@ -22,8 +23,8 @@ test('При неполных условиях предлагает пример
 });
 test('Все 16 групп доступны для прямого изучения', () => {
   assert.equal(Object.keys(GROUPS).length, 16);
-  for (const group of Object.keys(GROUPS))
-    assert.deepEqual(routeCategories({ ...base, group }).groups, [GROUPS[group]]);
+  for (const [group, label] of Object.entries(GROUPS))
+    assert.deepEqual(routeCategories({ ...base, group }).groups, [label]);
 });
 test('Короткий рублёвый и юаневый сценарии не смешиваются; другие валюты не подменяются', () => {
   assert.deepEqual(routeCategories(base).groups, [GROUPS.money_rub]);
@@ -58,13 +59,13 @@ test('Число допустимой потери не выбирает акц�
 test('Нет кандидатов: отсутствующие данные не подменяются; первые по названию не объявляются лучшими', () => {
   assert.match(describeGuidance(base, []).text, /нет фондов/);
   const text = describeGuidance(base, [
-    { id: 1, name: 'А', group: GROUPS.money_rub, url: 'https://finmayak.com/funds/1' },
+    makeFund({ id: 1, name: 'А', group: GROUPS.money_rub, url: 'https://finmayak.com/funds/1' }),
   ]).text;
   assert.match(text, /не рейтинг/);
   assert.match(text, /нет данных/);
   assert.match(text, /дивизион/);
   const result = describeGuidance(base, [
-    { id: 1, name: 'А', group: GROUPS.money_rub, url: 'https://finmayak.com/funds/1' },
+    makeFund({ id: 1, name: 'А', group: GROUPS.money_rub, url: 'https://finmayak.com/funds/1' }),
   ]);
   assert.deepEqual(
     result.funds.map((f) => f.id),

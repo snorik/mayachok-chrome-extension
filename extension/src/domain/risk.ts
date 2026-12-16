@@ -5,11 +5,11 @@ export const RISK_TEXT =
 export const LIMIT_TEXT =
   'Пока я могу объяснить общие риски фондов. Для ответа на этот вопрос проверенных данных недостаточно; откройте каталог и изучите документы фонда.';
 
-export function isRiskQuestion(question) {
+export function isRiskQuestion(question: string) {
   return typeof question === 'string' && /риск|убыт|потер|просад|гарант|сомнева|сомнен|боюсь|опаса/i.test(question);
 }
 
-export function checkedAnswer(question, candidate) {
+export function checkedAnswer(question: string, candidate: unknown) {
   const relevant = isRiskQuestion(question) || /доход|денежн.*рын|фонд/i.test(question);
   if (!relevant) return LIMIT_TEXT;
   // Семантическую эквивалентность произвольного текста надёжно не проверить:
@@ -19,7 +19,7 @@ export function checkedAnswer(question, candidate) {
 
 // На короткое выражение сомнения можно ответить проверенным объяснением,
 // не скрывая другие явно запрошенные действия за общим резервным текстом.
-export function doubtFallback(question) {
+export function doubtFallback(question: string) {
   return typeof question === 'string' &&
     /^\s*(?:(?:я\s+)?(?:сомневаюсь|боюсь|опасаюсь|не\s+уверен(?:а)?)|(?:а\s+)?(?:ты\s+)?гарантируешь(?:\s+(?:доходность|доход|прибыль))?)\s*[.!?]*\s*$/iu.test(
       question,

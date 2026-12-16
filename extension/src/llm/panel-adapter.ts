@@ -1,3 +1,5 @@
+import { isRecord } from '../validation';
+import type { Engine, Review, Tool, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
 import { explicitTerm } from '../tools/education-tool.ts';
 import { expenseEvidence } from '../tools/expenses-tool.ts';
@@ -14,9 +16,9 @@ import {
   checkPreferenceEvidence,
 } from '../dialogue/preferences.ts';
 import { withoutThinking } from '../dialogue/intent.ts';
-const clarify = (message) => Object.assign(new Error(message), { code: 'CLARIFY' });
+const clarify = (message: string) => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
-export function isCasualQuestion(question) {
+export function isCasualQuestion(question: string) {
   return (
     typeof question === 'string' &&
     question.length <= 500 &&
@@ -25,12 +27,13 @@ export function isCasualQuestion(question) {
     )
   );
 }
-async function checkedStep(action) {
+async function checkedStep<T>(action: () => Promise<T>) {
   try {
     return await action();
   } catch (error) {
-    if (error?.code === 'CLARIFY') throw error;
+    if (isClarification(error)) throw error;
     if (error instanceof InvalidToolResponse) throw clarify('Уточните запрос: не удалось проверить ответ инструмента.');
+    if (!(error instanceof Error)) throw error;
     if (/^Уточните/u.test(String(error?.message || ''))) throw clarify(error.message);
     if (
       /^(?:Не удалось подтвердить|Не удалось определить|Некорректн|Неизвестный аргумент)/u.test(
@@ -44,14 +47,8 @@ async function checkedStep(action) {
 
 // Экспериментальный мост к текущему формату панели. Он не исполняет
 // инструмент и не заменяет проверку аргументов в самой панели.
-export function serializeCall(name, params) {
-  if (
-    typeof name !== 'string' ||
-    !/^[a-z_]+$/.test(name) ||
-    !params ||
-    typeof params !== 'object' ||
-    Array.isArray(params)
-  )
+export function serializeCall(name: string, params: unknown) {
+  if (typeof name !== 'string' || !/^[a-z_]+$/.test(name) || !isRecord(params))
     throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
   const fields = Object.entries(params)
     .map(([key, value]) => {
@@ -66,16 +63,19 @@ export function serializeCall(name, params) {
 }
 
 export async function generatePanelCall(
-  engine,
-  messages,
-  options,
+  engine: Engine,
+  messages: { role: 'user' | 'system' | 'assistant'; content: string }[],
+  options: { tools?: Tool[]; review?: Review },
   {
     choose = chooseToolNames,
     request = requestStructuredCall,
     plan = planVerifiedCalls,
     profileChooser = chooseActions,
   } = {},
-) {
+): Promise<
+  | { action: string; question?: string }
+  | { generated_text: { content: string }[]; conversational?: boolean; clarifications?: string[] }[]
+> {
   const tools = options?.tools;
   if (options?.review) return reviewTurn(engine, options.review);
   const question = messages?.at(-1)?.content;
@@ -87,7 +87,7 @@ export async function generatePanelCall(
       extra_body: { enable_thinking: false },
     });
     const choice = result?.choices?.[0];
-    const content = withoutThinking(choice?.message?.content)?.trim();
+    const content = withoutThinking(choice?.message?.content ?? '')?.trim();
     // Разговорный путь не является источником финансовых фактов, ссылок или расчётов.
     if (
       choice?.finish_reason !== 'stop' ||
@@ -97,7 +97,7 @@ export async function generatePanelCall(
         content,
       )
     ) {
-      const current = question.split('\nПоследнее сообщение: ').at(-1);
+      const current = question.split('\nПоследнее сообщение: ').at(-1) ?? question;
       const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(current)
         ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?'
         : /что\s+ты\s+умеешь/iu.test(current)
@@ -121,7 +121,8 @@ export async function generatePanelCall(
     lastQuestion = '';
   if (markerAt >= 0 && question.startsWith('Контекст: ')) {
     try {
-      const context = JSON.parse(question.slice('Контекст: '.length, markerAt));
+      const context: unknown = JSON.parse(question.slice('Контекст: '.length, markerAt));
+      if (!isRecord(context)) throw new Error('Некорректный контекст');
       previous = validPreferences(context.conditions);
       if (typeof context.lastQuestion === 'string') lastQuestion = context.lastQuestion.slice(0, 300);
     } catch {
@@ -263,8 +264,8 @@ export async function generatePanelCall(
       /* При спорном сроке требуется обычная проверка моделью. */
     }
   }
-  const available = (name) => tools.some((t) => t.function.name === name);
-  const direct = (name, params = {}) => [{ generated_text: [{ content: serializeCall(name, params) }] }];
+  const available = (name: string) => tools.some((t) => t.function.name === name);
+  const direct = (name: string, params = {}) => [{ generated_text: [{ content: serializeCall(name, params) }] }];
   if (tools.length > 1) {
     // Два независимых действия должны быть подтверждены каждое своей частью.
     const parts = userMessage.split(/\s*(?:[,;]|\sи\s)\s*/iu);
@@ -311,12 +312,12 @@ export async function generatePanelCall(
       return direct('holding_allocation');
   }
   const candidates = relevantTools(tools, userMessage);
-  let choice;
+  let choice: string[];
   try {
     choice =
       tools.length === 1 ? [tools[0].function.name] : await checkedStep(() => choose(engine, candidates, question));
   } catch (error) {
-    if (error?.code !== 'CLARIFY' || !isCasualQuestion(userMessage)) throw error;
+    if (!isClarification(error) || !isCasualQuestion(userMessage)) throw error;
     choice = ['clarify'];
   }
   if (choice?.length === 1 && choice[0] === 'clarify' && isCasualQuestion(userMessage)) {
@@ -351,7 +352,7 @@ export async function generatePanelCall(
     selected.splice(selected.indexOf('compare_named_funds'), 1);
 
   const calls = [],
-    argumentsSeen = [],
+    argumentsSeen: ToolArguments[] = [],
     clarifications = [];
   if (
     selected.length === 1 &&
@@ -398,21 +399,19 @@ export async function generatePanelCall(
   }
   for (const name of selected) {
     if (name === 'update_preferences') {
-      let verified;
+      let verified: Pick<Awaited<ReturnType<typeof plan>>, 'calls' | 'clarifications'>;
       try {
         verified = await checkedStep(() => plan({ engine, question: userMessage, previous, lastQuestion }));
       } catch (error) {
-        if (error?.code !== 'CLARIFY' || selected.length !== 1) throw error;
+        if (!isClarification(error) || selected.length !== 1) throw error;
         const patch = investmentConditions(userMessage, previous);
         if (!patch) throw error;
-        verified = { calls: [{ action: 'conditions', params: patch }] };
+        verified = { calls: [{ action: 'conditions', name: 'update_preferences', params: patch }], clarifications: [] };
       }
-      const patch = Object.assign(
-        {},
-        ...verified.calls
-          .filter((call) => ['conditions', 'risk', 'holdings'].includes(call.action))
-          .map((call) => call.params),
-      );
+      const patch: ToolArguments = {};
+      for (const call of verified.calls) {
+        if (['conditions', 'risk', 'holdings'].includes(call.action)) Object.assign(patch, call.params);
+      }
       if (Array.isArray(verified.clarifications))
         clarifications.push(...verified.clarifications.filter((item) => typeof item === 'string'));
       if (!Object.keys(patch).length) throw clarify('Уточните условия: не удалось подтвердить значения.');
@@ -465,7 +464,7 @@ export async function generatePanelCall(
 
 // Модель выбирает следующий шаг из доступных операций. Данные и адреса
 // остаются в панели, сгенерированный текст не заменяет показатели.
-export async function reviewTurn(engine, input) {
+export async function reviewTurn(engine: Engine, input: Review): Promise<{ action: string; question?: string }> {
   const { question, count, pending, turns, available } = input;
   const actions = ['finish'];
   if (count === 1) actions.push('details');
@@ -495,10 +494,20 @@ export async function reviewTurn(engine, input) {
   const choice = response?.choices?.[0];
   if (choice?.finish_reason !== 'stop') return { action: 'finish' };
   try {
-    const value = JSON.parse(choice.message.content);
-    if (actions.includes(value?.action) && typeof value.question === 'string') return value;
+    const value: unknown = JSON.parse(choice.message.content ?? '');
+    if (
+      isRecord(value) &&
+      typeof value.action === 'string' &&
+      actions.includes(value.action) &&
+      typeof value.question === 'string'
+    )
+      return { action: value.action, question: value.question };
   } catch {
     /* Сохраняем проверенный результат. */
   }
   return { action: 'finish' };
+}
+
+function isClarification(error: unknown) {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === 'CLARIFY';
 }

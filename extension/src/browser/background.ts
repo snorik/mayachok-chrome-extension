@@ -1,9 +1,10 @@
+import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
 import { isFinmayak } from './site-context.ts';
 
-let creating;
-let queue = Promise.resolve();
-let contextError = null;
-const serialized = (operation) => {
+let creating: Promise<void> | null = null;
+let queue: Promise<unknown> = Promise.resolve();
+let contextError: ModelState | null = null;
+const serialized = <T>(operation: () => Promise<T>) => {
   const result = queue.then(operation);
   queue = result.catch(() => {});
   return result;
@@ -32,9 +33,13 @@ async function ensureRuntime() {
     creating = null;
   }
 }
-async function model(action, data = {}) {
-  const response = await chrome.runtime.sendMessage({ target: 'model-runtime', action, ...data });
-  if (response?.error) throw new Error(response.error);
+async function model<A extends Exclude<keyof RuntimeResults, 'retry'>>(action: A, data: Record<string, unknown> = {}) {
+  const response: RuntimeResponse<RuntimeResults[A]> | undefined = await chrome.runtime.sendMessage({
+    target: 'model-runtime',
+    action,
+    ...data,
+  });
+  if (response?.error !== undefined) throw new Error(response.error);
   if (!response) throw new Error('Локальная модель не отвечает. Повторите попытку.');
   return response.result;
 }
@@ -99,7 +104,7 @@ chrome.tabs.onRemoved.addListener(changed);
 chrome.windows.onFocusChanged.addListener(changed);
 // Также восстанавливает состояние после выгрузки service worker.
 changed();
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message.target !== 'coordinator') return;
   const opened = typeof sender.url === 'string' && sender.url.endsWith('/panel.html');
   void (async () => {
@@ -147,7 +152,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     });
   })().then(
     (result) => respond({ result }),
-    (error) => respond({ error: error.message }),
+    (error: unknown) => respond({ error: error instanceof Error ? error.message : 'Модель недоступна.' }),
   );
   return true;
 });

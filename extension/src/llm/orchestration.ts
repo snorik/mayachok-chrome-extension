@@ -1,3 +1,5 @@
+import { isRecord, isStringArray } from '../validation';
+import type { Engine, Tool, Schema, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
 // Эксперимент: план проверяется целиком до исполнения. Панель его пока не использует.
 import { requestStructuredCall, parseStructuredCall } from './tool-adapter.ts';
@@ -23,7 +25,7 @@ export const planTool = {
 };
 
 // В WebLLM используем подмножество схем: отсутствие суммы означает неизвестность.
-function safeSchema(schema) {
+function safeSchema(schema: Schema | undefined): Schema {
   if (!schema || typeof schema !== 'object') throw new Error('Неизвестная схема');
   const next = { ...schema };
   if (Array.isArray(next.type)) next.type = next.type.find((type) => type !== 'null');
@@ -37,31 +39,32 @@ function safeSchema(schema) {
   if (next.type === 'array') next.items = safeSchema(next.items);
   return next;
 }
-export function schemaFor(action) {
+export function schemaFor(action: string) {
   const original =
     action === 'details' ? getFundDetailsTool : action === 'funds' ? getFundsTool : preferenceToolFor(action);
   const parameters = safeSchema(original.function.parameters);
   // Категорию нельзя выводить только из срока, суммы или отношения к риску.
-  if (action === 'conditions') delete parameters.properties.group;
-  if (action === 'holdings')
+  if (action === 'conditions') delete parameters.properties?.group;
+  if (action === 'holdings' && parameters.properties?.holdings.items?.properties)
     parameters.properties.holdings.items.properties.amount_unknown = {
       type: 'boolean',
       description: 'true только если пользователь явно исправляет сумму этого фонда на неизвестную',
     };
-  const description = {
+  const descriptions: Record<string, string> = {
     holdings:
       'Извлеки все названные пользователем уже имеющиеся вложения. Вызови инструмент, если пользователь сообщил хотя бы один имеющийся фонд. Не выдумывай названия или суммы.',
     conditions:
       'Извлеки только явно сообщённые условия подбора: сумму, цель, срок, валюту, доступ к деньгам и способ получения дохода. liquidity=by_date означает доступ к указанной дате, anytime — в любой момент, flexible — возможность отложить выход. Не выдумывай значения.',
     risk: 'Извлеки только явно сообщённое отношение пользователя к убытку. Не угадывай значения.',
-  }[action];
+  };
+  const description = descriptions[action];
   return {
     ...original,
     function: { ...original.function, ...(description ? { name: `extract_${action}`, description } : {}), parameters },
   };
 }
 
-export async function chooseActions(engine, question, previous: Preferences = {}, lastQuestion = '') {
+export async function chooseActions(engine: Engine, question: string, previous: Preferences = {}, lastQuestion = '') {
   const response = await engine.chat.completions.create({
     messages: [
       { role: 'system', content: `${planTool.function.description} Верни только JSON со списком actions.` },
@@ -91,18 +94,18 @@ export async function chooseActions(engine, question, previous: Preferences = {}
   });
   const choice = response?.choices?.[0];
   if (choice?.finish_reason !== 'stop') throw new Error('Уточните, что вы хотите узнать.');
-  let value;
+  let value: unknown;
   try {
-    value = JSON.parse(choice.message.content);
+    value = JSON.parse(choice.message.content ?? '');
   } catch {
     throw new Error('Уточните, что вы хотите узнать.');
   }
-  if (!value || Array.isArray(value) || Object.keys(value).join(',') !== 'actions')
+  if (!isRecord(value) || !isStringArray(value.actions) || Object.keys(value).join(',') !== 'actions')
     throw new Error('Уточните, что вы хотите узнать.');
-  return { kind: 'call', params: value };
+  return { kind: 'call' as const, params: { actions: value.actions } };
 }
 
-async function extractPartial(engine, tool, question) {
+async function extractPartial(engine: Engine, tool: Tool, question: string) {
   const response = await engine.chat.completions.create({
     messages: [
       {
@@ -117,9 +120,9 @@ async function extractPartial(engine, tool, question) {
   });
   const choice = response?.choices?.[0];
   if (choice?.finish_reason !== 'stop') throw new Error('Уточните сведения: ответ не завершён.');
-  let args;
+  let args: unknown;
   try {
-    args = JSON.parse(choice.message.content);
+    args = JSON.parse(choice.message.content ?? '');
   } catch {
     throw new Error('Уточните сведения: ответ не удалось разобрать.');
   }
@@ -132,6 +135,12 @@ export async function planVerifiedCalls({
   previous = {},
   lastQuestion = '',
   request = requestStructuredCall,
+}: {
+  engine: Engine;
+  question: string;
+  previous?: Preferences;
+  lastQuestion?: string;
+  request?: typeof requestStructuredCall;
 }) {
   if (typeof question !== 'string' || !question.trim()) throw new Error('Уточните запрос.');
   const choice =
@@ -141,7 +150,7 @@ export async function planVerifiedCalls({
   if (choice.kind !== 'call') throw new Error('Уточните, что вы хотите узнать.');
   let selected = choice.params.actions;
   if (
-    !Array.isArray(selected) ||
+    !isStringArray(selected) ||
     !selected.length ||
     selected.some((action) => !actions.includes(action)) ||
     new Set(selected).size !== selected.length ||
@@ -157,7 +166,7 @@ export async function planVerifiedCalls({
     !/найди|найти|покажи|показать|перечисли|список/iu.test(question)
   )
     selected = selected.filter((action) => action !== 'funds');
-  const calls = [];
+  const calls: { action: string; name: string; params: ToolArguments }[] = [];
   const clarifications = [];
   let preferences = previous;
   for (const action of selected) {
@@ -234,7 +243,7 @@ export async function planVerifiedCalls({
         for (const [key, value] of Object.entries(candidates)) {
           try {
             preferences = checkPreferenceEvidence({ [key]: value }, question, preferences);
-            verified[key] = value;
+            Object.assign(verified, { [key]: value });
           } catch {
             /* Не угадываем спорные условия. */
           }
@@ -245,8 +254,8 @@ export async function planVerifiedCalls({
     } else if (action === 'holdings') {
       if (Array.isArray(result.params.holdings))
         result.params.holdings = result.params.holdings.map((holding) => {
-          const { amount_unknown: unknown, ...rest } = holding;
-          if (unknown === true) {
+          const { amount_unknown, ...rest } = holding;
+          if (amount_unknown === true) {
             const segments = question.split(/\s+и\s+|[;.!?]|,(?!\d)/iu);
             const evidenced = segments.some(
               (segment) =>
@@ -256,11 +265,11 @@ export async function planVerifiedCalls({
             if (!evidenced || rest.amount != null) throw new Error('Уточните, сумма какого фонда неизвестна.');
             rest.amount = null;
           }
-          const base = Object.fromEntries(
-            Object.entries(rest).filter(([key]) => !['amount', 'currency'].includes(key)),
-          );
+          const base: typeof rest = { ...rest };
+          delete base.amount;
+          delete base.currency;
           checkPreferenceEvidence({ holdings: [base] }, question, preferences);
-          for (const key of ['amount', 'currency'])
+          for (const key of ['amount', 'currency'] as const)
             if (Object.hasOwn(rest, key)) {
               try {
                 checkPreferenceEvidence(
@@ -279,7 +288,7 @@ export async function planVerifiedCalls({
                   question,
                   preferences,
                 );
-                base[key] = rest[key];
+                Object.assign(base, { [key]: rest[key] });
               } catch {
                 clarifications.push(`holdings.${key}`);
               }

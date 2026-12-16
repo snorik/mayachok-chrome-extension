@@ -1,4 +1,12 @@
 import type { Holding } from '../dialogue/preferences';
+import type { FundDetails } from '../browser/fund-details';
+interface Expense {
+  base?: number | null;
+  ratePercent?: number | null;
+  source?: string | null;
+  asOf?: string | null;
+}
+
 // Чистая арифметика: данные и их происхождение проверяет вызывающая сторона.
 export class CalculationError extends RangeError {}
 
@@ -56,7 +64,7 @@ export function conditionalReturn({
   periodMonths: number;
   currency: string;
   noContributions: boolean;
-  noAdditionalCosts: boolean;
+  noAdditionalCosts: boolean | undefined;
 }) {
   amountValue(amount);
   rateValue(ratePercent);
@@ -92,14 +100,19 @@ export function holdingAllocation(holdings: Holding[]) {
     if (h.amount != null) amountValue(h.amount);
     return { name: h.query, amount: h.amount ?? null, currency: h.currency ?? null };
   });
-  const currency = rows[0].currency;
-  if (rows.some((row) => row.amount === null || !row.currency))
+
+  if (
+    !rows.every(
+      (row): row is { name: string; amount: number; currency: string } => row.amount !== null && !!row.currency,
+    )
+  )
     return {
       rows,
       total: null,
       currency: null,
       limitation: 'Для распределения уточните сумму и валюту каждого фонда.',
     };
+  const currency = rows[0].currency;
   if (!['RUB', 'CNY', 'USD', 'EUR'].includes(currency) || rows.some((row) => row.currency !== currency))
     return {
       rows,
@@ -122,9 +135,19 @@ export function holdingAllocation(holdings: Holding[]) {
 
 // Внешняя надбавка или скидка считается только от явно заданной базы;
 // неизвестная ставка никогда не становится нулевой.
-export function externalExpenses({ currency, entry, exit, period = null }) {
+export function externalExpenses({
+  currency,
+  entry,
+  exit,
+  period = null,
+}: {
+  currency: string;
+  entry?: Expense | null;
+  exit?: Expense | null;
+  period?: { from: string; to: string } | null;
+}) {
   if (!['RUB', 'CNY', 'USD', 'EUR'].includes(currency)) throw new TypeError('Уточните валюту расходов');
-  const validDate = (value) => {
+  const validDate = (value: unknown) => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(value);
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
@@ -139,7 +162,7 @@ export function externalExpenses({ currency, entry, exit, period = null }) {
       period.from > period.to)
   )
     throw new TypeError('Уточните даты начала и окончания периода');
-  const cost = (item, name) => {
+  const cost = (item: Expense | null | undefined, name: string) => {
     if (item == null) return { base: null, ratePercent: null, result: null, source: null, asOf: null };
     if (typeof item !== 'object' || Array.isArray(item)) throw new TypeError(`Некорректные данные: ${name}`);
     if (item.base != null) amountValue(item.base);
@@ -155,11 +178,10 @@ export function externalExpenses({ currency, entry, exit, period = null }) {
     if (asOf !== null) {
       if (!validDate(asOf)) throw new TypeError('Некорректная дата расходов');
     }
-    const result =
-      item.base == null || item.ratePercent == null || source == null
-        ? null
-        : money((item.base * item.ratePercent) / 100);
-    return { base: item.base ?? null, ratePercent: item.ratePercent ?? null, result, source: source ?? null, asOf };
+    const { base, ratePercent } = item;
+    if (base == null || ratePercent == null || source == null)
+      return { base: base ?? null, ratePercent: ratePercent ?? null, result: null, source: source ?? null, asOf };
+    return { base, ratePercent, result: money((base * ratePercent) / 100), source, asOf };
   };
   const entryCost = cost(entry, 'надбавка');
   const exitCost = cost(exit, 'скидка');
@@ -194,9 +216,9 @@ export function historicalWindows(amount: number, observations: { month: string;
   const windows = [];
   for (let start = 0; start + months <= rows.length; start++) {
     const segment = rows.slice(start, start + months);
-    if (segment.at(-1).index - segment[0].index !== months - 1) continue;
+    if (segment[months - 1].index - segment[0].index !== months - 1) continue;
     const raw = segment.reduce((value, row) => value * (1 + row.percent / 100), amount);
-    windows.push({ from: segment[0].month, to: segment.at(-1).month, raw });
+    windows.push({ from: segment[0].month, to: segment[months - 1].month, raw });
   }
   if (!windows.length)
     return { count: 0, windows: [], limitation: 'Недостаточно непрерывной истории для выбранного срока.' };
@@ -208,7 +230,7 @@ export function historicalWindows(amount: number, observations: { month: string;
     windows: windows.map(({ from, to, raw }) => ({ from, to, result: money(raw) })),
     min: money(sorted[0]),
     median: money(median),
-    max: money(sorted.at(-1)),
+    max: money(sorted[sorted.length - 1]),
     losses: windows.filter((w) => w.raw < amount).length,
     limitation:
       'Прошлая частота убытков не является вероятностью будущих убытков; месячные данные не показывают внутримесячную динамику.',
@@ -217,7 +239,7 @@ export function historicalWindows(amount: number, observations: { month: string;
 
 // Использует только нормализованную свежую карточку; отсутствующие месяцы
 // разрывают историю и никогда не заменяются нулевой доходностью.
-export function fundHistoricalWindows(details, amount, months) {
+export function fundHistoricalWindows(details: FundDetails, amount: number, months: number) {
   if (
     !details ||
     !Array.isArray(details.monthlySeries) ||
@@ -227,9 +249,9 @@ export function fundHistoricalWindows(details, amount, months) {
   ) {
     throw new TypeError('Нужны проверенные подробности фонда');
   }
-  const observations = details.monthlySeries
-    .filter((row) => row.fund !== null)
-    .map((row) => ({ month: row.month, percent: finite(row.fund, 'месячная доходность') * 100 }));
+  const observations = details.monthlySeries.flatMap(({ month, fund }) =>
+    fund === null ? [] : [{ month, percent: finite(fund, 'месячная доходность') * 100 }],
+  );
   const result = historicalWindows(amount, observations, months);
   return {
     ...result,
@@ -239,7 +261,9 @@ export function fundHistoricalWindows(details, amount, months) {
     currency: 'RUB',
     months,
     observations: observations.length,
-    coverage: observations.length ? { from: observations[0].month, to: observations.at(-1).month } : null,
+    coverage: observations.length
+      ? { from: observations[0].month, to: observations[observations.length - 1].month }
+      : null,
     payoutLimitation:
       'Полнота выплат в месячной истории не подтверждена; результат не является расчётом денежных выплат.',
     expenses: 'Налоги и внешние расходы неизвестны и не учтены; расходы внутри доходности повторно не вычитаются.',

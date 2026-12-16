@@ -3,14 +3,15 @@ import { clearModelCache } from '../../src/runtime/model-cache.ts';
 
 const model = 'https://huggingface.co/example/qwen/resolve/' + 'a'.repeat(40) + '/';
 const record = { model, model_lib: 'chrome-extension://example/qwen.wasm' };
-function fixture(urls, stuck = false) {
+function fixture(urls: string[], stuck = false) {
   const cache = {
-    keys: async () => urls.map((url) => ({ url })),
-    delete: async (req) => {
+    keys: async () => urls.map((url) => new Request(url)),
+    delete: async (req: { url: string }) => {
       if (!stuck) urls.splice(urls.indexOf(req.url), 1);
+      return !stuck;
     },
   };
-  return { has: async (name) => name === 'webllm/model', open: async () => cache };
+  return { has: async (name: string) => name === 'webllm/model', open: async () => cache };
 }
 test('удаление без сети не требует полного индекса и сохраняет другие ревизии', async () => {
   for (const index of [[], [model + 'tensor-cache.json']]) {

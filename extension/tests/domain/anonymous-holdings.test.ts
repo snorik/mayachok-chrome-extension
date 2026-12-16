@@ -3,6 +3,7 @@ import { parseAnonymousHoldings, describeAnonymousHoldings } from '../../src/dom
 
 test('две неназванные суммы дают только условные доли при неизвестной валюте', () => {
   const holdings = parseAnonymousHoldings('В одном фонде 100 тысяч, в другом 200 тысяч');
+  expect.assert(holdings);
   const text = describeAnonymousHoldings(holdings);
   expect(text).toContain('Если обе суммы указаны в одной валюте');
   expect(text).toContain('300 000');
@@ -13,6 +14,7 @@ test('две неназванные суммы дают только услов�
 
 test('разные валюты не складываются; лишние действия и некорректные суммы не разбираются', () => {
   const mixed = parseAnonymousHoldings('В одном фонде 100 тысяч рублей, в другом 200 тысяч юаней');
+  expect.assert(mixed);
   expect(describeAnonymousHoldings(mixed)).toContain('Валюты различаются');
   expect(parseAnonymousHoldings('В одном фонде 100 тысяч, в другом 200 тысяч и подбери третий')).toBeNull();
   expect(parseAnonymousHoldings('В одном фонде -100 тысяч, в другом 200 тысяч')).toBeNull();

@@ -29,9 +29,13 @@ bun run build
 
 Для автоматической пересборки запустите `bun run dev` в папке `extension`. После пересборки обновите расширение в Chrome. Для Vitest требуется Node.js (в этом проекте проверено с Node.js 26). Команда `bun run test` запускает Vitest из локальных зависимостей.
 
-Проверка типов исходников и тесты из корня проекта:
+Команда `typecheck` запускает TypeScript в строгом режиме для `extension/src`, `extension/tests` и `vite.config.ts`. Oxlint запрещает явный `any`, `@ts-ignore`, `@ts-expect-error` и `@ts-nocheck`.
+
+Из корня проекта можно проверить форматирование, запустить линтер, проверку типов и тесты. Чтобы применить форматирование Oxfmt, выполните `bun run --cwd extension format`.
 
 ```sh
+bun run --cwd extension format:check
+bun run --cwd extension lint
 bun run --cwd extension typecheck && bun run --cwd extension test
 ```
 

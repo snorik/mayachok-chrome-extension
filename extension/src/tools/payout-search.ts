@@ -1,3 +1,5 @@
+import type { SiteRequest } from '../browser/site-operation';
+import type { Fund } from '../domain/fund';
 import { queryFunds } from '../domain/fund-query.ts';
 import { fetchFundDetails } from '../browser/fund-details.ts';
 import { describePayoutTerms } from './fund-details-tool.ts';
@@ -23,7 +25,7 @@ export const payoutSearchTool = {
   },
 };
 
-export function validatePayoutSearch(params, question) {
+export function validatePayoutSearch(params: { query: string }, question: string) {
   if (
     !params ||
     Object.keys(params).join(',') !== 'query' ||
@@ -41,7 +43,12 @@ export function validatePayoutSearch(params, question) {
   return params;
 }
 
-export async function searchPayoutTerms(context, catalog, query, fetchDetails = fetchFundDetails) {
+export async function searchPayoutTerms(
+  context: SiteRequest,
+  catalog: Fund[],
+  query: string,
+  fetchDetails = fetchFundDetails,
+) {
   const matches = queryFunds(catalog, { query }).funds;
   const selected = matches.slice(0, LIMIT);
   const details = [];
@@ -76,7 +83,7 @@ export async function searchPayoutTerms(context, catalog, query, fetchDetails = 
   };
 }
 
-export function describePayoutSearch(result) {
+export function describePayoutSearch(result: Awaited<ReturnType<typeof searchPayoutTerms>>) {
   const summary = `Найдено в каталоге: ${result.matched}; проверено карточек: ${result.attempted - result.failed} из ${result.attempted}; не удалось загрузить: ${result.failed}. ${result.matched > result.attempted ? `Проверены только первые ${result.attempted} по названию; остальные ${result.matched - result.attempted} не проверены, список неполон.` : ''} Выплаты не предусмотрены у ${result.noCount} проверенных фондов. Условия не распознаны или отсутствуют у ${result.uncertain} проверенных фондов.`;
   const single = result.matched === 1 && result.checked?.length === 1 ? result.checked : null;
   const rows = (single || result.scheduled).map((d) => `${d.name}\n${describePayoutTerms(d)}`);

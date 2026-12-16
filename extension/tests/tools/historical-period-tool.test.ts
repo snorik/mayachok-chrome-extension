@@ -1,19 +1,15 @@
+import { makeDetails } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import { validateHistoricalPeriod, describeHistoricalPeriod } from '../../src/tools/historical-period-tool.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 
 const params = { query: 'LQDT', amount: 100000, from_month: '2025-01', to_month: '2025-02' };
 const question = 'Что было бы с 100 000 рублей в LQDT с 2025-01 по 2025-02?';
-const details = {
-  id: 1,
-  name: 'Фонд',
-  url: 'https://finmayak.com/funds/1',
-  monthlySeries: [
-    { month: '2025-01', fund: 0.1 },
-    { month: '2025-02', fund: -0.1 },
-    { month: '2025-03', fund: null },
-  ],
-};
+const details = makeDetails(1, 'Фонд', [
+  { month: '2025-01', fund: 0.1 },
+  { month: '2025-02', fund: -0.1 },
+  { month: '2025-03', fund: null },
+]);
 
 test('период и сумма подтверждаются запросом', () => {
   expect(validateHistoricalPeriod(params, question)).toEqual(params);

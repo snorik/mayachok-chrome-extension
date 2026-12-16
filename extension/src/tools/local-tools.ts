@@ -1,7 +1,8 @@
+import type { Holding } from '../dialogue/preferences';
 import { normalizeRateSigns, holdingAllocation, regularBalance, withholding } from '../domain/calculations.ts';
 
 // Модель выбирает действие. Числа извлекаются только из самой реплики.
-export function action(name, description) {
+export function action(name: string, description: string) {
   return {
     type: 'function',
     function: {
@@ -16,10 +17,10 @@ export const cashTool = action(
   'cash_flow',
   'Регулярные ежемесячные взносы или снятия с капитализацией либо условное удержание с заданной базы.',
 );
-const fmt = (n) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-const number = (s) => Number(s.replace(/\s/g, '').replace(',', '.'));
+const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+const number = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.'));
 
-export function requestsAllocation(question) {
+export function requestsAllocation(question: string) {
   return (
     /дол[ияюье]|распределени|веса/iu.test(question) &&
     /портфел|позици|вложени|моих фонд/iu.test(question) &&
@@ -27,7 +28,7 @@ export function requestsAllocation(question) {
   );
 }
 
-export function allocation(question, holdings) {
+export function allocation(question: string, holdings: Holding[] | undefined) {
   if (!requestsAllocation(question)) throw new Error('Уточните запрос о долях портфеля.');
   if (!holdings?.length) return 'Для расчёта долей укажите названия фондов, суммы и валюты вложений.';
   const r = holdingAllocation(holdings);
@@ -44,7 +45,7 @@ export function allocation(question, holdings) {
   );
 }
 
-export function cashFlow(question) {
+export function cashFlow(question: string) {
   const q = normalizeRateSigns(question)
     .trim()
     .replace(/^(?:рассчитай|посчитай)(?:те)?\s+/iu, '')

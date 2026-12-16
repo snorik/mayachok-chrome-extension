@@ -1,5 +1,5 @@
 // WebLLM 0.2.89 reports independent progress for fetching, cache loading and shaders.
-export function webLlmProgress(item) {
+export function webLlmProgress(item: { text: string; progress: number }): import('./state').ModelProgress {
   const text = typeof item?.text === 'string' ? item.text : '';
   const stage = text.startsWith('Fetching param cache')
     ? 'fetch'

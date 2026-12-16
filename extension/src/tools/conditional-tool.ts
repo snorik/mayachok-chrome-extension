@@ -20,7 +20,7 @@ export const conditionalTool = {
   },
 };
 
-export function calculateConditionalCall(params, question) {
+export function calculateConditionalCall(params: Record<string, number>, question: string) {
   if (!params || Object.keys(params).sort().join(',') !== 'amount,months,rate_percent' || typeof question !== 'string')
     throw new Error('Уточните сумму, срок и условную доходность.');
   // Однозначное подтверждение каждого числа и явно указанные допущения.
@@ -33,7 +33,7 @@ export function calculateConditionalCall(params, question) {
       Number(match[1].replace(',', '.')),
     ),
   );
-  const periods = new Set();
+  const periods = new Set<number>();
   for (const match of normalizeNumbers(question).matchAll(
     /(?:за|на)\s+(?:(\d+)\s*)?(год(?:а)?|лет|месяц[аев]*)(?![а-яё])/gu,
   )) {
@@ -70,7 +70,7 @@ export function calculateConditionalCall(params, question) {
     noContributions: true,
     noAdditionalCosts: true,
   });
-  const fmt = (number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const fmt = (number: number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const currency = /руб|₽|\bRUB\b/iu.test(question)
     ? 'Валюта расчёта — рубли.'
     : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.';
@@ -78,7 +78,7 @@ export function calculateConditionalCall(params, question) {
 }
 
 // Только самостоятельный ответ на уточнение, без нового вопроса о фонде.
-export function isConditionalFollowup(text) {
+export function isConditionalFollowup(text: string) {
   return (
     typeof text === 'string' &&
     /^(?:(?:да|нет)[,\s]+)?без\s+(?:пополнений(?:(?:\s+и\s+|,\s*)(?:без\s+)?(?:дополнительных\s+)?расходов)?|(?:дополнительных\s+)?расходов(?:(?:\s+и\s+|,\s*)(?:без\s+)?пополнений)?)[.!]*$/iu.test(

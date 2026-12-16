@@ -1,15 +1,17 @@
+import { makeFund } from '../fixtures/fund';
 import assert from 'node:assert/strict';
 import { queryFunds, describeFund, checkFundQueryEvidence } from '../../src/domain/fund-query.ts';
-const f = (id, name, group, date, ret, fee) => ({
-  id,
-  name,
-  group,
-  returnsAsOf: date,
-  return1y: ret,
-  actualFeePercent: fee,
-  ticker: id === 1 ? 'LQDT' : null,
-  url: `https://finmayak.com/funds/${id}`,
-});
+const f = (id: number, name: string, group: string, date: string | null, ret: number, fee: number | null) =>
+  makeFund({
+    id,
+    name,
+    group,
+    returnsAsOf: date,
+    return1y: ret,
+    actualFeePercent: fee,
+    ticker: id === 1 ? 'LQDT' : null,
+    url: `https://finmayak.com/funds/${id}`,
+  });
 const data = [
   f(1, 'Ликвидность', 'Фонд денежного рынка — RUB', '2026-12-01', 0.15, 0.2),
   f(2, 'Альфа', 'Фонд денежного рынка — RUB', '2026-12-01', 0.18, null),
@@ -65,14 +67,17 @@ test('неточные совпадения отделены от расчёто
   assert.deepEqual(approximateNames(data, 'LQDD'), []);
   assert.deepEqual(queryFunds(data, { query: 'Ликвиднсоть' }).funds, []);
   const topic = searchTopic('Есть что-нибудь связанное с золотом?');
+  assert.ok(topic);
   assert.deepEqual(
-    topicMatches([{ name: 'Фонд Золото' }, { name: 'Gold' }, { name: 'Акции' }], topic).map((f) => f.name),
+    topicMatches([{ name: 'Фонд Золото' }, { name: 'Gold' }, { name: 'Акции' }].map(makeFund), topic).map(
+      (f) => f.name,
+    ),
     ['Фонд Золото', 'Gold'],
   );
   assert.equal(searchTopic('Покажи всё кроме золота'), null);
 });
 test('меньшие расходы сравниваются внутри одной группы по свежим значениям', () => {
-  assert.deepEqual(lowerFeeAlternatives(data, [{ ...data[0], actualFeePercent: 0 }]), [data[2]]);
+  assert.deepEqual(lowerFeeAlternatives(data, [makeFund({ ...data[0], actualFeePercent: 0 })]), [data[2]]);
   assert.equal(lowerFeeAlternatives(data, [data[1]]), null);
   assert.equal(lowerFeeAlternatives(data, [data[0], data[3]]), null);
   assert.equal(lowerFeeAlternatives(data, [{ id: 999 }]), null);

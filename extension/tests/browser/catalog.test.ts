@@ -1,10 +1,19 @@
-import { test } from 'vitest';
+import { test, vi, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 import { fetchCatalog } from '../../src/browser/catalog.ts';
 
 test('catalog', async () => {
-  const record = (id, fields = {}) => ({ id, full_name: `Фонд ${id}`, ...fields });
-  const page = (current, data) => ({ current_page: current, last_page: 2, per_page: 1, total: 2, data });
+  const record = (id: number, fields = {}) => ({ id, full_name: `Фонд ${id}`, ...fields });
+  const page = (current: number, data: unknown[]) => ({
+    current_page: current,
+    last_page: 2,
+    per_page: 1,
+    total: 2,
+    data,
+  });
   const initial = {
     component: 'funds/index',
     version: 'v1',
@@ -20,13 +29,17 @@ test('catalog', async () => {
       ]),
     },
   };
-  globalThis.DOMParser = class {
-    parseFromString(text) {
-      return { querySelector: () => ({ textContent: text }) };
-    }
-  };
-  const response = (value) => ({ ok: true, text: async () => JSON.stringify(value), json: async () => value });
-  const createFetch = (second) => async (url) => (url.endsWith('/funds') ? response(initial) : response(second));
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString(text: string) {
+        return { querySelector: () => ({ textContent: text }) };
+      }
+    },
+  );
+  const response = (value: unknown) => Response.json(value);
+  const createFetch = (second: unknown) => async (url: string) =>
+    url.endsWith('/funds') ? response(initial) : response(second);
   const second = { component: 'funds/index', version: 'v1', props: { funds: page(2, [record(2)]) } };
   let checks = 0;
   const result = await fetchCatalog({
@@ -81,7 +94,7 @@ test('catalog', async () => {
     /изменился/,
   );
   await assert.rejects(
-    () => fetchCatalog({ fetchPage: async () => ({ ok: false }), ensureSite: async () => {} }),
+    () => fetchCatalog({ fetchPage: async () => new Response(null, { status: 500 }), ensureSite: async () => {} }),
     /недоступен/,
   );
   await assert.rejects(

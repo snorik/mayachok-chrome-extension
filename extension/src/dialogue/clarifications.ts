@@ -1,6 +1,6 @@
 import { hasLossEvidence } from './preferences.ts';
 
-const labels = {
+const labels: Record<string, string> = {
   goal: 'цель',
   amount: 'сумму',
   currency: 'валюту будущих трат',
@@ -18,7 +18,7 @@ const labels = {
   'holdings.amount': 'сумму имеющегося вложения',
   'holdings.currency': 'валюту имеющегося вложения',
 };
-export function describeClarifications(fields, question = null) {
+export function describeClarifications(fields: string[] | undefined, question: string | null = null) {
   if (!Array.isArray(fields) || !fields.length) return '';
   // Не спрашиваем о темах, которых пользователь явно не затрагивал:
   // модель может ошибочно добавить необязательное поле в вызов инструмента.

@@ -2,7 +2,7 @@ import { GROUPS } from '../domain/groups.ts';
 import { preferenceProperties, decodePreference } from './preferences.ts';
 export { GROUPS } from '../domain/groups.ts';
 export { validPreferences, nextStep } from './preferences.ts';
-const allowed = { group: Object.keys(GROUPS) };
+const allowed: Record<string, string[]> = { group: Object.keys(GROUPS) };
 export const tool = {
   type: 'function',
   function: {
@@ -63,7 +63,7 @@ export const getFundDetailsTool = {
 
 // Шаблон может начать <think> до возвращаемого продолжения даже при
 // enable_thinking=false. Рассуждение не исполняется и не показывается.
-export function withoutThinking(text) {
+export function withoutThinking(text: string) {
   if (typeof text !== 'string') return text;
   const end = text.indexOf('</think>');
   if (end < 0) return text;
@@ -71,7 +71,30 @@ export function withoutThinking(text) {
   if (/<\/?(?:think|tool_call|function|parameter)(?:[=>\s]|$)/i.test(thought.replace(/^\s*<think>/, ''))) return text;
   return text.slice(end + '</think>'.length);
 }
-export function parseToolCall(text) {
+type ToolParameters = {
+  cash_flow: Record<string, never>;
+  holding_allocation: Record<string, never>;
+  research_site: Record<string, never>;
+  get_fund_groups: Record<string, never>;
+  update_preferences: import('./preferences').PreferencePatch;
+  get_funds: { group?: keyof typeof GROUPS; group_name?: string; sort?: string; query?: string };
+  get_fund_details: { query: string };
+  get_company_details: { query: string };
+  search_payout_terms: { query: string };
+  explain_fund_term: { topic: string };
+  get_market_summary: { topic: 'size' | 'fees' };
+  compare_named_funds: { first_query: string; second_query: string; third_query?: string };
+  compare_fund_holdings: ToolParameters['compare_named_funds'];
+  calculate_conditional: { amount: number; months: number; rate_percent: number };
+  historical_windows: { amount: number; months: number; query: string };
+  calculate_historical_period: { amount: number; from_month: string; to_month: string; query: string };
+  calculate_sequence: { amount: number; rates_percent: number[] };
+  calculate_external_expenses: Partial<
+    Record<'entry_base' | 'entry_rate_percent' | 'exit_base' | 'exit_rate_percent', number>
+  >;
+};
+export type ToolCall = { [K in keyof ToolParameters]: { name: K; params: ToolParameters[K] } }[keyof ToolParameters];
+export function parseToolCall(text: string): ToolCall {
   if (typeof text !== 'string') throw new Error('Вызов инструмента отсутствует');
   text = withoutThinking(text);
   const outer =
@@ -118,7 +141,7 @@ export function parseToolCall(text) {
       continue;
     }
     if (name === 'calculate_sequence' && key === 'rates_percent') {
-      let rates;
+      let rates: unknown;
       try {
         rates = JSON.parse(value);
       } catch {
@@ -128,7 +151,7 @@ export function parseToolCall(text) {
         !Array.isArray(rates) ||
         rates.length < 2 ||
         rates.length > 24 ||
-        rates.some((rate) => typeof rate !== 'number' || !Number.isFinite(rate))
+        rates.some((rate: unknown) => typeof rate !== 'number' || !Number.isFinite(rate))
       )
         throw new Error('Некорректные аргументы инструмента');
       params[key] = rates;
@@ -227,11 +250,12 @@ export function parseToolCall(text) {
     throw new Error('Нужно уточнить фонды');
   if (name === 'get_fund_groups' && Object.keys(params).length) throw new Error('Некорректные аргументы инструмента');
   if (name === 'update_preferences' && !Object.keys(params).length) throw new Error('Нет предпочтений для сохранения');
-  return { name, params };
+  // Выше проверены допустимые ключи, значения и обязательные поля каждого вызова.
+  return { name, params } as ToolCall;
 }
 // Весь план разбирается до исполнения: посторонний текст, неполный или
 // неизвестный вызов отклоняет последовательность целиком.
-export function parseToolCalls(text) {
+export function parseToolCalls(text: string) {
   if (typeof text !== 'string') throw new Error('Вызов инструмента отсутствует');
   let rest = withoutThinking(text).trim();
   const calls = [];
@@ -245,12 +269,12 @@ export function parseToolCalls(text) {
   return calls;
 }
 // Имя функции из вызова без проверки принадлежности: нужно для нейтрального статуса неизвестного инструмента.
-export function calledName(text) {
+export function calledName(text: string) {
   if (typeof text !== 'string') return null;
   text = withoutThinking(text);
   return /^\s*<tool_call>\s*<function=([A-Za-z0-9_]+)>/.exec(text)?.[1] || null;
 }
-export function parseCall(text) {
+export function parseCall(text: string) {
   const call = parseToolCall(text);
   if (call.name !== 'update_preferences') throw new Error('Некорректный вызов инструмента');
   return call.params;

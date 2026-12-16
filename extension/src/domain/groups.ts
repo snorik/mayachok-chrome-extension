@@ -16,4 +16,6 @@ export const GROUPS = {
   mixed_aggressive: 'Смешанные фонды — агрессивные',
   metals: 'Товарный фонд',
 };
-export const isComparableGroup = (group) => Object.values(GROUPS).includes(group);
+export const isGroupKey = (key: string): key is keyof typeof GROUPS => Object.hasOwn(GROUPS, key);
+export const isComparableGroup = (group: unknown): group is string =>
+  typeof group === 'string' && Object.values(GROUPS).includes(group);

@@ -1,63 +1,64 @@
-import { test } from 'vitest';
+import { test, vi, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
 
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 test('остановка генерации освобождает worker и разрешает повторную подготовку', async () => {
-  const listeners = [];
-  const workers = [];
-  const published = [];
-  globalThis.Worker = class {
+  type Reply = { error?: string; result?: { phase: string; error?: string } | boolean };
+  type Listener = (
+    message: { target: string; action: string },
+    sender: { id: string },
+    respond: (reply: Reply) => void,
+  ) => void;
+  const listeners: Listener[] = [];
+  const workers: FakeWorker[] = [];
+  const published: { state: { error?: string } }[] = [];
+  class FakeWorker {
+    last?: { action: string; id: number };
+    terminated = false;
+    onmessage?: (event: { data: { id: number; result: { phase: string } } }) => void;
     constructor() {
       workers.push(this);
     }
-    postMessage(data) {
+    postMessage(data: { action: string; id: number }) {
       this.last = data;
     }
     terminate() {
       this.terminated = true;
     }
-  };
-  globalThis.chrome = {
+  }
+  vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('chrome', {
     runtime: {
       id: 'test',
-      onMessage: { addListener: (fn) => listeners.push(fn) },
-      sendMessage: async (msg) => published.push(msg),
+      onMessage: { addListener: (fn: Listener) => listeners.push(fn) },
+      sendMessage: async (msg: (typeof published)[number]) => published.push(msg),
     },
-  };
+  });
   await import('../../src/runtime/runtime.ts');
-  const send = (action, extra = {}) =>
-    new Promise((resolve) => listeners[0]({ target: 'model-runtime', action, ...extra }, { id: 'test' }, resolve));
+  const send = (action: string, extra = {}) =>
+    new Promise<Reply>((resolve) =>
+      listeners[0]({ target: 'model-runtime', action, ...extra }, { id: 'test' }, resolve),
+    );
   const generating = send('generate');
-  assert.equal(workers[0].last.action, 'generate');
+  assert.equal(workers[0].last?.action, 'generate');
   assert.deepEqual(await send('cancel'), { result: true });
-  assert.match((await generating).error, /остановлена/);
+  assert.match((await generating).error ?? '', /остановлена/);
   assert.equal(workers[0].terminated, true);
   assert.equal(workers.length, 2);
-  assert.equal((await send('state')).result.error, 'interrupted');
-  assert.equal(published.at(-1).state.error, 'interrupted');
+  assert.deepEqual((await send('state')).result, { phase: 'error', error: 'interrupted' });
+  assert.equal(published.at(-1)?.state.error, 'interrupted');
   const retry = send('prepare', { retry: true });
-  assert.equal(workers[1].last.action, 'prepare');
+  assert.equal(workers[1].last?.action, 'prepare');
+  assert.ok(workers[1].onmessage && workers[1].last);
   workers[1].onmessage({ data: { id: workers[1].last.id, result: { phase: 'starting' } } });
-  assert.equal((await retry).result.phase, 'starting');
-  const nativeTimeout = globalThis.setTimeout;
-  let expire;
-  globalThis.setTimeout = (fn, ms, ...args) => {
-    if (ms === 120000) {
-      expire = fn;
-      return {};
-    }
-    return nativeTimeout(fn, ms, ...args);
-  };
-  let slow;
-  try {
-    slow = send('generate');
-  } finally {
-    globalThis.setTimeout = nativeTimeout;
-  }
-  assert.equal(typeof expire, 'function');
-  expire();
-  assert.match((await slow).error, /превышено время ожидания/);
+  assert.deepEqual((await retry).result, { phase: 'starting' });
+  vi.useFakeTimers();
+  const slow = send('generate');
+  vi.advanceTimersByTime(120000);
+  assert.match((await slow).error ?? '', /превышено время ожидания/);
   assert.equal(workers[1].terminated, true);
-  assert.equal((await send('state')).result.error, 'interrupted');
-  delete globalThis.Worker;
-  delete globalThis.chrome;
+  assert.deepEqual((await send('state')).result, { phase: 'error', error: 'interrupted' });
 });

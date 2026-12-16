@@ -29,3 +29,5 @@ export interface Fund {
   strategyTags: string[];
   sourceFields: Record<string, unknown>;
 }
+export type FundReference = Pick<Fund, 'id' | 'url' | 'name'> &
+  Partial<Pick<Fund, 'ticker' | 'isin' | 'actualFeePercent' | 'return1y'>>;

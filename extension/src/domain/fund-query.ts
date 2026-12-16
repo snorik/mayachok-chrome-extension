@@ -1,6 +1,10 @@
-import { GROUPS, isComparableGroup } from './groups.ts';
+import type { Fund } from './fund';
+import { isGroupKey, isComparableGroup } from './groups.ts';
 import { checkPreferenceEvidence } from '../dialogue/preferences.ts';
-const METRICS = {
+const METRICS: Record<
+  string,
+  ['return1y' | 'return2y' | 'return3y' | 'return4y' | 'actualFeePercent' | 'nav', number]
+> = {
   return_1y_desc: ['return1y', -1],
   return_2y_desc: ['return2y', -1],
   return_3y_desc: ['return3y', -1],
@@ -8,18 +12,21 @@ const METRICS = {
   fee_asc: ['actualFeePercent', 1],
   nav_desc: ['nav', -1],
 };
-const clean = (value) =>
+const clean = (value: unknown) =>
   String(value ?? '')
     .normalize('NFKC')
     .toLocaleLowerCase('ru')
     .replace(/ё/g, 'е')
     .trim();
 
-export function checkFundQueryEvidence(params, question) {
+export function checkFundQueryEvidence(
+  params: Partial<Record<'query' | 'group_name' | 'group' | 'sort', string>>,
+  question: string,
+) {
   if (!params || typeof question !== 'string') throw new Error('Уточните параметры поиска фондов.');
   if (params.group && params.group_name) throw new Error('Уточните одну группу для поиска фондов.');
   if (params.group) {
-    if (!Object.hasOwn(GROUPS, params.group)) throw new Error('Уточните группу для поиска фондов.');
+    if (!isGroupKey(params.group)) throw new Error('Уточните группу для поиска фондов.');
     if (
       ['money_rub', 'money_cny'].includes(params.group) &&
       /руб|₽|\bRUB\b/iu.test(question) &&
@@ -37,7 +44,7 @@ export function checkFundQueryEvidence(params, question) {
   ];
   if (tickers.length > 1 || (tickers.length === 1 && clean(params.query) !== clean(tickers[0])))
     throw new Error('Уточните все названные фонды для поиска.');
-  for (const key of ['query', 'group_name']) {
+  for (const key of ['query', 'group_name'] as const) {
     if (
       params[key] != null &&
       (typeof params[key] !== 'string' || !clean(params[key]) || !clean(question).includes(clean(params[key])))
@@ -50,7 +57,7 @@ export function checkFundQueryEvidence(params, question) {
     !/(?:сортир|выше|ниже|меньш|больш|дорог|деш[её]в|рейтинг|топ|лучш|высок|низк)/iu.test(question)
   )
     throw new Error('Уточните, нужно ли сортировать фонды по показателю.');
-  const sortEvidence = {
+  const sortEvidence: Record<string, RegExp> = {
     return_1y_desc: /год|1\s*(?:г|лет)/iu,
     return_2y_desc: /два|двух|2\s*(?:г|лет)/iu,
     return_3y_desc: /три|тр[её]х|3\s*(?:г|лет)/iu,
@@ -69,10 +76,10 @@ export function checkFundQueryEvidence(params, question) {
 }
 
 export function queryFunds(
-  funds,
-  { group, query, sort = 'name' }: { group?: string; query?: string; sort?: string } = {},
+  funds: Fund[],
+  { group, query, sort = 'name' }: { group?: string | null; query?: string; sort?: string } = {},
 ) {
-  if (!Array.isArray(funds) || (sort !== 'name' && !METRICS[sort]))
+  if (!Array.isArray(funds) || (sort !== 'name' && !Object.hasOwn(METRICS, sort)))
     throw new Error('Не удалось обработать параметры поиска.');
   const term = clean(query);
   let matches = funds.filter(
@@ -81,7 +88,7 @@ export function queryFunds(
       (!term || [fund.name, fund.ticker, fund.isin, fund.manager].some((value) => clean(value).includes(term))),
   );
   const matched = matches.length;
-  let asOf = null;
+  let asOf: string | null = null;
   if (sort !== 'name' && matches.length) {
     const groups = new Set(matches.map((fund) => fund.group));
     if (groups.size !== 1 || groups.has(null) || !isComparableGroup([...groups][0]))
@@ -94,20 +101,20 @@ export function queryFunds(
       if (!asOf) throw new Error('Недостаточно данных о доходности на общую дату для сравнения.');
       matches = matches.filter((fund) => fund.returnsAsOf === asOf);
     }
-    matches.sort((a, b) => direction * (a[field] - b[field]) || a.name.localeCompare(b.name, 'ru') || a.id - b.id);
+    matches.sort((a, b) => direction * (a[field]! - b[field]!) || a.name.localeCompare(b.name, 'ru') || a.id - b.id);
   } else matches.sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id);
   return { funds: matches, matched, sort, asOf };
 }
 
-const percent = (value, fraction = false) =>
-  Number.isFinite(value)
+const percent = (value: number | null | undefined, fraction = false) =>
+  value != null && Number.isFinite(value)
     ? `${(value * (fraction ? 100 : 1)).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} %`
     : 'нет данных';
-export function describeFund(fund) {
-  const returns = [1, 2, 3, 4]
+export function describeFund(fund: Partial<Fund> & Pick<Fund, 'name' | 'url'>) {
+  const returns = ([1, 2, 3, 4] as const)
     .map((n) => `${n} ${n === 1 ? 'год' : 'года'}: ${percent(fund[`return${n}y`], true)}`)
     .join('; ');
-  const nav = Number.isFinite(fund.nav) ? `${fund.nav.toLocaleString('ru-RU')} ₽` : 'нет данных';
+  const nav = fund.nav != null && Number.isFinite(fund.nav) ? `${fund.nav.toLocaleString('ru-RU')} ₽` : 'нет данных';
   const fee = Number.isFinite(fund.actualFeePercent) ? `${percent(fund.actualFeePercent)} в год` : 'нет данных';
   const division =
     fund.ratingDivision === 'main'
@@ -119,7 +126,7 @@ export function describeFund(fund) {
 }
 
 // Поиск только по словам из запроса. Совпадение имени не доказывает состав активов.
-export function searchTopic(question) {
+export function searchTopic(question: string) {
   if (
     !/най|ищ|покаж|подска|быва|есть|связан|интерес|хоч|каки|подбер|подби|посмотр|что-нибудь|что-то/iu.test(question) ||
     /[a-z]{2,}|\d|(?<![а-яё])не\s+|кроме|без\s|сравн|выплат|доход|комисси|расход|риск|дешев|дорог|лучш|влож|портфел/iu.test(
@@ -134,13 +141,14 @@ export function searchTopic(question) {
     [/технолог[а-яё]*/iu, ['технолог', 'tech']],
     [/недвижимост[а-яё]*/iu, ['недвижимост', 'real estate']],
   ];
-  const topics = patterns.filter(([pattern]) => pattern.test(question));
-  if (topics.length !== 1) return null;
-  const [pattern, terms] = topics[0];
-  return { label: question.match(pattern)[0], terms };
+  const topics = patterns.flatMap(([pattern, terms]) => {
+    const match = question.match(pattern);
+    return match ? [{ label: match[0], terms }] : [];
+  });
+  return topics.length === 1 ? topics[0] : null;
 }
 
-export function topicMatches(catalog, topic) {
+export function topicMatches(catalog: Fund[], topic: NonNullable<ReturnType<typeof searchTopic>>) {
   return catalog.filter((f) =>
     topic.terms.some((term) => [f.name, ...(f.strategyTags || [])].some((value) => clean(value).includes(term))),
   );
@@ -148,10 +156,10 @@ export function topicMatches(catalog, topic) {
 
 // Неточное совпадение разрешено только для подсказок в поиске, не для
 // идентификации фонда в расчёте или для изменения портфеля.
-function similarWord(a, b) {
+function similarWord(a: string, b: string) {
   if (a === b) return true;
   if (Math.min(a.length, b.length) < 5) return false;
-  const stem = (word) =>
+  const stem = (word: string) =>
     word.replace(/(?:иями|ами|ями|ого|ому|ыми|ой|ом|ах|ов|ей|ия|ии|ию|ие|ий|ая|ые|ый|ое|ую|[аяоыиеу])$/u, '');
   if (stem(a) === stem(b)) return true;
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -164,7 +172,7 @@ function similarWord(a, b) {
   );
 }
 
-export function approximateNames(catalog, query) {
+export function approximateNames(catalog: Fund[], query: string) {
   const words = clean(query).match(/[а-я]{3,}/gu) || [];
   if (!words.length || /[a-z0-9]/iu.test(query) || words.length > 6) return [];
   return catalog.filter((f) => {
@@ -173,14 +181,23 @@ export function approximateNames(catalog, query) {
   });
 }
 
-export function lowerFeeAlternatives(catalog, previous) {
+export function lowerFeeAlternatives(catalog: Fund[], previous: Pick<Fund, 'id'>[]) {
   const originals = previous.map((item) => catalog.find((f) => f.id === item.id));
   const group = originals[0]?.group;
-  if (!isComparableGroup(group) || originals.some((f) => f?.group !== group || !Number.isFinite(f.actualFeePercent)))
-    return null;
-  const threshold = Math.min(...originals.map((f) => f.actualFeePercent));
+  if (!isComparableGroup(group)) return null;
+  let threshold = Infinity;
+  for (const fund of originals) {
+    if (fund?.group !== group || fund.actualFeePercent === null || !Number.isFinite(fund.actualFeePercent)) return null;
+    threshold = Math.min(threshold, fund.actualFeePercent);
+  }
   return queryFunds(
-    catalog.filter((f) => f.group === group && Number.isFinite(f.actualFeePercent) && f.actualFeePercent < threshold),
+    catalog.filter(
+      (f) =>
+        f.group === group &&
+        Number.isFinite(f.actualFeePercent) &&
+        f.actualFeePercent !== null &&
+        f.actualFeePercent < threshold,
+    ),
     { group, sort: 'fee_asc' },
   ).funds;
 }

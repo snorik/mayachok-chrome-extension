@@ -1,7 +1,8 @@
+import type { FundReference } from '../domain/fund';
 import { describeFund } from '../domain/fund-query.ts';
 
 // Only replace complete, deterministic descriptions produced from this response's data.
-export function splitFundCards(content, funds = [], extraDescriptions = []) {
+export function splitFundCards(content: string, funds: FundReference[] = [], extraDescriptions: string[] = []) {
   const descriptions = [...funds.map((fund) => describeFund(fund)), ...extraDescriptions].filter(
     (text) => typeof text === 'string' && text.length > 0,
   );

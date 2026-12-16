@@ -1,7 +1,10 @@
+import type { Preferences } from './preferences';
+import type { Fund, FundReference } from '../domain/fund';
+import type { ChatMessage } from '../application/context';
 import { numericEvidence, nextStep, GOAL_QUESTION, ACCESS_QUESTION, accessAnswers } from './preferences.ts';
 
 // Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
-export function simpleInvestmentAmount(question) {
+export function simpleInvestmentAmount(question: string) {
   if (
     typeof question !== 'string' ||
     !/^\s*(?:у\s+меня\s+(?:есть\s+)?)?\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?\s*(?:к|тыс(?:яч[а-яё]*)?\.?|млн\.?)?\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*[,;:.—-]?\s*(?:куда\s+(?:мне\s+)?(?:вложить|инвестировать)|что\s+(?:с\s+ними\s+)?делать)\s*[?!.,]*\s*$/iu.test(
@@ -15,7 +18,7 @@ export function simpleInvestmentAmount(question) {
 
 // Распознаём независимые части запроса в любом порядке. Вне этого набора
 // намерений оставляем планирование модели, чтобы не потерять другие действия.
-export function similarComparison(question) {
+export function similarComparison(question: string) {
   return (
     typeof question === 'string' &&
     /похож|аналог|сходн/iu.test(question) &&
@@ -25,7 +28,7 @@ export function similarComparison(question) {
   );
 }
 
-export function isCombinedFundResearch(question) {
+export function isCombinedFundResearch(question: string) {
   if (
     typeof question !== 'string' ||
     /[a-z]|выплат|состав|пересеч|не\s+(?:ищ|срав|счита)|доллар|евро|юан|[$€¥£]/iu.test(question)
@@ -42,11 +45,11 @@ export function isCombinedFundResearch(question) {
   return actions.every((action) => action.test(question)) && amounts.length === 1 && amounts[0] > 0;
 }
 
-export function validPendingFundResearch(value) {
+export function validPendingFundResearch(value: unknown) {
   return typeof value === 'string' && value.length <= 2000 && isCombinedFundResearch(value) ? value : null;
 }
 
-export function isAmbiguousFundOrdinal(question) {
+export function isAmbiguousFundOrdinal(question: string) {
   return (
     typeof question === 'string' &&
     /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))\s+фонд[а-яё]*/iu.test(
@@ -69,7 +72,7 @@ const cardTopics = new Set([
   'доходность',
   'звезды',
 ]);
-export function asksCardTopic(question) {
+export function asksCardTopic(question: string) {
   const subject = question
     .trim()
     .toLowerCase()
@@ -80,15 +83,19 @@ export function asksCardTopic(question) {
   return cardTopics.has(subject) || subject === 'звезд';
 }
 
-export function isFundPageTopicQuestion(question) {
+export function isFundPageTopicQuestion(question: string) {
   if (typeof question !== 'string') return false;
   return /^\s*(?:какие\s+расходы\s+(?:я\s+)?понесу|(?:а\s+)?если\s+(?:я\s+)?выйду\s+через\s+(?:\d+|один|одного|два|двух|две|три|тр[её]х|четыре|четыр[её]х|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|год(?:а)?|лет)|(?:я\s+)?хочу\s+получать\s+выплаты\s+от\s+(?:этого\s+)?фонда)\s*[?!.,]*\s*$/iu.test(
     question,
   );
 }
 
-export async function persistConversation(storage, { messages, ...context }) {
-  const history = messages.flatMap((message) => {
+type ConversationState = { messages: ChatMessage[]; [key: string]: unknown };
+export async function persistConversation(
+  storage: { set(state: ConversationState): Promise<void> },
+  { messages, ...context }: ConversationState,
+) {
+  const history = messages.flatMap<ChatMessage>((message) => {
     if (!message.transient) return [message];
     return message.persistentContent ? [{ role: 'assistant', content: message.persistentContent, verified: true }] : [];
   });
@@ -101,7 +108,18 @@ export async function persistConversation(storage, { messages, ...context }) {
 }
 
 // История задаёт тему. Подтверждение чисел и условий всегда идёт по новой реплике.
-export function dialoguePrompt(messages, question, context) {
+type PromptFund = Pick<FundReference, 'name' | 'ticker' | 'isin'>;
+export function dialoguePrompt(
+  messages: ChatMessage[],
+  question: string,
+  context: {
+    conditions: Preferences;
+    previousFunds?: PromptFund[];
+    pageFund?: PromptFund | null;
+    previousFundsCount?: number;
+    lastQuestion?: string | null;
+  },
+) {
   const turns = messages
     .slice(-8)
     .filter((m) => !m.transient && !m.funds?.length)
@@ -114,7 +132,7 @@ export function dialoguePrompt(messages, question, context) {
   return encode().length <= 4000 ? encode() : question;
 }
 
-export function referencedPositions(question, funds) {
+export function referencedPositions(question: string, funds: FundReference[]) {
   if (/[a-z]{2,}|\d/iu.test(question) || /месяц|год|квартал|мест[оае]|очеред|(?<![а-яё])раз(?![а-яё])/iu.test(question))
     return [];
   if (/четв[её]рт|пят(?:ый|ого)|последн/iu.test(question) && /перв|втор|трет/iu.test(question))
@@ -152,7 +170,7 @@ export function referencedPositions(question, funds) {
   });
 }
 
-export function resolvePositions(ids, catalog) {
+export function resolvePositions(ids: number[], catalog: Fund[]) {
   return ids.map((id) => {
     const fund = catalog.find((f) => f.id === id);
     if (!fund) throw new Error('Уточните название фонда. Его больше нет в каталоге.');
@@ -160,7 +178,7 @@ export function resolvePositions(ids, catalog) {
   });
 }
 
-export function checkedQuestion(candidate, pending) {
+export function checkedQuestion(candidate: unknown, pending: string) {
   if (
     !pending?.includes('?') ||
     typeof candidate !== 'string' ||
@@ -186,7 +204,7 @@ export function checkedQuestion(candidate, pending) {
   return candidate + pending.slice(pending.indexOf('?') + 1);
 }
 
-export function followupSize(action, question, count) {
+export function followupSize(action: string, question: string, count: number) {
   if (action === 'details' && count === 1 && /состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question))
     return 1;
   if (action === 'overlap' && [2, 3].includes(count) && /пересеч|общих эмитент|совпад/iu.test(question)) return count;
@@ -206,7 +224,7 @@ const goalAnswers = new Map([
   ['растить', 'растить капитал'],
 ]);
 
-export function contextualReply(input, last, preferences) {
+export function contextualReply(input: string, last: ChatMessage | null | undefined, preferences: Preferences) {
   const key = input
     .trim()
     .toLowerCase()
@@ -218,7 +236,7 @@ export function contextualReply(input, last, preferences) {
   return last.asked === GOAL_QUESTION ? (goalAnswers.get(key) ?? input) : input;
 }
 
-export function wantsExample(input, last, preferences) {
+export function wantsExample(input: string, last: ChatMessage | null | undefined, preferences: Preferences) {
   return (
     last?.role === 'assistant' &&
     !!last.asked &&
@@ -227,16 +245,16 @@ export function wantsExample(input, last, preferences) {
   );
 }
 
-export function previousListIds(input, messages, rejected) {
+export function previousListIds(input: string, messages: ChatMessage[], rejected: Set<number>) {
   if (
     !/^(?:вернись к списку|верн[её]мся к списку|(?:покажи|верни) (?:прежний |предыдущий )?список)[.!?]*$/iu.test(input)
   )
     return null;
-  const list = messages.findLast((m) => m.role === 'assistant' && m.funds?.length > 1);
+  const list = messages.findLast((m) => m.role === 'assistant' && (m.funds?.length ?? 0) > 1);
   return (list?.funds ?? []).map((f) => f.id).filter((id) => !rejected.has(id));
 }
 
-export function moneyMarketExample(input, last) {
+export function moneyMarketExample(input: string, last: ChatMessage | null | undefined) {
   const reply = input
     .toLowerCase()
     .replace(/[.!?]+$/u, '')

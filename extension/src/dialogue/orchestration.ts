@@ -1,3 +1,6 @@
+import { isStringArray } from '../validation';
+import type { ToolGenerator } from '../application/context';
+import type { Preferences } from './preferences';
 import { preferenceProperties, checkPreferenceEvidence } from './preferences.ts';
 import { withoutThinking, parseToolCall, getFundsTool, getFundDetailsTool } from './intent.ts';
 
@@ -18,20 +21,20 @@ export const actionTool = {
   },
 };
 
-export function parseActions(text) {
+export function parseActions(text: unknown): string[] {
   if (typeof text !== 'string') throw new Error('Не удалось определить действия. Уточните запрос.');
   const match =
     /^\s*<tool_call>\s*<function=choose_actions>\s*<parameter=actions>\s*([^<>]+?)\s*<\/parameter>\s*<\/function>\s*<\/tool_call>\s*$/.exec(
       withoutThinking(text),
     );
-  let actions;
+  let actions: unknown;
   try {
-    actions = JSON.parse(match?.[1]);
+    actions = JSON.parse(match?.[1] ?? '');
   } catch {
     throw new Error('Не удалось определить действия. Уточните запрос.');
   }
   if (
-    !Array.isArray(actions) ||
+    !isStringArray(actions) ||
     !actions.length ||
     actions.length > actionNames.length ||
     new Set(actions).size !== actions.length ||
@@ -41,13 +44,13 @@ export function parseActions(text) {
   return actions;
 }
 
-const preferenceGroups = {
+const preferenceGroups: Record<string, string[]> = {
   conditions: ['goal', 'horizon', 'horizon_months', 'amount', 'currency', 'liquidity', 'income_mode', 'group'],
   risk: ['risk', 'risk_loss_percent', 'risk_loss_amount', 'risk_loss_currency', 'hard_loss_limit'],
   holdings: ['holdings'],
 };
 
-export function preferenceToolFor(action) {
+export function preferenceToolFor(action: string) {
   const fields = preferenceGroups[action];
   if (!fields) throw new Error('Неизвестная группа условий.');
   return {
@@ -65,7 +68,7 @@ export function preferenceToolFor(action) {
 }
 
 // Проверка выбранной схемы дополняет общую проверку значений и их подтверждения.
-export function applyPreferenceCall(action, text, question, previous) {
+export function applyPreferenceCall(action: string, text: string, question: string, previous: Preferences) {
   const fields = preferenceGroups[action];
   if (!fields) throw new Error('Неизвестная группа условий.');
   const call = parseToolCall(text);
@@ -74,16 +77,25 @@ export function applyPreferenceCall(action, text, question, previous) {
   return checkPreferenceEvidence(call.params, question, previous);
 }
 
-const options = (tools) => ({
+const options = (tools: { function: { name: string } }[]) => ({
   tools,
   max_new_tokens: 512,
   do_sample: false,
   tokenizer_encode_kwargs: { enable_thinking: false },
 });
-const responseText = (response) => response?.[0]?.generated_text?.at(-1)?.content;
+const responseText = (response: { generated_text: { content: string }[] }[]) =>
+  response?.[0]?.generated_text?.at(-1)?.content ?? '';
 
 // На каждом шаге модель видит только небольшую схему; отклонённое действие не выполняется.
-export async function planCalls({ generate, question, context }) {
+export async function planCalls({
+  generate,
+  question,
+  context,
+}: {
+  generate: ToolGenerator;
+  question: string;
+  context: unknown;
+}) {
   const prompt = [
     {
       role: 'system',

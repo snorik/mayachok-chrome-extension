@@ -50,13 +50,14 @@ test('последовательно получает аргументы все�
     '<tool_call><function=get_fund_details><parameter=query>LQDT</parameter></function></tool_call>',
     '<tool_call><function=update_preferences><parameter=amount>100000</parameter></function></tool_call>',
   ];
-  const schemas = [];
+  const schemas: string[][] = [];
   const calls = await planCalls({
     question: 'LQDT и 100000 рублей',
     context: {},
     generate: async (_, options) => {
+      if (!('tools' in options)) throw new Error('Unexpected review');
       schemas.push(options.tools.map((tool) => tool.function.name));
-      return [{ generated_text: [{ content: replies.shift() }] }];
+      return [{ generated_text: [{ content: replies.shift() ?? '' }] }];
     },
   });
   assert.deepEqual(schemas, [['choose_actions'], ['get_fund_details'], ['update_preferences']]);

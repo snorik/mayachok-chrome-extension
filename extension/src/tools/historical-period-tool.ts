@@ -1,3 +1,4 @@
+import type { FundDetails } from '../browser/fund-details';
 import { numericEvidence } from '../dialogue/preferences.ts';
 import { historicalWindows } from '../domain/calculations.ts';
 
@@ -21,11 +22,14 @@ export const historicalPeriodTool = {
   },
 };
 
-function monthIndex(month) {
+function monthIndex(month: string) {
   const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month ?? '');
   return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
 }
-export function validateHistoricalPeriod(params, question) {
+export function validateHistoricalPeriod(
+  params: { amount: number; query: string; from_month: string; to_month: string },
+  question: string,
+) {
   if (
     !params ||
     Object.keys(params).sort().join(',') !== 'amount,from_month,query,to_month' ||
@@ -54,7 +58,7 @@ export function validateHistoricalPeriod(params, question) {
   return params;
 }
 
-export function describeHistoricalPeriod(details, amount, from, to) {
+export function describeHistoricalPeriod(details: FundDetails, amount: number, from: string, to: string) {
   if (
     !details ||
     !Number.isSafeInteger(details.id) ||
@@ -66,11 +70,11 @@ export function describeHistoricalPeriod(details, amount, from, to) {
   const start = monthIndex(from),
     end = monthIndex(to);
   if (start === null || end === null || end < start || end - start >= 1200) throw new Error('Уточните период расчёта.');
-  const rows = details.monthlySeries
-    .filter((row) => row.month >= from && row.month <= to && row.fund !== null)
-    .map((row) => ({ month: row.month, percent: row.fund * 100 }));
+  const rows = details.monthlySeries.flatMap((row) =>
+    row.month >= from && row.month <= to && row.fund !== null ? [{ month: row.month, percent: row.fund * 100 }] : [],
+  );
   const result = historicalWindows(amount, rows, end - start + 1);
-  const fmt = (n) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   if (result.count !== 1 || result.windows[0].from !== from || result.windows[0].to !== to)
     return `За ${from} — ${to} недостаточно непрерывных месячных данных фонда ${details.name}. Пропуски не заполняются, результат не рассчитан. Источник: ${details.url}\nНе является инвестиционной рекомендацией`;
   return `Исторический расчёт по месячному ряду ${details.name}: ${fmt(amount)} ₽ за ${from} — ${to} превратились бы в ${fmt(result.windows[0].result)} ₽ при последовательном перемножении месячных доходностей. Полнота выплат в этом ряду не подтверждена; это не расчёт денежных выплат. Налоги и внешние расходы неизвестны и не учтены, расходы внутри доходности повторно не вычитаются. Округление — до копеек. Источник: ${details.url}\nНе является инвестиционной рекомендацией`;

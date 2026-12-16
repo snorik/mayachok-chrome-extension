@@ -1,3 +1,4 @@
+import { makeFund, makeDetails } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import {
   validateHistoricalCall,
@@ -23,7 +24,7 @@ test('исторический вызов требует подтвержден�
 });
 
 test('фонд истории подтверждается сообщением или единственным проверенным контекстом', () => {
-  const fund = { id: 1, name: 'Фонд', ticker: 'LQDT', url: 'https://finmayak.com/funds/1' };
+  const fund = makeFund({ id: 1, name: 'Фонд', ticker: 'LQDT', url: 'https://finmayak.com/funds/1' });
   expect(validateHistoricalFund(fund, 'LQDT', 'История LQDT')).toEqual(fund);
   expect(
     validateHistoricalFund(fund, 'LQDT', 'Как менялись бы 100 тысяч за три месяца?', { contextFunds: [fund] }),
@@ -36,25 +37,20 @@ test('фонд истории подтверждается сообщением 
   expect(() => validateHistoricalFund(fund, 'LQDT', 'История SBMM', { contextFunds: [fund] })).toThrow();
   expect(() =>
     validateHistoricalFund(fund, 'LQDT', 'История', {
-      contextFunds: [fund, { id: 2, url: 'https://finmayak.com/funds/2' }],
+      contextFunds: [fund, makeFund({ id: 2 })],
     }),
   ).toThrow();
   expect(() => validateHistoricalFund(fund, 'OTHER', 'История OTHER')).toThrow();
 });
 
 test('ответ об истории содержит охват, пропуски и ограничения выплат', () => {
-  const details = {
-    id: 1,
-    name: 'Фонд',
-    url: 'https://finmayak.com/funds/1',
-    monthlySeries: [
-      { month: '2025-01', fund: 0.1 },
-      { month: '2025-02', fund: -0.1 },
-      { month: '2025-03', fund: 0 },
-      { month: '2025-04', fund: null },
-      { month: '2025-05', fund: 0.1 },
-    ],
-  };
+  const details = makeDetails(1, 'Фонд', [
+    { month: '2025-01', fund: 0.1 },
+    { month: '2025-02', fund: -0.1 },
+    { month: '2025-03', fund: 0 },
+    { month: '2025-04', fund: null },
+    { month: '2025-05', fund: 0.1 },
+  ]);
   const result = describeHistoricalWindows(details, 100000, 3);
   expect(result).toContain('99 000 ₽');
   expect(result).toContain('Окон: 1');

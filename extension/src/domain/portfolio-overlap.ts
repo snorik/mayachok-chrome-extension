@@ -1,16 +1,17 @@
+import type { FundDetails } from '../browser/fund-details';
 // Сопоставляем только одинаковые раскрытые имена эмитентов, а не выпуски ценных бумаг.
-const keyOf = (value) =>
+const keyOf = (value: unknown) =>
   String(value ?? '')
     .normalize('NFKC')
     .toLocaleLowerCase('ru')
     .replace(/ё/g, 'е')
     .replace(/\s+/g, ' ')
     .trim();
-const isIssuer = (value) => /общество|компани|банк|министерств/i.test(value ?? '');
+const isIssuer = (value: string | null): value is string => /общество|компани|банк|министерств/i.test(value ?? '');
 
-export function disclosedIssuerOverlap(details) {
+export function disclosedIssuerOverlap(details: FundDetails[]) {
   if (!Array.isArray(details) || details.length < 2) throw new TypeError('Для сопоставления нужны хотя бы два фонда');
-  const seen = new Set();
+  const seen = new Set<number>();
   const funds = details.map((d) => {
     if (
       !d ||
@@ -31,15 +32,20 @@ export function disclosedIssuerOverlap(details) {
       positions: d.holdings.positions,
     };
   });
-  const issuers = new Map();
+  type Position = Pick<FundDetails['holdings']['positions'][number], 'type' | 'weightPercent'>;
+  const issuers = new Map<string, { name: string; funds: Map<number, Position[]> }>();
   for (const fund of funds)
     for (const position of fund.positions) {
       if (!isIssuer(position.legalName) || !/акци|облигац|ценн[а-яё]*\s+бумаг/i.test(position.type ?? '')) continue;
       const key = keyOf(position.legalName);
-      if (!issuers.has(key)) issuers.set(key, { name: position.legalName, funds: new Map() });
-      const rows = issuers.get(key).funds;
-      if (!rows.has(fund.id)) rows.set(fund.id, []);
-      rows.get(fund.id).push({ type: position.type, weightPercent: position.weightPercent });
+      let issuer = issuers.get(key);
+      if (!issuer) {
+        issuer = { name: position.legalName, funds: new Map<number, Position[]>() };
+        issuers.set(key, issuer);
+      }
+      const positions = issuer.funds.get(fund.id) ?? [];
+      positions.push({ type: position.type, weightPercent: position.weightPercent });
+      issuer.funds.set(fund.id, positions);
     }
   return {
     funds: funds.map(({ positions, ...rest }) => rest),
@@ -51,8 +57,8 @@ export function disclosedIssuerOverlap(details) {
   };
 }
 
-export function describeIssuerOverlap(result) {
-  const pct = (value) =>
+export function describeIssuerOverlap(result: ReturnType<typeof disclosedIssuerOverlap>) {
+  const pct = (value: number | null) =>
     value == null ? 'неизвестно' : `${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
   const byId = new Map<number, { name: string }>(result.funds.map((f) => [f.id, f]));
   const coverage = result.funds
@@ -62,7 +68,7 @@ export function describeIssuerOverlap(result) {
     ? result.overlaps
         .map(
           (item) =>
-            `${item.name}: ${item.funds.map((f) => `${byId.get(f.id).name} (${f.positions.map((p) => `${p.type || 'тип неизвестен'}: ${pct(p.weightPercent)}`).join(', ')})`).join('; ')}.`,
+            `${item.name}: ${item.funds.map((f) => `${byId.get(f.id)!.name} (${f.positions.map((p) => `${p.type || 'тип неизвестен'}: ${pct(p.weightPercent)}`).join(', ')})`).join('; ')}.`,
         )
         .join('\n')
     : 'Среди распознанных названий организаций совпадений не найдено.';

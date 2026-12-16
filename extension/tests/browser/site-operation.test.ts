@@ -1,12 +1,12 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readSite } from '../../src/browser/site-operation.ts';
 const event = () => {
-  const callbacks = new Set();
+  const callbacks = new Set<(...args: unknown[]) => void>();
   return {
-    addListener: (fn) => callbacks.add(fn),
-    removeListener: (fn) => callbacks.delete(fn),
-    fire: (...args) => {
+    addListener: (fn: (...args: unknown[]) => void) => callbacks.add(fn),
+    removeListener: (fn: (...args: unknown[]) => void) => callbacks.delete(fn),
+    fire: (...args: unknown[]) => {
       for (const fn of callbacks) fn(...args);
     },
     get size() {
@@ -16,10 +16,11 @@ const event = () => {
 };
 test('Запросы ограничены активной вкладкой; отмена и снятие слушателей', async () => {
   let tab = { id: 1, windowId: 2, url: 'https://example.com/' };
-  globalThis.chrome = {
+  const chrome = {
     tabs: { query: async () => [tab], onActivated: event(), onUpdated: event(), onRemoved: event() },
     windows: { onFocusChanged: event(), WINDOW_ID_NONE: -1 },
   };
+  vi.stubGlobal('chrome', chrome);
   let called = false;
   await assert.rejects(
     readSite(async () => {
@@ -59,5 +60,5 @@ test('Запросы ограничены активной вкладкой; о�
     }),
     'готово',
   );
-  delete globalThis.chrome;
+  vi.unstubAllGlobals();
 });

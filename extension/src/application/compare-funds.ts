@@ -25,7 +25,7 @@ export async function compareForPreferences({
   const transient = true;
   const route = routeCategories(preferences);
   const comparison = compareFunds(funds, route.groups.length === 1 ? route.groups[0] : '');
-  if (comparison.funds.length < 2)
+  if (!comparison.candidates || comparison.funds.length < 2)
     answer = 'Для этой группы недостаточно данных на одну дату. Откройте каталог ФинМаяка.';
   else {
     setWork(describeTool('compare'));
@@ -39,10 +39,10 @@ export async function compareForPreferences({
       fee: fund.actualFeePercent,
       nav: fund.nav,
       stars: fund.stars,
-      ratingDivision: ['main', 'young'].includes(fund.ratingDivision) ? fund.ratingDivision : null,
+      ratingDivision: ['main', 'young'].includes(fund.ratingDivision ?? '') ? fund.ratingDivision : null,
       ratingAsOf: fund.ratingAsOf,
     }));
-    let selected;
+    let selected: Fund[];
     let fallback = false;
     try {
       setWork(describeTool('select_funds'));
@@ -65,10 +65,10 @@ export async function compareForPreferences({
         tokenizer_encode_kwargs: { enable_thinking: false },
       });
       await requireSite();
-      selected = parseSelection(result?.[0]?.generated_text?.at(-1)?.content, comparison.candidates);
+      selected = parseSelection(result?.[0]?.generated_text?.at(-1)?.content ?? '', comparison.candidates);
       if (selected.length < 2) throw new Error('Для сравнения нужно не менее двух фондов.');
     } catch (error) {
-      if (error?.message?.startsWith('Подготовка ответа')) throw error;
+      if (error instanceof Error && error.message.startsWith('Подготовка ответа')) throw error;
       selected = comparison.funds;
       fallback = true;
     }
@@ -111,12 +111,12 @@ export async function compareForPreferences({
         tokenizer_encode_kwargs: { enable_thinking: false },
       });
       await requireSite();
-      const reviewed = parseSelection(result?.[0]?.generated_text?.at(-1)?.content, selected);
+      const reviewed = parseSelection(result?.[0]?.generated_text?.at(-1)?.content ?? '', selected);
       if (reviewed.length < 2) throw new Error('Для сравнения нужно не менее двух фондов.');
       selected = reviewed;
       riskReview = true;
     } catch (error) {
-      if (error?.message?.startsWith('Подготовка ответа')) throw error;
+      if (error instanceof Error && error.message.startsWith('Подготовка ответа')) throw error;
     }
     const selectionText = riskReview
       ? `${fallback ? `Первоначальный выбор не удалось проверить, поэтому для проверки риска взяты первые ${preliminaryCount} из ${comparison.total} фондов по названию.` : `Модель предварительно выбрала ${preliminaryCount} из ${comparison.total} фондов.`} Затем модель уточнила выбор среди них. Это не рейтинг и не гарантия соответствия вашим целям.`
@@ -126,7 +126,7 @@ export async function compareForPreferences({
       ? '\n\nИсторические показатели риска проверялись только для предварительно выбранных кандидатов; это не рейтинг риска всех фондов группы.'
       : '\n\nПовторный выбор с учётом риска не удалось проверить; сохранён первоначальный список для изучения.';
     nextSuggestions = selected;
-    const shownRisks = selected.map((fund) => risks.find((item) => item.id === fund.id)).filter(Boolean);
+    const shownRisks = selected.map((fund) => risks.find((item) => item.id === fund.id)).filter((f) => f !== undefined);
     answer += `\n\n${describeComparisonRisk(shownRisks)}`;
     nextLinks = shownRisks.flatMap(fundSectionLinks);
   }

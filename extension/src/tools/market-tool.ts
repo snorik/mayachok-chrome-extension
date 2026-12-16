@@ -1,11 +1,14 @@
+import { isRecord, isUnknownArray } from '../validation';
+import type { SiteRequest } from '../browser/site-operation';
 const ORIGIN = 'https://finmayak.com';
-const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-const date = (value) => {
+const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const date = (value: unknown) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
 };
-const fmt = (value) => (value == null ? 'нет данных' : value.toLocaleString('ru-RU', { maximumFractionDigits: 2 }));
+const fmt = (value: number | null) =>
+  value == null ? 'нет данных' : value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 
 export const marketTool = {
   type: 'function',
@@ -22,7 +25,7 @@ export const marketTool = {
   },
 };
 
-export function validateMarketCall(params, question) {
+export function validateMarketCall(params: { topic: string }, question: string) {
   if (
     !params ||
     Object.keys(params).join(',') !== 'topic' ||
@@ -38,43 +41,36 @@ export function validateMarketCall(params, question) {
   return params;
 }
 
-export function normalizeMarketPage(page) {
-  const p = page?.props;
-  if (page?.component !== 'market/index' || !p || typeof p !== 'object' || Array.isArray(p))
-    throw new Error('Формат данных рынка изменился.');
+export function normalizeMarketPage(page: unknown) {
+  const p = isRecord(page) && isRecord(page.props) ? page.props : null;
+  if (!isRecord(page) || page.component !== 'market/index' || !p) throw new Error('Формат данных рынка изменился.');
   const nav = p.navHistory;
   const fees = p.fees;
   const marketMap = p.marketMap;
-  if (nav != null && (typeof nav !== 'object' || Array.isArray(nav))) throw new Error('Формат данных рынка изменился.');
-  if (
-    fees != null &&
-    (typeof fees !== 'object' || Array.isArray(fees) || (fees.rows != null && !Array.isArray(fees.rows)))
-  )
+  if (nav != null && !isRecord(nav)) throw new Error('Формат данных рынка изменился.');
+  if (fees != null && (!isRecord(fees) || (fees.rows != null && !isUnknownArray(fees.rows))))
     throw new Error('Формат данных рынка изменился.');
-  if (
-    marketMap != null &&
-    (typeof marketMap !== 'object' ||
-      Array.isArray(marketMap) ||
-      (marketMap.nodes != null && !Array.isArray(marketMap.nodes)))
-  )
+  if (marketMap != null && (!isRecord(marketMap) || (marketMap.nodes != null && !isUnknownArray(marketMap.nodes))))
     throw new Error('Формат данных рынка изменился.');
-  const classes = (marketMap?.nodes || []).map((row) => {
-    if (typeof row?.label !== 'string' || !row.label.trim()) throw new Error('Формат данных рынка изменился.');
+  const classes = (isUnknownArray(marketMap?.nodes) ? marketMap.nodes : []).map((row) => {
+    if (!isRecord(row) || typeof row.label !== 'string' || !row.label.trim())
+      throw new Error('Формат данных рынка изменился.');
     return {
       label: row.label,
       navBn: finite(row.navBn),
-      count: Number.isSafeInteger(row.count) && row.count >= 0 ? row.count : null,
+      count: typeof row.count === 'number' && Number.isSafeInteger(row.count) && row.count >= 0 ? row.count : null,
     };
   });
-  const rows = (fees?.rows || [])
-    .filter((row) => row?.level === 'class')
+  const rows = (isUnknownArray(fees?.rows) ? fees.rows : [])
+    .filter(isRecord)
+    .filter((row) => row.level === 'class')
     .map((row) => {
       if (typeof row.label !== 'string' || !row.label.trim()) throw new Error('Формат данных рынка изменился.');
       return {
         label: row.label,
         actual: finite(row.actualTerMedian),
         declared: finite(row.declaredMedian),
-        count: Number.isSafeInteger(row.count) && row.count >= 0 ? row.count : null,
+        count: typeof row.count === 'number' && Number.isSafeInteger(row.count) && row.count >= 0 ? row.count : null,
       };
     });
   return {
@@ -92,10 +88,10 @@ export function normalizeMarketPage(page) {
   };
 }
 
-export async function fetchMarket({ ensureSite, fetchPage = fetch, signal }) {
+export async function fetchMarket({ ensureSite, fetchPage = fetch, signal }: SiteRequest) {
   if (typeof ensureSite !== 'function') throw new Error('Откройте «ФинМаяк» в текущей вкладке.');
   await ensureSite();
-  let response;
+  let response: Response;
   try {
     response = await fetchPage(`${ORIGIN}/market`, { credentials: 'omit', cache: 'no-store', signal });
   } catch (error) {
@@ -104,7 +100,7 @@ export async function fetchMarket({ ensureSite, fetchPage = fetch, signal }) {
   }
   if (!response.ok || (response.url && response.url !== `${ORIGIN}/market`))
     throw new Error('Данные рынка недоступны.');
-  let page;
+  let page: unknown;
   try {
     page = JSON.parse(
       new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('script[data-page]')
@@ -118,7 +114,7 @@ export async function fetchMarket({ ensureSite, fetchPage = fetch, signal }) {
   return normalizeMarketPage(page);
 }
 
-export function describeMarket(data, topic) {
+export function describeMarket(data: ReturnType<typeof normalizeMarketPage>, topic: string) {
   if (data?.url !== `${ORIGIN}/market`) throw new Error('Формат данных рынка изменился.');
   const intro =
     topic === 'size'

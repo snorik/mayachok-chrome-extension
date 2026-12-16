@@ -1,3 +1,4 @@
+import type { FundReference } from '../domain/fund';
 // Подсказки — необязательные примеры в placeholder пустого поля; контекст приходит из проверенного результата инструмента.
 const START = [
   'Например: что такое фонд денежного рынка?',
@@ -11,10 +12,10 @@ const CONTINUE = [
   'Почему ты советуешь этот фонд?',
   'Какие риски у этого фонда?',
 ];
-const safe = (value) =>
+const safe = (value: unknown) =>
   typeof value === 'string' && value.trim() && value.length <= 100 && !/[<>\x00-\x1f\x7f]/.test(value);
 
-export function getHints(funds = [], answered = false) {
+export function getHints(funds: (Omit<FundReference, 'name'> & { name: string | null })[] = [], answered = false) {
   const named = funds
     .filter((f) => Number.isSafeInteger(f?.id) && f.id > 0 && f.url === `https://finmayak.com/funds/${f.id}`)
     .map((f) => [f.ticker, f.isin].find(safe) || [f.name].find(safe))
@@ -30,15 +31,21 @@ export function getHints(funds = [], answered = false) {
   ];
 }
 
+interface HintField {
+  value: string;
+  placeholder: string;
+  classList: Pick<DOMTokenList, 'add' | 'remove'>;
+  addEventListener(event: 'focus' | 'input', listener: () => void): void;
+}
 // Смена без резкого скачка: короткое затухание, если движение не уменьшено.
-export function createHintCycle(field, reducedMotion = () => false) {
+export function createHintCycle(field: HintField, reducedMotion = () => false) {
   let hints = START;
   let index = 0;
-  let timer = null;
-  let transition = null;
-  let pendingText = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let transition: ReturnType<typeof setTimeout> | null = null;
+  let pendingText: string | null = null;
   const cancelTransition = () => {
-    clearTimeout(transition);
+    if (transition !== null) clearTimeout(transition);
     transition = null;
     if (pendingText !== null) field.placeholder = pendingText;
     pendingText = null;
@@ -49,7 +56,7 @@ export function createHintCycle(field, reducedMotion = () => false) {
   const apply = () => {
     const text = hints[index % hints.length];
     cancelTransition();
-    if (reducedMotion() || field.value !== '' || document.activeElement === field) {
+    if (reducedMotion() || field.value !== '' || Object.is(document.activeElement, field)) {
       field.placeholder = text;
       return;
     }
@@ -63,7 +70,7 @@ export function createHintCycle(field, reducedMotion = () => false) {
     }, 120);
   };
   return {
-    set(next, { keep = false } = {}) {
+    set(next: string[], { keep = false } = {}) {
       hints = next.length ? next : START;
       if (!keep) index = 0;
       apply();
@@ -75,11 +82,11 @@ export function createHintCycle(field, reducedMotion = () => false) {
     start() {
       this.stop();
       timer = setInterval(() => {
-        if (field.value === '' && document.activeElement !== field) this.next();
+        if (field.value === '' && !Object.is(document.activeElement, field)) this.next();
       }, 7000);
     },
     stop() {
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
       timer = null;
       cancelTransition();
     },

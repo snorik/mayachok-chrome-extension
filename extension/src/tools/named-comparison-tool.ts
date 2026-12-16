@@ -1,6 +1,7 @@
+import type { FundDetails } from '../browser/fund-details';
 import type { AnalyticsWindows } from '../browser/fund-details';
 const ORIGIN = 'https://finmayak.com';
-const clean = (value) =>
+const clean = (value: unknown) =>
   String(value ?? '')
     .normalize('NFKC')
     .toLocaleLowerCase('ru')
@@ -34,13 +35,13 @@ export const overlapTool = {
   },
 };
 
-export function validateOverlapCall(params, question) {
+export function validateOverlapCall(params: Record<string, unknown>, question: string) {
   if (typeof question !== 'string' || !/общ|пересеч|совпад|состав|дублир|одинаков|диверсифиц/iu.test(question))
     throw new Error('Уточните, хотите ли вы проверить пересечения состава фондов.');
   return validateNamedComparison(params, question);
 }
 
-export function validateNamedComparison(params, question) {
+export function validateNamedComparison(params: Record<string, unknown>, question: string) {
   if (
     !params ||
     Object.keys(params).some((key) => !['first_query', 'second_query', 'third_query'].includes(key)) ||
@@ -73,7 +74,7 @@ export function validateNamedComparison(params, question) {
   return queries;
 }
 
-export function describeNamedComparison(details) {
+export function describeNamedComparison(details: FundDetails[]) {
   if (
     !Array.isArray(details) ||
     details.length < 2 ||
@@ -85,9 +86,12 @@ export function describeNamedComparison(details) {
     )
   )
     throw new Error('Нужны свежие подробности разных фондов.');
-  const percent = (value) =>
-    value == null ? 'нет данных' : `${(value * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
-  const fmt = (value) => (value == null ? 'нет данных' : value.toLocaleString('ru-RU', { maximumFractionDigits: 2 }));
+  const percent = (value: number | boolean | null | undefined) =>
+    typeof value !== 'number'
+      ? 'нет данных'
+      : `${(value * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
+  const fmt = (value: number | null) =>
+    value == null ? 'нет данных' : value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   const comparable = details.every((d) => d.group && d.group === details[0].group);
   const intro = comparable
     ? `Фонды относятся к одной указанной группе: ${details[0].group}.`

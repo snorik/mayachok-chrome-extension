@@ -19,6 +19,8 @@
 !/.impeccable/config.json
 
 /extension/*
+!/extension/.oxfmtrc.json
+!/extension/.oxlintrc.json
 !/extension/*.mjs
 !/extension/*.js
 !/extension/*.html

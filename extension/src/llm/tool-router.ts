@@ -1,3 +1,5 @@
+import { isRecord, isStringArray } from '../validation';
+import type { Engine, Tool, Schema } from './types';
 import { requestsSequence } from '../tools/sequence-tool.ts';
 import { requestsCompany } from '../tools/company-tool.ts';
 import { requestsDefinition } from '../tools/education-tool.ts';
@@ -5,7 +7,7 @@ import { requestsAllocation } from '../tools/local-tools.ts';
 import { requestStructuredCall } from './tool-adapter.ts';
 
 const MAX_TOOLS = 20;
-export function normalizeToolSchema(schema) {
+export function normalizeToolSchema(schema: Schema | undefined): Schema {
   if (!schema || typeof schema !== 'object') throw new Error('Неизвестная схема инструмента.');
   const result = { ...schema };
   if (Array.isArray(result.type)) result.type = result.type.find((type) => type !== 'null');
@@ -21,7 +23,7 @@ export function normalizeToolSchema(schema) {
 
 // Эксперимент не исполняет инструменты. Все аргументы и факты проверяет
 // вызывающая сторона, а неоднозначный или неполный план отклоняется.
-export async function chooseToolNames(engine, tools, question) {
+export async function chooseToolNames(engine: Engine, tools: Tool[], question: string) {
   if (
     !Array.isArray(tools) ||
     !tools.length ||
@@ -59,18 +61,18 @@ export async function chooseToolNames(engine, tools, question) {
   });
   const choice = answer?.choices?.[0];
   if (choice?.finish_reason !== 'stop') throw new Error('Не удалось определить действия.');
-  let value;
+  let value: unknown;
   try {
-    value = JSON.parse(choice.message.content);
+    value = JSON.parse(choice.message.content ?? '');
   } catch {
     throw new Error('Не удалось определить действия.');
   }
-  const selected = value?.tools;
+  const selected = isRecord(value) ? value.tools : undefined;
   if (
     !value ||
     Array.isArray(value) ||
     Object.keys(value).join(',') !== 'tools' ||
-    !Array.isArray(selected) ||
+    !isStringArray(selected) ||
     !selected.length ||
     selected.length > names.length ||
     selected.some((name) => ![...names, 'clarify'].includes(name)) ||
@@ -81,12 +83,18 @@ export async function chooseToolNames(engine, tools, question) {
   return selected;
 }
 
-export async function extractToolPlan(engine, tools, question, request = requestStructuredCall) {
+export async function extractToolPlan(
+  engine: Engine,
+  tools: Tool[],
+  question: string,
+  request = requestStructuredCall,
+) {
   const names = await chooseToolNames(engine, tools, question);
   if (names[0] === 'clarify') return { kind: 'clarify', calls: [] };
   const calls = [];
   for (const name of names) {
     const tool = tools.find((item) => item.function.name === name);
+    if (!tool) throw new Error('Неизвестный инструмент');
     const safeTool = {
       ...tool,
       function: { ...tool.function, parameters: normalizeToolSchema(tool.function.parameters) },
@@ -164,7 +172,7 @@ const evidence = new Map([
   ['explain_fund_term', requestsDefinition],
 ]);
 
-export function relevantTools(tools, text) {
+export function relevantTools(tools: Tool[], text: string) {
   const names = new Set(['update_preferences']);
   for (const [pattern, group] of directions) {
     if (pattern.test(text)) for (const name of group) names.add(name);

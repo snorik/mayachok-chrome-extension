@@ -11,8 +11,8 @@ test('простые термины объясняются без профиля
   expect(explainFundTerm({ topic: 'pif' }, 'Что такое ПИФ?')).toContain('пай');
   expect(
     parseToolCall('<tool_call><function=explain_fund_term><parameter=topic>nav</parameter></function></tool_call>')
-      .params.topic,
-  ).toBe('nav');
+      .params,
+  ).toMatchObject({ topic: 'nav' });
 });
 test('неподтверждённая или запрещённая тема отклоняется', () => {
   expect(() => explainFundTerm({ topic: 'fees' }, 'Что такое СЧА?')).toThrow();

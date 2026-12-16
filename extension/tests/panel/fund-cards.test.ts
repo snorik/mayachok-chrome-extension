@@ -15,7 +15,7 @@ test('карточки сохраняют полное проверенное о
   const content = `Риск и дисклеймер\n\n${description}\n\nДанные могут различаться.`;
   const parts = splitFundCards(content, [fund]);
   expect(parts.map((part) => (part.card ? part.card.join('\n') : part.text)).join('')).toBe(content);
-  expect(parts[1].card.join('\n')).toContain('нет данных');
+  expect(parts[1].card?.join('\n')).toContain('нет данных');
   expect(splitFundCards(description.replace('12,34', '99'), [fund])).toEqual([
     { text: description.replace('12,34', '99') },
   ]);

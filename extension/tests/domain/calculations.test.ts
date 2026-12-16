@@ -1,3 +1,4 @@
+import { makeDetails } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import {
   compoundReturns,
@@ -42,7 +43,7 @@ test('распределение учитывает только известн�
   ];
   const result = holdingAllocation(rows);
   expect(result.total).toBe(300000);
-  expect(result.rows.map((row) => row.percent)).toEqual([33.33, 66.67]);
+  expect(result.rows.map((row) => ('percent' in row ? row.percent : undefined))).toEqual([33.33, 66.67]);
   expect(result.limitation).toContain('не гарантируют');
   expect(holdingAllocation([rows[0], { ...rows[1], amount: null }]).total).toBeNull();
   expect(holdingAllocation([rows[0], { ...rows[1], currency: 'USD' }]).total).toBeNull();
@@ -57,7 +58,7 @@ test('внешние расходы считаются только от изв�
   expect(result.total).toBe(1450);
   expect(result.period).toBeNull();
   expect(
-    externalExpenses({ currency: 'RUB', entry, exit, period: { from: '2026-01-01', to: '2026-03-31' } }).period.to,
+    externalExpenses({ currency: 'RUB', entry, exit, period: { from: '2026-01-01', to: '2026-03-31' } }).period?.to,
   ).toBe('2026-03-31');
   expect(result.limitation).toContain('повторно не вычитаются');
   expect(externalExpenses({ currency: 'RUB', entry, exit: { base: 90000, ratePercent: null } }).total).toBeNull();
@@ -74,17 +75,12 @@ test('внешние расходы считаются только от изв�
   ).toThrow();
 });
 test('история карточки сохраняет источник, пропуски и оговорку о выплатах', () => {
-  const details = {
-    id: 7,
-    name: 'Фонд',
-    url: 'https://finmayak.com/funds/7',
-    monthlySeries: [
-      { month: '2025-01', fund: 0.1 },
-      { month: '2025-02', fund: -0.1 },
-      { month: '2025-03', fund: null },
-      { month: '2025-04', fund: 0 },
-    ],
-  };
+  const details = makeDetails(7, 'Фонд', [
+    { month: '2025-01', fund: 0.1 },
+    { month: '2025-02', fund: -0.1 },
+    { month: '2025-03', fund: null },
+    { month: '2025-04', fund: 0 },
+  ]);
   const result = fundHistoricalWindows(details, 100000, 2);
   expect(result.count).toBe(1);
   expect(result.windows[0].result).toBe(99000);

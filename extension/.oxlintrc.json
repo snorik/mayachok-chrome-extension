@@ -1,0 +1,22 @@
+{
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true }],
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_" }]
+  },
+  "overrides": [
+    {
+      "files": ["src/tools/expenses-tool.ts", "src/llm/panel-adapter.ts"],
+      "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
+    },
+    {
+      "files": [
+        "src/dialogue/intent.ts",
+        "src/dialogue/preferences.ts",
+        "src/panel/suggestions.ts",
+        "src/llm/panel-adapter.ts"
+      ],
+      "rules": { "no-control-regex": "off" }
+    }
+  ]
+}

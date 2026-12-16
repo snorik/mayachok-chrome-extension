@@ -27,7 +27,10 @@ const runtime = createModelRuntime({
       appConfig,
       initProgressCallback: (item) => progress(webLlmProgress(item)),
     });
-    const generate = (prompt, options) => generatePanelCall(engine, prompt, options);
+    const generate = (
+      prompt: Parameters<typeof generatePanelCall>[1],
+      options: Parameters<typeof generatePanelCall>[2],
+    ) => generatePanelCall(engine, prompt, options);
     generate.dispose = () => engine.unload();
     return generate;
   },
@@ -35,9 +38,11 @@ const runtime = createModelRuntime({
   clearFiles: () => clearModelCache(caches, appConfig.model_list[0]),
 });
 
-self.onmessage = async ({ data: { id, action, prompt, options, retry } }) => {
+self.onmessage = async ({
+  data: { id, action, prompt, options, retry },
+}: MessageEvent<import('./state').WorkerRequest>) => {
   try {
-    let result;
+    let result: typeof runtime.state | Awaited<ReturnType<typeof runtime.generate>>;
     if (action === 'prepare') {
       void runtime.prepare(retry);
       result = runtime.state;
@@ -49,6 +54,6 @@ self.onmessage = async ({ data: { id, action, prompt, options, retry } }) => {
     } else throw new Error('Неизвестное действие модели.');
     self.postMessage({ id, result });
   } catch (error) {
-    self.postMessage({ id, error: error?.message || 'Модель недоступна.' });
+    self.postMessage({ id, error: (error instanceof Error && error.message) || 'Модель недоступна.' });
   }
 };

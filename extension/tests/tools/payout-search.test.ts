@@ -1,18 +1,22 @@
+import { makeFund, makeDetails } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import { validatePayoutSearch, searchPayoutTerms, describePayoutSearch } from '../../src/tools/payout-search.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 
-const fund = (id) => ({
-  id,
-  name: `Фонд ${String(id).padStart(2, '0')}`,
-  manager: 'УК Пример',
-  url: `https://finmayak.com/funds/${id}`,
-});
-const details = (id, value) => ({
+const fund = (id: number) =>
+  makeFund({
+    id,
+    name: `Фонд ${String(id).padStart(2, '0')}`,
+    manager: 'УК Пример',
+    url: `https://finmayak.com/funds/${id}`,
+  });
+const details = (id: number, value: string | null) => ({
+  ...makeDetails(id, `Фонд ${id}`),
+  sections: [],
   id,
   name: `Фонд ${id}`,
   url: `https://finmayak.com/funds/${id}`,
-  payoutTerms: { value, asOf: '2026-01-01' },
+  payoutTerms: { source: `https://finmayak.com/funds/${id}`, value, asOf: '2026-01-01' },
   returnsIncludePayouts: true,
   payoutCaveat: false,
 });
@@ -23,8 +27,8 @@ test('поиск выплат требует явного запроса и по
   expect(() => validatePayoutSearch({ query: 'Пример' }, 'Найди фонды УК Пример')).toThrow();
   expect(
     parseToolCall('<tool_call><function=search_payout_terms><parameter=query>Пример</parameter></function></tool_call>')
-      .params.query,
-  ).toBe('Пример');
+      .params,
+  ).toMatchObject({ query: 'Пример' });
 });
 
 test('ограничение, неизвестные условия и ошибки явно учитываются', async () => {

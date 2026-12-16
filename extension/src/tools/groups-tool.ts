@@ -1,6 +1,9 @@
+import { isRecord, isUnknownArray } from '../validation';
+import type { SiteRequest } from '../browser/site-operation';
 const ORIGIN = 'https://finmayak.com';
-const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null);
-const date = (value) => {
+const count = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+const date = (value: unknown) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
@@ -15,7 +18,7 @@ export const groupsTool = {
   },
 };
 
-export function validateGroupsCall(params, question) {
+export function validateGroupsCall(params: Record<string, unknown>, question: string) {
   if (
     !params ||
     Object.keys(params).length ||
@@ -27,14 +30,13 @@ export function validateGroupsCall(params, question) {
     throw new Error('Уточните, хотите ли вы посмотреть группы фондов.');
 }
 
-export function normalizeGroupsPage(page) {
-  const p = page?.props;
-  if (page?.component !== 'groups/index' || !p || !Array.isArray(p.categories))
+export function normalizeGroupsPage(page: unknown) {
+  const p = isRecord(page) && isRecord(page.props) ? page.props : null;
+  if (!isRecord(page) || page.component !== 'groups/index' || !p || !isUnknownArray(p.categories))
     throw new Error('Формат групп фондов изменился.');
-  const item = (row) => {
+  const item = (row: unknown): Group => {
     if (
-      !row ||
-      typeof row !== 'object' ||
+      !isRecord(row) ||
       typeof row.title !== 'string' ||
       !row.title.trim() ||
       typeof row.slug !== 'string' ||
@@ -50,16 +52,17 @@ export function normalizeGroupsPage(page) {
     };
   };
   const categories = p.categories.map((row) => {
-    if (row.children != null && !Array.isArray(row.children)) throw new Error('Формат групп фондов изменился.');
+    if (!isRecord(row) || (row.children != null && !isUnknownArray(row.children)))
+      throw new Error('Формат групп фондов изменился.');
     return { ...item(row), children: (row.children || []).map(item) };
   });
   return { categories, ratingAsOf: date(p.ratingAsOf), url: `${ORIGIN}/groups` };
 }
 
-export async function fetchFundGroups({ ensureSite, fetchPage = fetch, signal }) {
+export async function fetchFundGroups({ ensureSite, fetchPage = fetch, signal }: SiteRequest) {
   if (typeof ensureSite !== 'function') throw new Error('Откройте «ФинМаяк» в текущей вкладке.');
   await ensureSite();
-  let response;
+  let response: Response;
   try {
     response = await fetchPage(`${ORIGIN}/groups`, { credentials: 'omit', cache: 'no-store', signal });
   } catch (error) {
@@ -68,8 +71,8 @@ export async function fetchFundGroups({ ensureSite, fetchPage = fetch, signal })
   }
   if (!response.ok || (response.url && response.url !== `${ORIGIN}/groups`))
     throw new Error('Данные групп фондов недоступны.');
-  let page;
-  let document;
+  let page: unknown;
+  let document: Document;
   try {
     document = new DOMParser().parseFromString(await response.text(), 'text/html');
     page = JSON.parse(document.querySelector('script[data-page]')?.textContent || '');
@@ -88,10 +91,10 @@ export async function fetchFundGroups({ ensureSite, fetchPage = fetch, signal })
   return result;
 }
 
-export function describeFundGroups(data) {
+export function describeFundGroups(data: ReturnType<typeof normalizeGroupsPage>) {
   if (data?.url !== `${ORIGIN}/groups` || !Array.isArray(data.categories))
     throw new Error('Формат групп фондов изменился.');
-  const countText = (row) => `фондов: ${row.total ?? 'неизвестно'}, имеют рейтинг: ${row.rated ?? 'неизвестно'}`;
+  const countText = (row: Group) => `фондов: ${row.total ?? 'неизвестно'}, имеют рейтинг: ${row.rated ?? 'неизвестно'}`;
   const lines = data.categories.flatMap((category) => [
     `${category.title} (${countText(category)})${category.url ? `: ${category.url}` : ''}`,
     ...category.children.map((child) => `• ${child.title} (${countText(child)})${child.url ? `: ${child.url}` : ''}`),
@@ -102,4 +105,12 @@ export function describeFundGroups(data) {
     'Звёзды сравниваются внутри сопоставимых групп и дивизионов. Источник: https://finmayak.com/groups',
     'Не является инвестиционной рекомендацией',
   ].join('\n');
+}
+interface Group {
+  title: string;
+  slug: string;
+  total: number | null;
+  rated: number | null;
+  group: string | null;
+  url?: string | null;
 }

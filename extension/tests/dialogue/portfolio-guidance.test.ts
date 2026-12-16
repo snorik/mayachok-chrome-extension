@@ -1,3 +1,4 @@
+import { makeFund } from '../fixtures/fund';
 import { test, expect } from 'vitest';
 import { portfolioGuidance } from '../../src/dialogue/portfolio-guidance.ts';
 import { GROUPS } from '../../src/domain/groups.ts';
@@ -14,7 +15,7 @@ const state = {
 const funds = [
   { id: 1, name: 'Денежный', group: GROUPS.money_rub, url: 'https://finmayak.com/funds/1' },
   { id: 2, name: 'Акции', group: GROUPS.stocks_growth, url: 'https://finmayak.com/funds/2' },
-];
+].map(makeFund);
 test('предлагает направление по проверенным группам, не обещая диверсификацию', () => {
   const text = portfolioGuidance(funds, state);
   expect(text).toContain('облигационные фонды');

@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import {
   normalizeGroupsPage,
   validateGroupsCall,
@@ -33,21 +33,23 @@ test('группы принимают только проверенные дан
   expect(() => normalizeGroupsPage(invalid)).toThrow();
 });
 test('активируется только ссылка из страницы, а дата относится к рейтингу', async () => {
-  const original = globalThis.DOMParser;
-  globalThis.DOMParser = class {
-    parseFromString() {
-      return {
-        querySelector: () => ({ textContent: JSON.stringify(page()) }),
-        querySelectorAll: (selector) => (selector.includes('/groups/rubli') ? [{}] : []),
-      };
-    }
-  };
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return {
+          querySelector: () => ({ textContent: JSON.stringify(page()) }),
+          querySelectorAll: (selector: string) => (selector.includes('/groups/rubli') ? [{}] : []),
+        };
+      }
+    },
+  );
   try {
     const data = await fetchFundGroups({
       ensureSite: async () => {},
       fetchPage: async (url, opts) => {
         expect(opts.cache).toBe('no-store');
-        return { ok: true, url, text: async () => '' };
+        return Object.defineProperty(new Response(''), 'url', { value: url });
       },
     });
     expect(data.categories[0].url).toBeNull();
@@ -55,10 +57,10 @@ test('активируется только ссылка из страницы, 
     expect(describeFundGroups(data)).toContain('отдельная дата числа фондов не указана');
     expect(
       splitFundLinks('https://finmayak.com/groups/rubli https://finmayak.com/groups/not-seen', [
-        data.categories[0].children[0].url,
+        data.categories[0].children[0].url ?? '',
       ]).filter((part) => part.href),
     ).toHaveLength(1);
   } finally {
-    globalThis.DOMParser = original;
+    vi.unstubAllGlobals();
   }
 });

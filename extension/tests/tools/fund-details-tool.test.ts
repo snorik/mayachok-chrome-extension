@@ -1,3 +1,4 @@
+import { makeFund } from '../fixtures/fund';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
@@ -11,26 +12,31 @@ import { normalizeFundDetails } from '../../src/browser/fund-details.ts';
 const funds = [
   { id: 143, name: 'Ликвидность', ticker: 'LQDT', isin: 'RU000A1014L8', url: 'https://finmayak.com/funds/143' },
   { id: 1, name: 'Другая ликвидность', ticker: 'OTHER', url: 'https://finmayak.com/funds/1' },
-];
+].map(makeFund);
 test('Точное совпадение, отсутствие и неоднозначность фонда', () => {
-  assert.equal(resolveDetailsFund(funds, 'lqdt').fund.id, 143);
-  assert.equal(resolveDetailsFund(funds, 'RU000A1014L8').fund.id, 143);
-  assert.equal(resolveDetailsFund(funds, 'Ликвидность').fund.id, 143);
+  assert.equal(resolveDetailsFund(funds, 'lqdt').fund?.id, 143);
+  assert.equal(resolveDetailsFund(funds, 'RU000A1014L8').fund?.id, 143);
+  assert.equal(resolveDetailsFund(funds, 'Ликвидность').fund?.id, 143);
   assert.equal(resolveDetailsFund(funds, 'ликвид').fund, null);
-  assert.match(resolveDetailsFund(funds, 'ликвид').message, /Уточните/);
-  assert.match(resolveDetailsFund(funds, 'NOTFOUND').message, /не найден/);
-  const generic = [{ id: 9, name: 'ОПИФ «Первая – Фонд российских акций»', url: 'https://finmayak.com/funds/9' }];
-  assert.match(resolveDetailsFund(generic, 'фонд российских акций').message, /описание категории/);
+  assert.match(resolveDetailsFund(funds, 'ликвид').message ?? '', /Уточните/);
+  assert.match(resolveDetailsFund(funds, 'NOTFOUND').message ?? '', /не найден/);
+  const generic = [{ id: 9, name: 'ОПИФ «Первая – Фонд российских акций»', url: 'https://finmayak.com/funds/9' }].map(
+    makeFund,
+  );
+  assert.match(resolveDetailsFund(generic, 'фонд российских акций').message ?? '', /описание категории/);
 });
 test('фонд подтверждается сообщением или однозначным проверенным контекстом', () => {
-  assert.equal(resolveMentionedFund(funds, 'LQDT', 'Расскажи о LQDT').fund.id, 143);
+  assert.equal(resolveMentionedFund(funds, 'LQDT', 'Расскажи о LQDT').fund?.id, 143);
   assert.throws(() => resolveMentionedFund(funds, 'LQDT', 'Расскажи о фонде SBMM'));
   assert.equal(
     resolveMentionedFund(funds, 'LQDT', 'Какой состав у этого фонда?', { siteUrl: 'https://finmayak.com/funds/143' })
-      .fund.id,
+      .fund?.id,
     143,
   );
-  assert.equal(resolveMentionedFund(funds, 'LQDT', 'Какие расходы у него?', { contextFunds: [funds[0]] }).fund.id, 143);
+  assert.equal(
+    resolveMentionedFund(funds, 'LQDT', 'Какие расходы у него?', { contextFunds: [funds[0]] }).fund?.id,
+    143,
+  );
   assert.throws(() =>
     resolveMentionedFund(funds, 'OTHER', 'Какой состав у этого фонда?', { siteUrl: 'https://finmayak.com/funds/143' }),
   );
@@ -60,13 +66,14 @@ test('условия выплат сохраняют неизвестность,
 test('краткий разбор использует проверенные поля и явно показывает неполное раскрытие', () => {
   const d = normalizeFundDetails({ component: 'funds/show', props: { fund: { id: 143, full_name: 'Фонд' } } }, 143);
   d.holdings = {
+    ...d.holdings,
     asOf: '2026-12-01',
     coveragePercent: 40,
     positions: [
-      { name: 'А', weightPercent: 20 },
-      { name: 'Б', weightPercent: 10 },
-      { name: 'В', weightPercent: 5 },
-      { name: 'Г', weightPercent: 5 },
+      { name: 'А', legalName: null, type: null, weightPercent: 20 },
+      { name: 'Б', legalName: null, type: null, weightPercent: 10 },
+      { name: 'В', legalName: null, type: null, weightPercent: 5 },
+      { name: 'Г', legalName: null, type: null, weightPercent: 5 },
     ],
   };
   const text = describeSimpleFundDetails(d);
@@ -76,7 +83,7 @@ test('краткий разбор использует проверенные п
   assert.match(text, /Фактические расходы: нет данных/);
   assert.match(text, /стоимость пая может снижаться/i);
   assert.throws(() => describeSimpleFundDetails({ ...d, url: 'https://example.com' }));
-  d.holdings.positions = [{ name: 'НП, Сделка №123', weightPercent: 20 }];
+  d.holdings.positions = [{ name: 'НП, Сделка №123', legalName: null, type: null, weightPercent: 20 }];
   const technical = describeSimpleFundDetails(d);
   assert.match(technical, /техническими названиями/);
   assert.doesNotMatch(technical, /№123/);
@@ -95,7 +102,7 @@ test('Структурированный результат сохраняет �
 });
 test('ссылки на разделы выдаются только для обнаруженных разделов', () => {
   const d = normalizeFundDetails({ component: 'funds/show', props: { fund: { id: 143, full_name: 'Фонд' } } }, 143);
-  d.sections = ['costs', 'holdings'];
+  Object.assign(d, { sections: ['costs', 'holdings'] });
   const answer = describeFundDetails(d);
   assert.match(answer, /https:\/\/finmayak\.com\/funds\/143#costs/);
   assert.match(answer, /https:\/\/finmayak\.com\/funds\/143#holdings/);

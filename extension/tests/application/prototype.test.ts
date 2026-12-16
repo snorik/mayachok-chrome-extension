@@ -1,3 +1,5 @@
+import { makeFund } from '../fixtures/fund';
+import { assert } from 'vitest';
 import { tools as schemas } from '../../src/tools/registry.ts';
 import panel from '../../src/application/model-answer.ts?raw';
 import parser from '../../src/dialogue/intent.ts?raw';
@@ -13,12 +15,9 @@ import { marketRows, leaders, groupReport, helpReport, research } from '../../sr
 
 test('панель, маршрутизатор, разбор, обработчики и статусы согласованы', async () => {
   const names = schemas.map((s) => s.function.name);
-  expect(names.toSorted()).toEqual(
-    parser
-      .match(/<function=\(([a-z_|]+)\)>/)[1]
-      .split('|')
-      .sort(),
-  );
+  const match = parser.match(/<function=\(([a-z_|]+)\)>/);
+  assert(match);
+  expect(names.toSorted()).toEqual(match[1].split('|').sort());
   for (const name of names) {
     expect(describeTool(name)).not.toBe(UNKNOWN_TOOL_LABEL);
     expect(panel).toContain("call?.name === '" + name + "'");
@@ -37,19 +36,22 @@ test('панель, маршрутизатор, разбор, обработчи
   await expect(
     chooseToolNames(
       engine,
-      Array.from({ length: 21 }, (_, i) => ({ function: { name: 'a'.repeat(i + 1) } })),
+      Array.from({ length: 21 }, (_, i) => ({ function: { name: 'a'.repeat(i + 1), parameters: {} } })),
       'проверка',
     ),
   ).rejects.toThrow('Уточните');
 });
 
 test('S30 порядок, удержания, переполнение и недостаточный остаток', () => {
-  const input = { initial: 10000, monthly: 1000, months: 2, timing: 'end', rate: 1, frequency: 'monthly' };
+  const input = { initial: 10000, monthly: 1000, months: 2, timing: 'end', rate: 1, frequency: 'monthly' } as const;
   expect(regularBalance(input)).toEqual({ deposited: 12000, withdrawn: 0, income: 211, balance: 12211 });
   expect(regularBalance({ ...input, timing: 'start' }).balance).toBe(12231.1);
   expect(regularBalance({ ...input, monthly: -100, rate: -1 }).balance).toBe(9602);
-  for (const patch of [{ monthly: -9000 }, { months: 1200, rate: 100 }, { timing: null }, { frequency: null }])
-    expect(() => regularBalance({ ...input, ...patch })).toThrow();
+  for (const patch of [{ monthly: -9000 }, { months: 1200, rate: 100 }, { timing: null }, { frequency: null }]) {
+    const malformed = { ...input };
+    Object.assign(malformed, patch);
+    expect(() => regularBalance(malformed)).toThrow();
+  }
   expect(cashFlow('Удержание 10% с базы 200 ₽')).toContain('20 ₽, остаток базы 180 ₽');
   expect(() => cashFlow('Удержание 10%')).toThrow();
 });
@@ -77,16 +79,18 @@ test('S28 период, усечение, отсутствие данных, с�
     pole: 'top',
     klass: 'all',
     as_of: '2026-11-30',
-    rows: [],
+    rows: [] as { value: number; name: string }[],
   };
   expect(leaders(p, 1, 'all')).toContain('Нет данных');
   expect(() => leaders(p, 12, 'all')).toThrow();
-  p.rows = Array(8).fill({ value: 3, name: 'Фонд' });
+  p.rows = Array.from({ length: 8 }, () => ({ value: 3, name: 'Фонд' }));
   expect(leaders(p, 1, 'all')).toContain('5 из 8');
   expect(
     marketRows({ asOf: p.as_of, flows: { months: ['2026-11'], table: [{ label: 'Класс', m3: null }] } }, 'flows', 3),
   ).toContain('нет данных');
-  expect(() => groupReport({ group: { slug: 'a' } }, 'b')).toThrow();
+  expect(() =>
+    groupReport({ group: { slug: 'a', title: 'Группа' }, stats: { total: 2, rated: 0, ratingAsOf: p.as_of } }, 'b'),
+  ).toThrow();
 });
 
 import { relevantTools } from '../../src/llm/tool-router.ts';
@@ -101,23 +105,28 @@ test('3.29 маршрутизация сохраняет связанные де
     'calculate_external_expenses',
     'get_market_summary',
     'research_site',
-  ].map((name) => ({ function: { name } }));
+  ].map((name) => ({ function: { name, parameters: {} } }));
   expect(relevantTools(tools, 'Доли портфеля и надбавка 1% от 300 CNY')).toEqual(tools.slice(0, 3));
   expect(relevantTools(tools, 'Что ещё?')).toEqual(tools.filter((t) => t.function.name !== 'holding_allocation'));
   expect(explicitTerm('Объясни, что такое СЧА')).toBe('nav');
   expect(explicitTerm('Что такое СЧА и пай?')).toBeNull();
 });
 test('3.30 запрос альтернатив и исключение исходного и отклонённого фондов', () => {
-  const funds = ['Ликвидность', 'Альфа', 'Бета', 'Гамма'].map((name, id) => ({
-    id: id + 1,
-    name,
-    group: 'Фонд денежного рынка — RUB',
-    returnsAsOf: '2026-12-14',
-    return1y: 1,
-  }));
+  const funds = ['Ликвидность', 'Альфа', 'Бета', 'Гамма'].map((name, id) =>
+    makeFund({
+      id: id + 1,
+      name,
+      group: 'Фонд денежного рынка — RUB',
+      returnsAsOf: '2026-12-14',
+      return1y: 1,
+    }),
+  );
   Object.assign(funds[0], { ticker: 'LQDT', isin: 'RU000A1014L8' });
   for (const q of ['Покажи альтернативы LQDT', 'Чем заменить RU000A1014L8?', 'Аналоги фонда Ликвидность']) {
-    const ref = resolveDetailsFund(funds, alternativeQuery(q)).fund;
+    const query = alternativeQuery(q);
+    assert(query);
+    const ref = resolveDetailsFund(funds, query).fund;
+    assert(ref);
     expect(ref.id).toBe(1);
     expect(
       similarFunds(
@@ -134,9 +143,11 @@ test('3.30 запрос альтернатив и исключение исхо�
 test('S28 проверяет шкалу долей, порядок расходов, месяцы и годы карты', () => {
   const asOf = '2026-11-30';
   const p = { asOf, concentration: { top5Share: 89.8, top10Share: 96.7 } };
-  expect(marketRows(p, 'concentration')).toContain('89,8%');
-  for (const n of [80, 101, null])
-    expect(() => marketRows({ ...p, concentration: { ...p.concentration, top10Share: n } }, 'concentration')).toThrow();
+  expect(marketRows(p, 'concentration', 1)).toContain('89,8%');
+  for (const n of [80, 101, null]) {
+    const concentration = { ...p.concentration, top10Share: n };
+    expect(() => marketRows({ ...p, concentration }, 'concentration', 1)).toThrow();
+  }
   const map = {
     asOf,
     returnsHeatmap: {
@@ -185,7 +196,10 @@ test('S29 текст страницы не попадает в ответ, сс�
   expect(helpReport('комиссии', { articles: [{ slug: 'raskhody/../redirect' }] }).links).toEqual([
     'https://finmayak.com/learn',
   ]);
-  const ctx = { ensureSite: async () => {}, fetchPage: async () => ({ ok: true, url: 'https://example.org/learn' }) };
+  const ctx = {
+    ensureSite: async () => {},
+    fetchPage: async () => Object.defineProperty(new Response(), 'url', { value: 'https://example.org/learn' }),
+  };
   await expect(research(ctx, 'справка о комиссиях')).rejects.toThrow('формат');
 });
 
@@ -207,8 +221,8 @@ test('схемы проходят те же предварительные пр�
     'explain_fund_term',
     'get_company_details',
     'update_preferences',
-  ].map((name) => ({ function: { name } }));
-  const names = (question) => relevantTools(tools, question).map((t) => t.function.name);
+  ].map((name) => ({ function: { name, parameters: {} } }));
+  const names = (question: string) => relevantTools(tools, question).map((t) => t.function.name);
   expect(names('1000 рублей за год при 8%')).not.toContain('calculate_sequence');
   expect(names('1000 рублей сначала +8%, затем -2%')).toContain('calculate_sequence');
   expect(names('Расскажи про LQDT')).toEqual(['get_fund_details', 'update_preferences']);
@@ -222,4 +236,22 @@ test('S31 нулевая позиция допустима отдельно от
   const state = validPreferences({ amount: 0, holdings: [{ query: 'LQDT', amount: 0, currency: 'RUB' }] });
   expect(state.amount).toBeUndefined();
   expect(allocation('Доли портфеля', state.holdings)).toContain('ненулевая');
+});
+
+test('Повреждённые строки отчёта отклоняются при проверке структуры страницы', () => {
+  const asOf = '2026-11-30';
+  expect(() => marketRows({ asOf, flows: { months: ['2026-11'], table: [null] } }, 'flows', 1)).toThrow('формат');
+  expect(() => marketRows({ asOf, concentration: { top5Share: '25', top10Share: 50 } }, 'concentration', 1)).toThrow(
+    'формат',
+  );
+  expect(() =>
+    groupReport(
+      {
+        group: { slug: 'mm', title: 'Группа' },
+        stats: { total: 1, rated: 1, ratingAsOf: asOf },
+        rankings: { lists: [{ key: 'ter', unit: 'pct', asOf, rows: [{ name: 'Фонд', value: '1.2' }] }] },
+      },
+      'mm',
+    ),
+  ).toThrow('формат');
 });

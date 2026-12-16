@@ -1,4 +1,5 @@
-import { test, expect } from 'vitest';
+import { makeFund } from '../fixtures/fund';
+import { test, expect, vi } from 'vitest';
 import { resolveCompany, normalizeCompanyPage, describeCompany, fetchCompany } from '../../src/tools/company-tool.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 import { splitFundLinks } from '../../src/panel/trusted-links.ts';
@@ -6,7 +7,7 @@ const catalog = [
   { managerId: 8, manager: 'УК Пример' },
   { managerId: 8, manager: 'УК Пример' },
   { managerId: 9, manager: 'Другая УК' },
-];
+].map(makeFund);
 const page = () => ({
   component: 'companies/show',
   props: {
@@ -17,14 +18,14 @@ const page = () => ({
   },
 });
 test('компания берётся только из полного каталога и слов пользователя', () => {
-  expect(resolveCompany(catalog, 'Пример', 'Расскажи об УК Пример').company.id).toBe(8);
+  expect(resolveCompany(catalog, 'Пример', 'Расскажи об УК Пример').company?.id).toBe(8);
   expect(() => resolveCompany(catalog, 'Пример', 'Расскажи об УК Другая')).toThrow();
   expect(() => resolveCompany(catalog, 'Пример', 'Купи Пример')).toThrow();
   expect(resolveCompany(catalog, 'УК', 'Расскажи про УК').company).toBeNull();
   expect(
     parseToolCall('<tool_call><function=get_company_details><parameter=query>Пример</parameter></function></tool_call>')
-      .params.query,
-  ).toBe('Пример');
+      .params,
+  ).toMatchObject({ query: 'Пример' });
 });
 test('карточка проверяет идентичность, неполноту и источник', async () => {
   const d = normalizeCompanyPage(page(), 8);
@@ -32,12 +33,15 @@ test('карточка проверяет идентичность, неполн
   expect(describeCompany(d)).toContain('дата СЧА не указана');
   expect(splitFundLinks(d.url, [d.url])[0].href).toBe(d.url);
   expect(() => normalizeCompanyPage(page(), 9)).toThrow();
-  const original = globalThis.DOMParser;
-  globalThis.DOMParser = class {
-    parseFromString() {
-      return { querySelector: () => ({ textContent: JSON.stringify(page()) }) };
-    }
-  };
+
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return { querySelector: () => ({ textContent: JSON.stringify(page()) }) };
+      }
+    },
+  );
   let checks = 0;
   try {
     expect(
@@ -49,7 +53,7 @@ test('карточка проверяет идентичность, неполн
           },
           fetchPage: async (url, opts) => {
             expect(opts.cache).toBe('no-store');
-            return { ok: true, url, text: async () => '' };
+            return Object.defineProperty(new Response(''), 'url', { value: url });
           },
         })
       ).funds.length,
@@ -65,6 +69,6 @@ test('карточка проверяет идентичность, неполн
       }),
     ).rejects.toThrow('недоступны');
   } finally {
-    globalThis.DOMParser = original;
+    vi.unstubAllGlobals();
   }
 });

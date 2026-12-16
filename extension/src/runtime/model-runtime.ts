@@ -1,9 +1,11 @@
-import type { ModelState } from '../runtime/state';
+import type { ModelState, ModelProgress } from '../runtime/state';
 // Общий прогресс по всем файлам: процент выводится только когда известен размер каждого файла.
-export function trackProgress(report) {
-  const files = new Map();
+export function trackProgress(
+  report: (progress: ModelProgress & { file?: string; loaded?: number; total?: number }) => void,
+) {
+  const files = new Map<string, { loaded?: number; total?: number }>();
   let launched = false;
-  return (item) => {
+  return (item: { file?: string; status: string; total?: number; loaded?: number }) => {
     if (launched) return;
     if (item?.status === 'load' || item?.status === 'ready') {
       launched = true;
@@ -12,12 +14,13 @@ export function trackProgress(report) {
     }
     if (!item?.file || !['initiate', 'download', 'progress', 'done'].includes(item.status)) return;
     const entry = files.get(item.file) || {};
-    if (Number.isFinite(item.total) && item.total > 0) entry.total = item.total;
-    if (Number.isFinite(item.loaded)) entry.loaded = Math.max(entry.loaded || 0, item.loaded);
+    if (item.total !== undefined && Number.isFinite(item.total) && item.total > 0) entry.total = item.total;
+    if (item.loaded !== undefined && Number.isFinite(item.loaded))
+      entry.loaded = Math.max(entry.loaded || 0, item.loaded);
     if (item.status === 'done' && entry.total) entry.loaded = entry.total;
     files.set(item.file, entry);
     const list = [...files.values()];
-    const known = list.length > 0 && list.every((file) => file.total > 0);
+    const known = list.length > 0 && list.every((file) => (file.total ?? 0) > 0);
     const overallTotal = list.reduce((sum, file) => sum + (file.total || 0), 0);
     const overallLoaded = list.reduce((sum, file) => sum + (file.loaded || 0), 0);
     report({
@@ -33,9 +36,18 @@ export function trackProgress(report) {
 }
 
 // Один экземпляр и одна подготовка независимо от числа панелей и событий вкладок.
-export function createModelRuntime({ load, clearFiles, publish = (_state: ModelState) => {} }) {
-  let model = null;
-  let pending = null;
+type Model<P, O, R> = ((prompt: P, options: O) => Promise<R>) & { dispose: () => Promise<void> };
+export function createModelRuntime<P, O, R>({
+  load,
+  clearFiles,
+  publish = (_state: ModelState) => {},
+}: {
+  load: (progress: (item: ModelProgress) => void) => Promise<Model<P, O, R>>;
+  clearFiles: () => Promise<void>;
+  publish?: (state: ModelState) => void;
+}) {
+  let model: Model<P, O, R> | null = null;
+  let pending: Promise<void> | null = null;
   let generating = false;
   let state: ModelState = { phase: 'idle' };
   const update = (next: ModelState) => {
@@ -52,7 +64,10 @@ export function createModelRuntime({ load, clearFiles, publish = (_state: ModelS
         update({ phase: 'ready' });
       } catch (error) {
         model = null;
-        update({ phase: 'error', error: error?.code === 'WEBGPU' ? 'webgpu' : 'resources' });
+        update({
+          phase: 'error',
+          error: error instanceof Error && 'code' in error && error.code === 'WEBGPU' ? 'webgpu' : 'resources',
+        });
       } finally {
         pending = null;
       }
@@ -64,7 +79,7 @@ export function createModelRuntime({ load, clearFiles, publish = (_state: ModelS
       return state;
     },
     prepare,
-    async generate(prompt, options) {
+    async generate(prompt: P, options: O) {
       if (!model || generating || state.phase !== 'ready')
         throw new Error('Модель пока недоступна или занята. Повторите попытку.');
       generating = true;
@@ -72,7 +87,7 @@ export function createModelRuntime({ load, clearFiles, publish = (_state: ModelS
         return await model(prompt, options);
       } catch (error) {
         // Отказ при неоднозначном вызове не означает потерю экземпляра модели.
-        if (error?.code === 'CLARIFY') throw error;
+        if (error instanceof Error && 'code' in error && error.code === 'CLARIFY') throw error;
         try {
           await model.dispose();
         } catch {

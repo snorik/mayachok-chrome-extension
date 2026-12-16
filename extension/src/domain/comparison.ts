@@ -1,6 +1,7 @@
+import type { Fund } from './fund';
 import { isComparableGroup } from './groups.ts';
 // Сравниваем только одну группу и один период с одинаковой датой доходности.
-export function compareFunds(funds, group) {
+export function compareFunds(funds: Fund[], group: string) {
   if (!Array.isArray(funds) || typeof group !== 'string' || !group.trim()) {
     throw new Error('Выберите группу фондов.');
   }
@@ -18,10 +19,11 @@ export function compareFunds(funds, group) {
 }
 
 // «Похожие» здесь означает только общую опубликованную группу; порядок — технический.
-export function similarFunds(funds, reference) {
+export function similarFunds(funds: Fund[], reference: Fund | null | undefined) {
   if (
     !Array.isArray(funds) ||
-    !Number.isSafeInteger(reference?.id) ||
+    !reference ||
+    !Number.isSafeInteger(reference.id) ||
     reference.id <= 0 ||
     !isComparableGroup(reference.group)
   )
@@ -35,7 +37,7 @@ export function similarFunds(funds, reference) {
 }
 
 // null оставляет свободную реплику модели, пустая строка требует контекста.
-export function alternativeQuery(text) {
+export function alternativeQuery(text: string) {
   const match =
     /^(?:(?:покажи|найди|предложи|подбери)(?:те)?\s+)?(?:альтернатив[ауы]?|аналог[аи]?|похожие фонды|фонды,? похожие|что похоже|чем заменить)(?:\s+(?:(?:для|на|к|вместо)\s+)?(?:(?:фонду|фонда|фонд)\s+)?(.{1,100}?))?[.?!]*$/iu.exec(
       text.trim(),

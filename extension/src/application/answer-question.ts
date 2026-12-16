@@ -33,7 +33,7 @@ import { validateHistoricalCall, validateHistoricalFund, describeHistoricalWindo
 import { validateHistoricalPeriod, describeHistoricalPeriod } from '../tools/historical-period-tool.ts';
 import { describeNamedComparison } from '../tools/named-comparison-tool.ts';
 import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfolio-overlap.ts';
-import type { Fund } from '../domain/fund';
+import type { Fund, FundReference } from '../domain/fund';
 import type { QuestionContext, Conditional } from './context';
 import { compareForPreferences } from './compare-funds';
 import { modelAnswer } from './model-answer';
@@ -56,12 +56,12 @@ export async function answerQuestion({
 }: QuestionContext) {
   let awaitingConfirmation = false;
   let pendingConditional: Conditional | null = null;
-  let answer;
+  let answer: string;
   let transient = false;
-  let nextSuggestions: Fund[] = [];
+  let nextSuggestions: FundReference[] = [];
   let nextLinks: string[] = [];
   let fundDescriptions: string[] = [];
-  let persistentContent = null;
+  let persistentContent: string | null = null;
   const previousTurns = messages.slice(0, -1);
   const turns = previousTurns
     .slice(-8)
@@ -71,11 +71,13 @@ export async function answerQuestion({
   const alternative = alternativeQuery(question);
   const positions = alternative === null ? referencedPositions(question, suggestionFunds) : [];
   const rejected = new Set(previousTurns.flatMap((m) => m.excludedIds || []));
-  let excludedIds = [];
+  let excludedIds: number[] = [];
   const topic = searchTopic(question);
+  const anonymous = parseAnonymousHoldings(question);
+  const amount = simpleInvestmentAmount(question);
   let searchDone = false;
-  let pending = null;
-  async function inspect(selected: Fund[], overlap = false) {
+  let pending: string | null = null;
+  async function inspect(selected: FundReference[], overlap = false) {
     setWork(describeTool('get_fund_details'));
     const details = await readSite((context) =>
       Promise.all(selected.map((f) => fetchFundDetails({ ...context, id: f.id }))),
@@ -114,7 +116,7 @@ export async function answerQuestion({
   } else if (moneyMarketExample(question, previousMessage)) {
     setWork(describeTool('get_funds'));
     const examples = (await readCatalog()).filter(
-      (f) => !rejected.has(f.id) && [GROUPS.money_rub, GROUPS.money_cny].includes(f.group),
+      (f) => !rejected.has(f.id) && [GROUPS.money_rub, GROUPS.money_cny].includes(f.group ?? ''),
     );
     nextSuggestions = queryFunds(examples, {}).funds.slice(0, 3);
     transient = true;
@@ -304,6 +306,7 @@ export async function answerQuestion({
       question,
     );
     const original = pendingBefore;
+    if (!original || !match) throw new Error('Уточните тикер фонда и месяцы исторического расчёта.');
     const amounts = [...numericEvidence(original, 'money')];
     if (amounts.length !== 1) throw new Error('Уточните сумму исторического расчёта.');
     const params = { query: match[1].toUpperCase(), amount: amounts[0], from_month: match[2], to_month: match[3] };
@@ -371,7 +374,12 @@ export async function answerQuestion({
           return results.map((result, index) =>
             result.status === 'fulfilled'
               ? result.value
-              : { name: selected[index].name, url: selected[index].url, analytics: { value: null } },
+              : {
+                  id: selected[index].id,
+                  name: selected[index].name,
+                  url: selected[index].url,
+                  analytics: { value: null },
+                },
           );
         });
         answer += `\n\n${describeComparisonRisk(risks)}`;
@@ -414,11 +422,11 @@ export async function answerQuestion({
     answer =
       'Тогда важно проверить условия продажи и срок расчётов: у фондов они могут различаться, а стоимость пая может снижаться. Через сколько времени деньги могут понадобиться?';
     nextSuggestions = suggestionFunds;
-  } else if (parseAnonymousHoldings(question)) {
-    answer = describeAnonymousHoldings(parseAnonymousHoldings(question));
+  } else if (anonymous) {
+    answer = describeAnonymousHoldings(anonymous);
   } else if (
     /^\s*чем\s+(?:можно\s+|мне\s+)?дополнить\s*[?!.,]*\s*$/iu.test(question) &&
-    parseAnonymousHoldings(messages.filter((message) => message.role === 'user').at(-2)?.content) &&
+    parseAnonymousHoldings(messages.filter((message) => message.role === 'user').at(-2)?.content ?? '') &&
     messages
       .filter((message) => message.role === 'assistant')
       .at(-1)
@@ -426,15 +434,11 @@ export async function answerQuestion({
   ) {
     answer =
       'Чтобы обсудить дополнение портфеля, уточните названия или тикеры обоих фондов и валюту каждого вложения. Без состава фондов нельзя оценить пересечения или делать вывод о диверсификации. Не является инвестиционной рекомендацией';
-  } else if (simpleInvestmentAmount(question) !== null) {
-    preferences = checkPreferenceEvidence(
-      { amount: simpleInvestmentAmount(question), currency: 'RUB' },
-      question,
-      preferences,
-    );
+  } else if (amount !== null) {
+    preferences = checkPreferenceEvidence({ amount, currency: 'RUB' }, question, preferences);
     pending = nextStep(preferences);
     answer = pending
-      ? 'Рассмотрим ' + preferences.amount.toLocaleString('ru-RU') + ' ₽. ' + pending
+      ? 'Рассмотрим ' + amount.toLocaleString('ru-RU') + ' ₽. ' + pending
       : describeGuidance(preferences).text;
   } else if (
     /^\s*(?:(?:что\s+бы\s+ты|что\s+ты|что\s+вы|что\s+бы\s+вы)\s+посоветовал(?:и)?|почему\s+(?:ты\s+советуешь\s+)?этот(?:\s+фонд)?)\s*[?!.,]*\s*$/iu.test(
@@ -446,12 +450,14 @@ export async function answerQuestion({
       /^(?:Сравнение внутри группы на |Для начала изучения среди показанных|Фонды относятся к одной указанной группе:|Группы фондов различаются или не указаны:)/u.test(
         last,
       );
-    let candidates = [];
+    let candidates: Fund[] = [];
     const needsFacts = needsStudyFacts(preferences);
     if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3 && needsFacts) {
       setWork(describeTool('get_funds'));
       const catalog = await readCatalog();
-      candidates = suggestionFunds.map((fund) => catalog.find((item) => item.id === fund.id)).filter(Boolean);
+      candidates = suggestionFunds
+        .map((fund) => catalog.find((item) => item.id === fund.id))
+        .filter((f) => f !== undefined);
       if (candidates.length !== suggestionFunds.length) candidates = [];
       transient = true;
     }
@@ -516,7 +522,7 @@ export async function answerQuestion({
         answer += '\n\n' + extra;
       }
     } catch (error) {
-      if (error?.message?.startsWith('Подготовка ответа остановлена')) throw error;
+      if (error instanceof Error && error.message.startsWith('Подготовка ответа остановлена')) throw error;
       await requireSite();
       if (searchDone)
         answer += '\n\nНе удалось завершить дополнительную проверку. Результаты поиска сохранены в этом ответе.';

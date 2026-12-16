@@ -30,5 +30,5 @@ test('активны только найденные разделы провер
   assert.deepEqual(links, ['https://finmayak.com/funds/143#costs', 'https://finmayak.com/funds/143#holdings']);
   const parts = splitFundLinks('https://finmayak.com/funds/143#costs https://finmayak.com/funds/143#mrar', links);
   assert.equal(parts.filter((p) => p.href).length, 1);
-  assert.equal(parts.at(-1).text, '[ссылка не подтверждена]');
+  assert.equal(parts.at(-1)?.text, '[ссылка не подтверждена]');
 });

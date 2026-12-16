@@ -19,14 +19,14 @@ export const expensesTool = {
   },
 };
 
-export function expenseEvidence(question) {
+export function expenseEvidence(question: string) {
   const error =
     'Уточните для каждой надбавки и скидки её ставку и базу в одной валюте RUB, CNY, USD или EUR, например: надбавка 1% от 100 000 рублей.';
   if (typeof question !== 'string') throw new Error(error);
   const found: Record<string, { base: number; ratePercent: number; source: string }> = {};
   const pattern =
     /(надбавк[аиу]|скидк[аиу])\s*(\d+(?:[.,]\d+)?)\s*%\s*(?:от|с базы)\s*(\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?)\s*(руб(?:л(?:ей|я|ь))?\.?|₽|RUB|USD|EUR|CNY|юан[ьяей]*|доллар(?:а|ов)?|евро)(?![а-яa-z])/giu;
-  let currency;
+  let currency: string | undefined;
   for (const match of question.matchAll(pattern)) {
     const code = /^ю/iu.test(match[4])
       ? 'CNY'
@@ -56,10 +56,11 @@ export function expenseEvidence(question) {
   return { expected, found, currency, error };
 }
 
-export function calculateExpensesCall(params, question) {
+export function calculateExpensesCall(params: Record<string, unknown>, question: string) {
   const { expected, found, currency, error } = expenseEvidence(question);
   if (
     !params ||
+    !currency ||
     !Object.keys(expected).length ||
     Object.keys(params).length !== Object.keys(expected).length ||
     Object.entries(expected).some(([key, value]) => params[key] !== value) ||
@@ -68,9 +69,9 @@ export function calculateExpensesCall(params, question) {
     throw new Error(error);
   const result = externalExpenses({ currency, entry: found.entry, exit: found.exit });
   const unit = currency === 'RUB' ? '₽' : currency;
-  const fmt = (number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-  const row = (label, item) =>
-    item.result === null
+  const fmt = (number: number) => number.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const row = (label: string, item: typeof result.entry) =>
+    item.result === null || item.base === null || item.ratePercent === null
       ? `${label}: неизвестно`
       : `${label}: ${fmt(item.ratePercent)}% от ${fmt(item.base)} ${unit} = ${fmt(item.result)} ${unit}`;
   return `${row('Надбавка при входе', result.entry)}; ${row('Скидка при выходе', result.exit)}. ${result.total === null ? 'Общая сумма неизвестна, пока не уточнены обе операции.' : `Вместе: ${fmt(result.total)} ${unit}.`} Источник ставок и баз — пользователь; даты, канал покупки и срок владения не проверены. ${result.method} ${result.limitation} Округление — до копеек. Не является инвестиционной рекомендацией`;

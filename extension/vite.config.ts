@@ -8,8 +8,8 @@ const wasmUrl =
 
 async function modelLibrary() {
   const path = 'qwen.wasm';
-  const cached = await readFile(path).catch((error) => {
-    if (error.code !== 'ENOENT') throw error;
+  const cached = await readFile(path).catch((error: unknown) => {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
     return null;
   });
   let wasm = cached;

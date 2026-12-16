@@ -1,14 +1,17 @@
+import { makeFund } from '../fixtures/fund';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { describeComparison, describeComparisonRisk, selectionRiskFacts } from '../../src/domain/comparison-result.ts';
-const funds = [1, 2].map((id) => ({
-  id,
-  name: `Фонд ${id}`,
-  group: 'Денежный рынок',
-  return1y: 0.1,
-  actualFeePercent: 0.3,
-  url: `https://finmayak.com/funds/${id}`,
-}));
+const funds = [1, 2].map((id) =>
+  makeFund({
+    id,
+    name: `Фонд ${id}`,
+    group: 'Денежный рынок',
+    return1y: 0.1,
+    actualFeePercent: 0.3,
+    url: `https://finmayak.com/funds/${id}`,
+  }),
+);
 for (const fallback of [false, true])
   test(`Дисклеймер непосредственно в результате сравнения: fallback=${fallback}`, () => {
     const result = describeComparison({ comparison: { date: '2026-12-09', total: 2 }, selected: funds, fallback });
@@ -28,11 +31,12 @@ test('выбор по названию не объявляется ошибко�
 test('риски показывают собственные окна, даты и пропуски без выдуманного сравнения', () => {
   const text = describeComparisonRisk([
     {
+      id: 1,
       name: 'А',
       url: 'https://finmayak.com/funds/1',
       analytics: { asOf: '2026-11-30', value: { windows: { 12: { volatility: 0.1, max_drawdown: 0.02 } } } },
     },
-    { name: 'Б', url: 'https://finmayak.com/funds/2', analytics: { value: null } },
+    { id: 2, name: 'Б', url: 'https://finmayak.com/funds/2', analytics: { value: null } },
   ]);
   assert.match(text, /окно 12 мес\., дата 2026-11-30/);
   assert.match(text, /волатильность 10%/);
@@ -42,11 +46,11 @@ test('риски показывают собственные окна, даты 
 test('для проверки выбора модели передаются только числовые показатели и проверенные даты', () => {
   const facts = selectionRiskFacts(funds, [
     {
-      id: 1,
+      ...funds[0],
       analytics: { asOf: '2026-11-30', value: { windows: { 12: { volatility: 0.1, max_drawdown: 0.02 } } } },
       name: 'не инструкция',
     },
-    { id: 2, analytics: { value: null } },
+    { ...funds[1], analytics: { value: null } },
   ]);
   assert.equal(facts[0].riskMonths, 12);
   assert.equal(facts[0].maxMonthlyDrawdown, 0.02);

@@ -121,10 +121,10 @@ test('Диапазон срока сохраняется с обеими гра�
 });
 test('Неполный профиль требует только недостающее, количественный риск не угадывается', () => {
   assert.equal(nextStep(base), null);
-  assert.match(nextStep({ ...base, currency: undefined }), /валют/);
-  assert.match(nextStep({ ...base, risk: 'unknown' }), /процентах/);
-  assert.match(nextStep({ ...base, risk_loss_percent: undefined }), /процентах/);
-  assert.match(nextStep({ ...base, liquidity: undefined }), /доступ/);
+  assert.match(nextStep({ ...base, currency: undefined }) ?? '', /валют/);
+  assert.match(nextStep({ ...base, risk: 'unknown' }) ?? '', /процентах/);
+  assert.match(nextStep({ ...base, risk_loss_percent: undefined }) ?? '', /процентах/);
+  assert.match(nextStep({ ...base, liquidity: undefined }) ?? '', /доступ/);
   assert.equal(nextStep({ ...base, risk: 'no' }), null);
 });
 test('Имеющиеся фонды с суммами сохраняются, уточнение заменяет неоднозначную позицию', () => {
@@ -194,13 +194,13 @@ test('суммы двух вложений нельзя переставить �
   assert.equal(
     checkPreferenceEvidence({ holdings: [{ query: 'LQDT', amount: 200000 }] }, '200 тысяч рублей', {
       holdings: [{ query: 'LQDT' }],
-    }).holdings[0].amount,
+    }).holdings?.[0].amount,
     200000,
   );
   assert.equal(
     checkPreferenceEvidence({ holdings: [{ query: 'FUND', amount: 200000, currency: 'CNY' }] }, '200 тысяч юаней', {
       holdings: [{ query: 'FUND' }],
-    }).holdings[0].currency,
+    }).holdings?.[0].currency,
     'CNY',
   );
   const mixed = 'У меня 100000 рублей в LQDT и 200000 долларов в SBMM';
@@ -272,7 +272,7 @@ test('Валюта суммы риска не подменяется валют�
   );
   assert.equal(p.currency, 'CNY');
   assert.equal(p.risk_loss_currency, 'RUB');
-  assert.match(nextStep({ ...base, risk_loss_percent: undefined, risk_loss_amount: 1000 }), /валют/);
+  assert.match(nextStep({ ...base, risk_loss_percent: undefined, risk_loss_amount: 1000 }) ?? '', /валют/);
   const no = mergePreferences(p, { risk: 'no' });
   assert.equal(no.risk_loss_currency, undefined);
 });
@@ -340,7 +340,7 @@ test('цель, доступность денег и способ дохода �
   assert.equal(checkPreferenceEvidence({ amount: 100000 }, '100000').amount, 100000);
 });
 test('Неизвестный точный срок не считается коротким только из условной метки', () => {
-  assert.match(nextStep({ ...base, horizon_months: undefined }), /сколько месяцев/);
+  assert.match(nextStep({ ...base, horizon_months: undefined }) ?? '', /сколько месяцев/);
 });
 
 import { standaloneHorizon } from '../../src/dialogue/preferences.ts';
