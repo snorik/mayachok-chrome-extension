@@ -27,6 +27,7 @@
 !/extension/*.css
 !/extension/manifest.json
 !/extension/logo.png
+!/extension/logo-source.png
 /extension/bundle.js
 /extension/model-bundle.js
 /extension/ort/
@@ -83,6 +84,7 @@
 !/site/
 /site/*
 !/site/index.html
+!/site/logo.png
 
 !/extension/src/
 !/extension/tests/
