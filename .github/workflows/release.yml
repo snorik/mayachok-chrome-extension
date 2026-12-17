@@ -1,73 +1,107 @@
-name: Черновик выпуска Маячка
+name: Выпуск Маячка и публикация сайта
 
 on:
   push:
-    tags: ['v*.*.*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: publish-main
   cancel-in-progress: false
 
 jobs:
-  draft:
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          persist-credentials: false
+          ref: main
+          fetch-depth: 0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.5'
 
-      - name: Сверить тег, манифест и заметки
+      - name: Определить версию относительно последнего тега
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(bun -p 'require("./extension/manifest.json").version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Тег должен совпадать с версией расширения v$version"
-            exit 1
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag=$previous
+          if ! git diff --quiet "$previous" HEAD -- extension docs/release-install.md docs/release-notices.md; then
+            tag="${previous%.*}.$((${previous##*.} + 1))"
+            sed -Ei 's/("version": ")[0-9.]+"/\1'"${tag#v}"'"/' extension/manifest.json
+            sed -Ei "s/v[0-9]+\.[0-9]+\.[0-9]+/$tag/g" site/index.html
+            git add extension/manifest.json site/index.html
+            git commit -m "Подготовить выпуск $tag"
+            git tag "$tag"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == false ]]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
-          grep -Fxq "# Маячок $version — черновик заметок к выпуску" docs/release-notes-draft.md || {
-            echo "::error::Обновите версию в docs/release-notes-draft.md"
-            exit 1
-          }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          test "v$(bun -p 'require("./extension/manifest.json").version')" = "$tag"
+          grep -Fq "/releases/download/$tag/mayachok.zip" site/index.html
 
-      - name: Установить зависимости
-        working-directory: extension
-        run: bun install --frozen-lockfile
-
-      - name: Собрать архив и проверить контрольную сумму
+      - name: Проверить расширение и архив
+        if: steps.version.outputs.published != 'true'
         run: |
+          cd extension
+          bun install --frozen-lockfile
+          bun run lint
+          bun run typecheck
+          bun run test
+          cd ..
           bun extension/package-release.mjs
           cd artifacts
           unzip -tq mayachok.zip
           sha256sum -c mayachok.zip.sha256
 
-      - name: Запустить тесты
-        run: bun run --cwd extension typecheck && bun run --cwd extension test
-
-      - name: Подготовить описание выпуска
+      - name: Опубликовать предварительный выпуск
+        if: steps.version.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NEW: ${{ steps.version.outputs.new }}
         run: |
+          if [[ "$NEW" == true ]]; then
+            git push --atomic origin HEAD:main "refs/tags/$TAG"
+          fi
           hash=$(cut -d' ' -f1 artifacts/mayachok.zip.sha256)
-          notes=docs/release-notes-draft.md
-          grep -Fxq '<!-- internal -->' "$notes"
-          sed -E -e '1d' -e '/^<!-- internal -->/,$d' \
-            -e "s|\\(release-install.md\\)|($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/release-install.md)|g" \
-            -e "s/(SHA-256 \`)[a-f0-9]{64}/\\1$hash/" "$notes" > artifacts/notes.md
-          grep -Fq "$hash" artifacts/notes.md
+          {
+            echo "Экспериментальная версия. [Установка и ограничения]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/docs/release-install.md)."
+            echo
+            echo "SHA-256: $hash"
+            echo
+            git log --format='- %s' "$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^")..$TAG" -- extension
+          } > artifacts/notes.md
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --prerelease \
+              --title "Маячок ${TAG#v}" --notes-file artifacts/notes.md
+          fi
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" artifacts/mayachok.zip artifacts/mayachok.zip.sha256 --clobber
+          gh release edit "$TAG" --draft=false --prerelease
 
-      - name: Создать черновик с архивом и SHA-256
+      - name: Обновить GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Релиз или черновик уже существует. Оставляю его без изменений."
-            exit 0
+          git worktree add --detach ../pages origin/gh-pages
+          cp -R site/. ../pages/
+          git -C ../pages add .
+          if ! git -C ../pages diff --cached --quiet; then
+            git -C ../pages commit -m "Обновить сайт из $(git rev-parse --short HEAD)"
+            git -C ../pages push origin HEAD:gh-pages
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
-            --title "Маячок ${GITHUB_REF_NAME#v}" --notes-file artifacts/notes.md \
-            artifacts/mayachok.zip artifacts/mayachok.zip.sha256
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
