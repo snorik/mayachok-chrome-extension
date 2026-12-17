@@ -3,10 +3,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Маячок — помощник по фондам для Chrome</title>
+<link rel="icon" href="logo.png" type="image/png">
 <meta name="description" content="Разбирайте состав, расходы и риски ПИФов в боковой панели Chrome. Локальная модель Qwen, проверяемые расчёты и ссылки на ФинМаяк.">
 <style>
 *{box-sizing:border-box}html{--red:#ad3427;--ink:#172e31;--line:#c9ccc1;background:#faf8f1;color:var(--ink);font:17px/1.55 system-ui,sans-serif;scroll-padding-top:20px}body,h1,h2,h3,p{margin:0}a{color:inherit;text-underline-offset:4px}a:hover{color:var(--red)}:focus-visible{outline:3px solid #ca6726;outline-offset:5px}::selection{background:#ffdb98;color:#172e31}
-.wrap{width:min(1160px,90%);margin:auto}header,nav,footer,.brand,.actions{display:flex;align-items:center;gap:26px}header,footer{justify-content:space-between;padding:24px 0;font-size:15px}header{border-bottom:1px solid var(--line)}header a,.actions a{text-decoration:none;font-weight:600}.brand{gap:9px;font:700 29px Georgia,serif}.brand svg{width:26px}main{overflow:hidden}
+.wrap{width:min(1160px,90%);margin:auto}header,nav,footer,.brand,.actions{display:flex;align-items:center;gap:26px}header,footer{justify-content:space-between;padding:24px 0;font-size:15px}header{border-bottom:1px solid var(--line)}header a,.actions a{text-decoration:none;font-weight:600}.brand{gap:9px;font:700 29px Georgia,serif}.brand img{flex-shrink:0}main{overflow:hidden}
 .hero,.split{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%}.hero{padding:64px 0 80px}.label{color:var(--red);font-size:13px;font-weight:750;letter-spacing:.1em;text-transform:uppercase}h1,h2{font:normal clamp(48px,5.5vw,79px)/1.02 Georgia,serif;letter-spacing:-.04em;margin:23px 0}h1 em{color:var(--red);font-weight:normal}.intro{font-size:clamp(18px,1.5vw,21px);max-width:485px}small{display:block;color:#546365;margin-top:16px;font-size:14px}.actions{margin-top:32px;gap:22px;flex-wrap:wrap;font-size:16px}.actions a:last-child{text-decoration:underline}.button{background:var(--red);color:white;padding:15px 23px;border-radius:9px;transition:background .2s}.button:hover{color:white;background:#83251d}
 .art{width:100%;display:block;border-radius:48% 48% 3px 3px / 39% 39% 3px 3px;background:#b9d6d2}
 section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60px);margin-top:16px}h3{font-size:21px;line-height:1.28;margin-bottom:8px}.dark{background:var(--ink);color:#faf8f1}.dark .label,.dark b{color:#ffb6a1}.dark p{color:#d7e3de}.dark .split>div:first-child p{max-width:430px}.steps{counter-reset:n;list-style:none;margin:0;padding:0}.steps li{counter-increment:n;position:relative;padding:22px 0 22px 56px;border-top:1px solid var(--line)}.steps li:before{content:counter(n,decimal-leading-zero);position:absolute;left:0;top:17px;color:var(--red);font:italic 29px Georgia,serif}.dark li{border-color:#496264}.dark li:before{color:#ffb6a1}
@@ -14,13 +15,13 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 @media(max-width:850px){.hero,.split{grid-template-columns:1fr;gap:34px}.hero{padding:42px 0}.art{max-width:490px;margin:auto}section{padding:52px 0}nav{gap:14px}header{flex-wrap:wrap;gap:14px}.intro{max-width:620px}.actions{gap:16px}.brand{font-size:25px}h1{font-size:clamp(45px,9vw,66px)}footer{gap:12px}}
 @media(max-width:550px){nav{width:100%;justify-content:space-between;font-size:14px}header{padding:14px 0}.steps li{padding-left:43px}h1{font-size:12vw}.label{font-size:11px}}
 </style>
-<header class="wrap"><a class="brand" href="#top"><svg viewBox="0 0 30 40" aria-hidden="true"><path fill="#ad3427" d="M5 38 10 15H20L25 38ZM4 9 15 1 26 9Z"/><path fill="#172e31" d="M8 10H22V16H8ZM4 16H26V19H4Z"/><path fill="#faf8f1" d="M13 11H17V15H13ZM8 25 21 21 22 26 7 31Z"/></svg>Маячок</a>
+<header class="wrap"><a class="brand" href="#top"><img src="logo.png" width="48" height="48" alt="">Маячок</a>
 <nav><a href="#how">Архитектура</a><a href="#install">Установка</a><a href="https://github.com/snorik/mayachok-chrome-extension">GitHub ↗</a></nav></header>
 <main id="top">
-<div class="hero wrap"><div><div class="label">Расширение для Chrome · v0.2.0</div>
+<div class="hero wrap"><div><div class="label">Расширение для Chrome · v0.2.1</div>
 <h1>Понять фонды<br><em>без спешки</em></h1>
 <p class="intro">Спросите Маячка о составе, расходах и рисках фонда прямо на ФинМаяке. Он сравнит показатели и покажет, где проверить каждую цифру.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.0/mayachok.zip">Скачать ZIP ↓</a><a href="#install">Как установить</a></div>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.1/mayachok.zip">Скачать ZIP ↓</a><a href="#install">Как установить</a></div>
 <small>Тестовая версия · 16,5 МБ<br>При первом запуске модель займёт ещё около 2,38 ГБ.</small></div>
 <svg class="art" viewBox="0 0 560 535" aria-hidden="true">
 <defs>
@@ -54,7 +55,7 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 <li><h3>Qwen выбирает действие</h3><p>WebLLM запускает Qwen3.5-4B через WebGPU. Для понятных запросов есть прямые маршруты. В остальных случаях модель выбирает из доступных инструментов. Расширение проверяет имя и аргументы вызова.</p></li>
 <li><h3>Инструменты проверяют данные</h3><p>Расширение запрашивает актуальные страницы ФинМаяка. Расчёты выполняет код. В ответе можно открыть источник, а при неоднозначном запросе Маячок попросит уточнение.</p></li></ol></div></section>
 <section class="wrap split install" id="install"><div><div class="label">Установка · предварительный выпуск</div><h2>Попробуйте<br>в Chrome</h2><p>Нужны Chrome 116 или новее, WebGPU с поддержкой <code>shader-f16</code> и интернет. При первом запуске Chrome загрузит модель с Hugging Face и сохранит её на устройстве.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.0/mayachok.zip">Скачать ZIP ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.0">Описание версии ↗</a></div></div>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.1/mayachok.zip">Скачать ZIP ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.1">Описание версии ↗</a></div></div>
 <ol class="steps"><li><h3>Распакуйте архив</h3><p>Сохраните папку <code>mayachok</code> в постоянном месте. Внутри должен быть файл <code>manifest.json</code>.</p></li>
 <li><h3>Подключите расширение</h3><p>Введите <code>chrome://extensions/</code> в адресную строку. Включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку <code>mayachok</code>.</p></li>
 <li><h3>Откройте ФинМаяк</h3><p>Перейдите на <a href="https://finmayak.com/">finmayak.com</a>, нажмите значок Маячка в меню расширений и дождитесь готовности модели.</p></li></ol></section>
