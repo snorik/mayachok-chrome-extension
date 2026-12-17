@@ -106,7 +106,7 @@ test('3.29 маршрутизация сохраняет связанные де
     'get_market_summary',
     'research_site',
   ].map((name) => ({ function: { name, parameters: {} } }));
-  expect(relevantTools(tools, 'Доли портфеля и надбавка 1% от 300 CNY')).toEqual(tools.slice(0, 3));
+  expect(relevantTools(tools, 'Доли портфеля и надбавка 1% от 300 CNY')).toEqual(tools);
   expect(relevantTools(tools, 'Что ещё?')).toEqual(tools.filter((t) => t.function.name !== 'holding_allocation'));
   expect(explicitTerm('Объясни, что такое СЧА')).toBe('nav');
   expect(explicitTerm('Что такое СЧА и пай?')).toBeNull();
@@ -225,7 +225,12 @@ test('схемы проходят те же предварительные пр�
   const names = (question: string) => relevantTools(tools, question).map((t) => t.function.name);
   expect(names('1000 рублей за год при 8%')).not.toContain('calculate_sequence');
   expect(names('1000 рублей сначала +8%, затем -2%')).toContain('calculate_sequence');
-  expect(names('Расскажи про LQDT')).toEqual(['get_fund_details', 'update_preferences']);
+  expect(names('Расскажи про LQDT')).toEqual([
+    'calculate_conditional',
+    'get_fund_details',
+    'explain_fund_term',
+    'update_preferences',
+  ]);
   expect(names('Назови управляющую компанию LQDT и объясни комиссии')).toEqual(
     expect.arrayContaining(['get_fund_details', 'get_company_details', 'explain_fund_term']),
   );

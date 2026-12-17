@@ -1,3 +1,4 @@
+import { articleUrls } from '../tools/knowledge';
 // Ссылка становится активной только после получения проверенного фонда из адаптера.
 export function fundLinks(funds: { id: number; url: string }[]) {
   if (!Array.isArray(funds)) return [];
@@ -26,12 +27,7 @@ export function splitFundLinks(content: string, allowed: string[] = []) {
   const methods = [
     'https://finmayak.com/leaders/flows',
     'https://finmayak.com/learn',
-    'https://finmayak.com/learn/vyplaty',
-    'https://finmayak.com/learn/pif-i-bpif',
-    'https://finmayak.com/learn/dohodnost',
-    'https://finmayak.com/learn/kak-sravnivat-fondy',
-    'https://finmayak.com/learn/raskhody',
-    'https://finmayak.com/learn/rejting',
+    ...articleUrls,
     'https://finmayak.com/methodology',
     'https://finmayak.com/market',
     'https://finmayak.com/groups',

@@ -1,3 +1,4 @@
+import { knowledgeReport } from './knowledge';
 import type { SiteRequest } from '../browser/site-operation';
 import { isRecord, isUnknownArray, isStringArray } from '../validation';
 import { action } from './local-tools.ts';
@@ -261,4 +262,8 @@ export async function research(ctx: SiteRequest, question: string) {
     return result(title + '. ' + leaders(await page(ctx, path, 'leaders/show'), n, klass), '/leaders/flows');
   }
   return result(marketRows(await page(ctx, '/market', 'market/index'), 'flows', n), '/market');
+}
+
+export async function searchKnowledge(ctx: SiteRequest, question: string) {
+  return knowledgeReport(question, await page(ctx, '/learn', 'learn/index'));
 }

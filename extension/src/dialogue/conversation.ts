@@ -1,7 +1,14 @@
 import type { Preferences } from './preferences';
 import type { Fund, FundReference } from '../domain/fund';
 import type { ChatMessage } from '../application/context';
-import { numericEvidence, nextStep, GOAL_QUESTION, ACCESS_QUESTION, accessAnswers } from './preferences.ts';
+import {
+  numericEvidence,
+  nextStep,
+  RISK_QUESTION,
+  GOAL_QUESTION,
+  ACCESS_QUESTION,
+  accessAnswers,
+} from './preferences.ts';
 
 // Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
 export function simpleInvestmentAmount(question: string) {
@@ -114,6 +121,9 @@ export function dialoguePrompt(
   question: string,
   context: {
     conditions: Preferences;
+    focus?: string;
+    pageId?: number | null;
+    lastAction?: string;
     previousFunds?: PromptFund[];
     pageFund?: PromptFund | null;
     previousFundsCount?: number;
@@ -263,4 +273,74 @@ export function moneyMarketExample(input: string, last: ChatMessage | null | und
     reply === 'покажи фонды денежного рынка' ||
     (last?.role === 'assistant' && last.offerExamples === true && ['да', 'покажи', 'давай'].includes(reply))
   );
+}
+
+export function conversationPrompt(turns: unknown, question: string) {
+  const history: { role: 'user' | 'assistant'; content: string }[] = [];
+  if (Array.isArray(turns)) {
+    for (const turn of turns.slice(-8)) {
+      if (!Array.isArray(turn)) continue;
+      const [role, content] = turn;
+      if ((role === 'user' || role === 'assistant') && typeof content === 'string')
+        history.push({ role, content: content.slice(0, 180) });
+    }
+  }
+  return [
+    {
+      role: 'system' as const,
+      content:
+        'Ты Маячок, дружелюбный помощник по фондам. Продолжай разговор, учитывай предыдущие реплики. Отвечай коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.',
+    },
+    ...history,
+    { role: 'user' as const, content: question },
+  ];
+}
+
+const uncertain =
+  /^(?:я )?(?:пока )?(?:не знаю|не уверен[а]?|затрудняюсь ответить|не понимаю|как понять|не могу определиться)$/u;
+export function dialogueHelp(input: string, asked: string | null, preferences: Preferences, previousInput = '') {
+  const key = input
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/u, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const pending = asked && asked === nextStep(preferences) ? asked : null;
+  if (
+    /^(?:что (?:ты|вы) уме(?:ешь|ете)|как (?:мне )?(?:работать с|пользоваться) (?:этим инструментом|маячком|тобой|вами)|как (?:этим|здесь) пользоваться)$/u.test(
+      key,
+    )
+  ) {
+    return capabilities(pending);
+  }
+  if (pending !== RISK_QUESTION || !uncertain.test(key)) return null;
+  if (uncertain.test(previousInput.trim().replace(/[.!?]+$/u, ''))) {
+    return {
+      pending,
+      answer:
+        'Оставим вопрос о риске открытым. К нему можно вернуться позже. Пока можно спросить «Что такое выплаты фонда?» или «Что такое просадка?».',
+    };
+  }
+  const amount = preferences.amount;
+  const example =
+    amount && preferences.currency === 'RUB' && Number.isInteger(amount / 20)
+      ? 'Например, при снижении на 5% ваши ' +
+        amount.toLocaleString('ru-RU') +
+        ' ₽ превратятся в ' +
+        (amount - amount / 20).toLocaleString('ru-RU') +
+        ' ₽.'
+      : 'Например, при снижении на 5% из каждых 100 останется 95.';
+  return {
+    pending,
+    answer:
+      'Необязательно сразу называть процент. ' +
+      example +
+      ' Это условный пример. Потери могут быть больше, и стоимость может не восстановиться к нужному сроку.\n\nКакое снижение вы готовы рассмотреть? Можно ответить суммой, процентом или «не готов к снижению».',
+  };
+}
+
+export function capabilities(pending: string | null) {
+  const intro =
+    'Я могу объяснить термины, найти фонды и сравнить их. Попробуйте написать «Что такое пай?» или «Покажи фонды денежного рынка». Затем можно спросить «Сравни первые два».';
+  return { answer: pending ? intro + '\n\n' + pending : intro, pending };
 }

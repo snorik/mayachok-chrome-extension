@@ -1,3 +1,4 @@
+import { conversationPrompt } from '../dialogue/conversation.ts';
 import { isRecord } from '../validation';
 import type { Engine, Review, Tool, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
@@ -45,6 +46,32 @@ async function checkedStep<T>(action: () => Promise<T>) {
   }
 }
 
+function explicitArguments(name: string, text: string) {
+  switch (name) {
+    case 'compare_named_funds': {
+      const match = /^сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})[.!?]*$/iu.exec(text.trim());
+      if (match && match[1].toUpperCase() !== match[2].toUpperCase())
+        return { first_query: match[1].toUpperCase(), second_query: match[2].toUpperCase() };
+      break;
+    }
+    case 'get_fund_details': {
+      const match =
+        /^(?:объясни(?:те)?|разбери(?:те)?|расскажи(?:те)?\s+о)\s+(?:фонд(?:е)?\s+)?([A-Z]{2,6})[.!?]*$/iu.exec(
+          text.trim(),
+        );
+      if (match) return { query: match[1].toUpperCase() };
+      break;
+    }
+    case 'get_funds': {
+      const match = /^покажи(?:те)?\s+(?:все\s+)?фонды\s+денежного\s+рынка\s+в\s+(рублях|юанях)[.!?]*$/iu.exec(
+        text.trim(),
+      );
+      if (match) return { group: /^руб/iu.test(match[1]) ? 'money_rub' : 'money_cny' };
+    }
+  }
+  return null;
+}
+
 // Экспериментальный мост к текущему формату панели. Он не исполняет
 // инструмент и не заменяет проверку аргументов в самой панели.
 export function serializeCall(name: string, params: unknown) {
@@ -79,6 +106,17 @@ export async function generatePanelCall(
   const tools = options?.tools;
   if (options?.review) return reviewTurn(engine, options.review);
   const question = messages?.at(-1)?.content;
+  if (tools?.length === 1 && tools[0].function.name === 'dialogue_plan') {
+    const response = await engine.chat.completions.create({
+      messages,
+      temperature: 0,
+      max_tokens: 384,
+      extra_body: { enable_thinking: false },
+      response_format: { type: 'json_object', schema: JSON.stringify(tools[0].function.parameters) },
+    });
+    const choice = response.choices[0];
+    return [{ generated_text: [{ content: choice?.finish_reason === 'stop' ? (choice.message.content ?? '') : '' }] }];
+  }
   if (Array.isArray(tools) && tools.length === 0 && typeof question === 'string') {
     const result = await engine.chat.completions.create({
       messages,
@@ -117,6 +155,7 @@ export async function generatePanelCall(
   const marker = '\nПоследнее сообщение: ';
   const markerAt = question.indexOf(marker);
   const userMessage = markerAt < 0 ? question : question.slice(markerAt + marker.length);
+  let turns: unknown;
   let previous: Preferences = {},
     lastQuestion = '';
   if (markerAt >= 0 && question.startsWith('Контекст: ')) {
@@ -124,6 +163,7 @@ export async function generatePanelCall(
       const context: unknown = JSON.parse(question.slice('Контекст: '.length, markerAt));
       if (!isRecord(context)) throw new Error('Некорректный контекст');
       previous = validPreferences(context.conditions);
+      turns = context.turns;
       if (typeof context.lastQuestion === 'string') lastQuestion = context.lastQuestion.slice(0, 300);
     } catch {
       previous = {};
@@ -143,46 +183,6 @@ export async function generatePanelCall(
         : (investmentConditions(userMessage, previous) ??
           (/^\s*(?:в рублях|рубли)[.!\s]*$/iu.test(userMessage) && previous.amount ? { currency: 'RUB' } : null));
     if (patch) return [{ generated_text: [{ content: serializeCall('update_preferences', patch) }] }];
-  }
-  const directComparison = /^\s*сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(userMessage);
-  if (
-    tools.length > 1 &&
-    directComparison &&
-    directComparison[1].toUpperCase() !== directComparison[2].toUpperCase() &&
-    tools.some((item) => item.function.name === 'compare_named_funds')
-  ) {
-    return [
-      {
-        generated_text: [
-          {
-            content: serializeCall('compare_named_funds', {
-              first_query: directComparison[1].toUpperCase(),
-              second_query: directComparison[2].toUpperCase(),
-            }),
-          },
-        ],
-      },
-    ];
-  }
-  const directDetails =
-    /^\s*(?:объясни(?:те)?|разбери(?:те)?|расскажи(?:те)?\s+о)\s+(?:фонд(?:е)?\s+)?([A-Z]{2,6})\s*[.!?]*\s*$/iu.exec(
-      userMessage,
-    );
-  if (tools.length > 1 && directDetails && tools.some((item) => item.function.name === 'get_fund_details')) {
-    return [
-      { generated_text: [{ content: serializeCall('get_fund_details', { query: directDetails[1].toUpperCase() }) }] },
-    ];
-  }
-  const directMoney =
-    /^\s*покажи(?:те)?\s+(?:все\s+)?фонды\s+денежного\s+рынка\s+в\s+(рублях|юанях)\s*[.!?]*\s*$/iu.exec(userMessage);
-  if (tools.length > 1 && directMoney && tools.some((item) => item.function.name === 'get_funds')) {
-    return [
-      {
-        generated_text: [
-          { content: serializeCall('get_funds', { group: /^руб/iu.test(directMoney[1]) ? 'money_rub' : 'money_cny' }) },
-        ],
-      },
-    ];
   }
   const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
   const priorHolding =
@@ -291,25 +291,6 @@ export async function generatePanelCall(
     ) {
       return direct('calculate_external_expenses', expenseEvidence(userMessage).expected);
     }
-    if (
-      available('cash_flow') &&
-      /ежемесячная капитализация|^(?:(?:посчитай|рассчитай)(?:те)? )?(?:условное )?удержание /iu.test(userMessage)
-    )
-      return direct('cash_flow');
-    if (
-      available('research_site') &&
-      /справк|методолог|как.*рейтинг|лид.*приток|потоки рынка|концентрация рынка|карт[ау] доходност|статистик.*групп/iu.test(
-        userMessage,
-      ) &&
-      !/\sи\s/iu.test(userMessage)
-    )
-      return direct('research_site');
-    if (
-      available('holding_allocation') &&
-      /доли.*(?:портфел|вложени|позици)/iu.test(userMessage) &&
-      !/надбав|скидк|\sи\s/iu.test(userMessage)
-    )
-      return direct('holding_allocation');
   }
   const candidates = relevantTools(tools, userMessage);
   let choice: string[];
@@ -320,29 +301,25 @@ export async function generatePanelCall(
     if (!isClarification(error) || !isCasualQuestion(userMessage)) throw error;
     choice = ['clarify'];
   }
-  if (choice?.length === 1 && choice[0] === 'clarify' && isCasualQuestion(userMessage)) {
-    return generatePanelCall(
-      engine,
-      [
-        {
-          role: 'system',
-          content:
-            'Ты Маячок, дружелюбный помощник по фондам. Ответь коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.',
-        },
-        { role: 'user', content: question },
-      ],
-      { tools: [] },
-    );
+  if (choice?.length === 1 && ['chat', 'clarify'].includes(choice[0]) && isCasualQuestion(userMessage)) {
+    return generatePanelCall(engine, conversationPrompt(turns, userMessage), { tools: [] });
   }
   if (
     !Array.isArray(choice) ||
     !choice.length ||
     choice.length > 5 ||
     choice.includes('clarify') ||
+    choice.includes('chat') ||
     new Set(choice).size !== choice.length
   )
     throw clarify('Уточните запрос: действия не удалось проверить.');
   if (choice.some((name) => !candidates.some((t) => t.function.name === name))) throw clarify('Уточните действие.');
+  // Только после выбора действия извлекаем однозначные аргументы без второй генерации.
+  if (choice.length === 1) {
+    const [name] = choice;
+    const params = explicitArguments(name, userMessage);
+    if (params) return direct(name, params);
+  }
   const selected = [...choice];
   if (
     selected.includes('get_funds') &&
@@ -387,6 +364,7 @@ export async function generatePanelCall(
   // от пропуска, когда основная схема выбрала только анализ фонда.
   if (
     !historicalOnly &&
+    !selected.every((name) => ['search_knowledge', 'get_assistant_capabilities', 'explain_fund_term'].includes(name)) &&
     tools.length > 1 &&
     tools.some((tool) => tool.function.name === 'update_preferences') &&
     !selected.includes('update_preferences')
@@ -427,6 +405,16 @@ export async function generatePanelCall(
     }
     const original = tools.find((tool) => tool.function.name === name);
     if (!original) throw clarify('Уточните запрос: вызов инструмента не прошёл проверку.');
+    const schema = original.function.parameters;
+    if (
+      schema?.type === 'object' &&
+      schema.additionalProperties === false &&
+      !Object.keys(schema.properties ?? {}).length &&
+      !schema.required?.length
+    ) {
+      calls.push(serializeCall(name, {}));
+      continue;
+    }
     const tool = {
       ...original,
       function: { ...original.function, parameters: normalizeToolSchema(original.function.parameters) },

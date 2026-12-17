@@ -110,6 +110,18 @@ const percent = (value: number | null | undefined, fraction = false) =>
   value != null && Number.isFinite(value)
     ? `${(value * (fraction ? 100 : 1)).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} %`
     : 'нет данных';
+export function fundHighlights(fund: Partial<Fund>) {
+  const annual = Number.isFinite(fund.return1y)
+    ? percent(fund.return1y, true) + (fund.returnsAsOf ? ' на ' + fund.returnsAsOf : ' (дата неизвестна)')
+    : 'нет данных';
+  const fee = Number.isFinite(fund.actualFeePercent)
+    ? percent(fund.actualFeePercent) + ' в год (дата неизвестна)'
+    : 'нет данных';
+  return [fund.ticker, 'Доходность за год — ' + annual, 'Фактические расходы — ' + fee].filter(
+    (line): line is string => !!line,
+  );
+}
+
 export function describeFund(fund: Partial<Fund> & Pick<Fund, 'name' | 'url'>) {
   const returns = ([1, 2, 3, 4] as const)
     .map((n) => `${n} ${n === 1 ? 'год' : 'года'}: ${percent(fund[`return${n}y`], true)}`)

@@ -49,6 +49,7 @@ export interface ReviewGenerator {
 }
 
 export interface QuestionContext {
+  dialogue?: import('../dialogue/state').Dialogue;
   question: string;
   messages: ChatMessage[];
   preferences: Preferences;

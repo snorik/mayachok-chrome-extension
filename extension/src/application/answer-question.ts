@@ -1,13 +1,14 @@
+import { checkPlan, contextId, instruction, planScope, planTool } from '../dialogue/fund-plan';
+import { advance, emptyDialogue, type Action } from '../dialogue/state';
 import { checkPreferenceEvidence, numericEvidence } from '../dialogue/preferences.ts';
 import {
+  dialogueHelp,
   asksCardTopic,
   moneyMarketExample,
   wantsExample,
-  previousListIds,
   similarComparison,
-  referencedPositions,
+  dialoguePrompt,
   resolvePositions,
-  checkedQuestion,
   followupSize,
   simpleInvestmentAmount,
   isCombinedFundResearch,
@@ -36,10 +37,12 @@ import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfol
 import type { Fund, FundReference } from '../domain/fund';
 import type { QuestionContext, Conditional } from './context';
 import { compareForPreferences } from './compare-funds';
+import { searchKnowledge } from '../tools/research';
 import { modelAnswer } from './model-answer';
 const readCatalog = () => readSite(fetchCatalog);
 
 export async function answerQuestion({
+  dialogue,
   question,
   messages,
   preferences,
@@ -54,6 +57,14 @@ export async function answerQuestion({
   setWork,
   requireSite,
 }: QuestionContext) {
+  suggestionFunds = dialogue?.list ?? suggestionFunds;
+  const previous = dialogue ?? {
+    ...emptyDialogue(),
+    list: suggestionFunds,
+    excluded: messages.flatMap((m) => m.excludedIds ?? []),
+  };
+  let action: Action | undefined;
+  let objects: number[] | undefined;
   let awaitingConfirmation = false;
   let pendingConditional: Conditional | null = null;
   let answer: string;
@@ -68,11 +79,65 @@ export async function answerQuestion({
     .filter((m) => !m.transient)
     .slice(-5)
     .map((m) => [m.role, m.content.slice(0, 160)]);
+  const last = previousTurns.at(-1);
+  const help = dialogueHelp(
+    question,
+    last?.role === 'assistant' ? (last.asked ?? null) : previous.pending,
+    preferences,
+    previousTurns.at(-2)?.content,
+  );
+  const scope = planScope(question, previous);
+  question = scope.question;
   const alternative = alternativeQuery(question);
-  const positions = alternative === null ? referencedPositions(question, suggestionFunds) : [];
-  const rejected = new Set(previousTurns.flatMap((m) => m.excludedIds || []));
-  let excludedIds: number[] = [];
   const topic = searchTopic(question);
+  const contextualId = contextId(question, previous, siteUrl);
+  const rejected = new Set(previous.excluded);
+  let excludedIds: number[] = [];
+  const explicit = /[a-z]{2,}/iu.test(question);
+  const dependentSearch =
+    /найд|подбер|покаж/iu.test(question) &&
+    /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question) &&
+    !similarComparison(question);
+  const needsPlan =
+    !dependentSearch &&
+    (!explicit || alternative !== null) &&
+    !researchFollowup &&
+    !conditional &&
+    !confirmed &&
+    (scope.contextual ||
+      topic ||
+      alternative !== null ||
+      asksCardTopic(question) ||
+      isFundPageTopicQuestion(question) ||
+      similarComparison(question) ||
+      isCombinedFundResearch(question));
+  let decision;
+  if (!help && scope.blocked) decision = checkPlan('', question, previous, siteUrl);
+  else if (!help && needsPlan) {
+    await requireSite();
+    const response = await generator(
+      [
+        { role: 'system', content: instruction },
+        {
+          role: 'user',
+          content: dialoguePrompt(previousTurns, question, {
+            conditions: preferences,
+            lastQuestion: previous.pending,
+            previousFundsCount: previous.list.length,
+            previousFunds: previous.list.slice(0, 3).map(({ name, ticker, isin }) => ({ name, ticker, isin })),
+            focus: previous.focus?.name,
+            lastAction: previous.last?.type,
+            pageId: fundIdFromUrl(siteUrl),
+          }),
+        },
+      ],
+      { tools: [planTool], max_new_tokens: 384, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } },
+    );
+    await requireSite();
+    decision = checkPlan(response[0]?.generated_text?.at(-1)?.content ?? '', question, previous, siteUrl);
+  }
+  const positions = decision?.ids ?? [];
+  const kind = decision?.kind;
   const anonymous = parseAnonymousHoldings(question);
   const amount = simpleInvestmentAmount(question);
   let searchDone = false;
@@ -82,10 +147,18 @@ export async function answerQuestion({
     const details = await readSite((context) =>
       Promise.all(selected.map((f) => fetchFundDetails({ ...context, id: f.id }))),
     );
+    action = selected.length === 1 ? 'details' : overlap ? 'overlap' : 'compare';
+    objects = selected.map((f) => f.id);
     nextSuggestions = selected;
     transient = true;
     nextLinks.push(...details.flatMap(fundSectionLinks));
-    if (details.length === 1) return describeFundDetails(details[0], { question });
+    if (details.length === 1) {
+      const description = /^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(question)
+        ? describeSimpleFundDetails(details[0])
+        : describeFundDetails(details[0], { question });
+      fundDescriptions.push(description);
+      return description;
+    }
     setWork(describeTool(overlap ? 'compare_fund_holdings' : 'compare_named_funds'));
     if (overlap)
       return describeIssuerOverlap(disclosedIssuerOverlap(details)) + '\nНе является инвестиционной рекомендацией';
@@ -100,8 +173,18 @@ export async function answerQuestion({
     /^(?:да|верно|точно|именно|всё верно|все верно)[!. ]*$/iu.test(question);
   let confirmAmount = false,
     offerExamples = false;
-  const listIds = previousListIds(question, previousTurns, rejected);
-  if (listIds) {
+  const listIds = kind === 'list' ? previous.list.map((f) => f.id).filter((id) => !rejected.has(id)) : null;
+  if (help) {
+    ({ answer, pending } = help);
+  } else if (kind === 'search_knowledge') {
+    setWork(describeTool('search_knowledge'));
+    const report = await readSite((ctx) => searchKnowledge(ctx, question));
+    answer = report.answer;
+    nextLinks = report.links;
+    transient = true;
+  } else if (decision?.message) {
+    answer = pending = decision.message;
+  } else if (listIds) {
     if (!listIds.length) answer = 'В обсуждении не осталось списка фондов. Какие фонды найти?';
     else {
       setWork(describeTool('get_funds'));
@@ -143,28 +226,25 @@ export async function answerQuestion({
   ) {
     confirmAmount = true;
     answer = 'Под «соткой» вы имеете в виду 100 тысяч рублей?';
-  } else if (
-    positions.length &&
-    /не (?:хочу|подходит|нравится)|исключи|убери|отбрось/iu.test(question) &&
-    !/сравн|замен|почему/iu.test(question)
-  ) {
+  } else if (kind === 'exclude') {
+    const catalog = await readCatalog();
+    const current = resolvePositions(
+      previous.list.map((f) => f.id),
+      catalog,
+    );
+    action = 'exclude';
     excludedIds = positions;
-    nextSuggestions = suggestionFunds.filter((f) => !positions.includes(f.id));
+    nextSuggestions = current.filter((f) => !positions.includes(f.id));
     transient = true;
     answer =
       'Исключил из обсуждения: ' +
-      suggestionFunds
+      current
         .filter((f) => positions.includes(f.id))
         .map((f) => f.name)
         .join(', ') +
       '.';
     if (/покаж|найди|предлож|посмотр/iu.test(question)) {
       setWork(describeTool('get_funds'));
-      const catalog = await readCatalog();
-      const current = resolvePositions(
-        suggestionFunds.map((f) => f.id),
-        catalog,
-      );
       const group = current[0].group;
       if (group && current.every((f) => f.group === group)) {
         const seen = new Set([...rejected, ...current.map((f) => f.id)]);
@@ -184,17 +264,24 @@ export async function answerQuestion({
         } else answer += ' Других фондов этой группы в каталоге не нашёл.';
       } else answer += ' В какой группе искать другие варианты?';
     }
-    if (nextSuggestions.length && nextSuggestions.every((f) => suggestionFunds.includes(f)))
+    if (nextSuggestions.length && nextSuggestions.every((f) => current.some((item) => item.id === f.id)))
       answer += '\nОстались в списке: ' + nextSuggestions.map((f) => f.name).join(', ') + '.';
-  } else if (positions.length) {
+  } else if (kind === 'details' || kind === 'compare' || kind === 'overlap') {
     setWork(describeTool('get_funds'));
-    const selected = resolvePositions(positions, await readCatalog());
-    const prefix =
-      selected.length > 1 && /хуже|лучше/iu.test(question)
-        ? 'Порядок в списке не определяет, какой фонд лучше. Вот чем они отличаются.\n\n'
-        : '';
-    answer = prefix + (await inspect(selected, /пересеч|общих эмитент|совпад/iu.test(question)));
+    const catalog = await readCatalog();
+    const selected = positions.every((id) => catalog.some((f) => f.id === id))
+      ? resolvePositions(positions, catalog)
+      : [];
+    if (!selected.length) answer = pending = 'Фонда больше нет в каталоге. Какой другой фонд разобрать?';
+    else {
+      const prefix =
+        selected.length > 1 && /хуже|лучше/iu.test(question)
+          ? 'Порядок в списке не определяет, какой фонд лучше. Вот чем они отличаются.\n\n'
+          : '';
+      answer = prefix + (await inspect(selected, kind === 'overlap'));
+    }
   } else if (
+    kind === 'cheaper' &&
     suggestionFunds.length &&
     /деш[её]в|поменьше|пониже|меньше|ниже/iu.test(question) &&
     /похож|аналог|другие|ещ[её]|подешевле|подешёвле/iu.test(question) &&
@@ -206,7 +293,7 @@ export async function answerQuestion({
       suggestionFunds,
     );
     transient = true;
-    if (!cheaper?.length) nextSuggestions = suggestionFunds;
+
     if (!cheaper)
       answer = 'Для сравнения расходов нужна одна группа и известные расходы каждого фонда. С каким фондом сравнить?';
     else if (!cheaper.length)
@@ -220,7 +307,7 @@ export async function answerQuestion({
         'Не является инвестиционной рекомендацией',
       ].join('\n\n');
     }
-  } else if (topic && alternative === null) {
+  } else if (kind === 'search' && topic && alternative === null) {
     setWork(describeTool('get_funds'));
     const matches = queryFunds(
       topicMatches(
@@ -247,6 +334,7 @@ export async function answerQuestion({
     setWork(describeTool('calculate_conditional'));
     answer = calculateConditionalCall(conditional.params, `${conditional.question}\n${question}`);
   } else if (confirmed) {
+    action = 'compare';
     ({ answer, transient, nextSuggestions, nextLinks } = await compareForPreferences({
       preferences,
       generator,
@@ -254,12 +342,8 @@ export async function answerQuestion({
       setWork,
       rejected,
     }));
-  } else if (
-    /^\s*как\s+в\s+прошлом\s+менялись\s+бы\s+\d+(?:[.,]\d+)?\s*(?:тысяч[а-яё]*|тыс\.?|млн\.?)\s*(?:руб(?:лей|ля|ль)?\.?)?\s+за\s+(?:\d+|один|два|две|три|четыре|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|год(?:а)?|лет)\s*[?!.,]*\s*$/iu.test(
-      question,
-    )
-  ) {
-    const id = fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null);
+  } else if (kind === 'calculate') {
+    const id = positions[0];
     const amounts = [...numericEvidence(question, 'money')],
       periods = [...numericEvidence(question, 'months')];
     if (!id || amounts.length !== 1 || periods.length !== 1)
@@ -273,32 +357,16 @@ export async function answerQuestion({
         if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
         const params = { query: fund.ticker || fund.name, amount: amounts[0], months: periods[0] };
         validateHistoricalCall(params, question);
-        validateHistoricalFund(fund, params.query, question, { siteUrl, contextFunds: suggestionFunds });
+        validateHistoricalFund(fund, params.query, question, { contextFunds: [fund] });
         setWork(describeTool('get_fund_details'));
         const details = await fetchFundDetails({ ...context, id });
         setWork(describeTool('historical_windows'));
+        action = 'calculate';
         nextSuggestions = [fund];
         const assumption = /руб|₽|\bRUB\b/iu.test(question)
           ? ''
           : 'Для примера считаю сумму в рублях. Если вы имели в виду другую валюту, уточните её.\n\n';
         return assumption + describeHistoricalWindows(details, params.amount, params.months);
-      });
-    }
-  } else if (/^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(question)) {
-    const id = fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null);
-    if (!id) answer = 'Уточните, какой фонд имеется в виду: откройте его страницу или назовите тикер.';
-    else {
-      transient = true;
-      answer = await readSite(async (context) => {
-        setWork(describeTool('get_funds'));
-        const catalog = await fetchCatalog(context);
-        const fund = catalog.find((item) => item.id === id);
-        if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
-        setWork(describeTool('get_fund_details'));
-        const details = await fetchFundDetails({ ...context, id });
-        nextSuggestions = [fund];
-        nextLinks = fundSectionLinks(details);
-        return describeSimpleFundDetails(details);
       });
     }
   } else if (researchFollowup) {
@@ -322,6 +390,7 @@ export async function answerQuestion({
       setWork(describeTool('get_fund_details'));
       const details = await fetchFundDetails({ ...context, id: resolution.fund.id });
       setWork(describeTool('calculate_historical_period'));
+      action = 'calculate';
       nextSuggestions = [resolution.fund];
       const assumption = /руб|₽|\bRUB\b/iu.test(original)
         ? ''
@@ -335,21 +404,18 @@ export async function answerQuestion({
     } else {
       persistentContent = 'Не удалось однозначно определить фонд. Уточните тикер и месяцы ещё раз.';
     }
-  } else if (alternative !== null || similarComparison(question) || isCombinedFundResearch(question)) {
+  } else if (kind === 'similar') {
     const historicalRequest = isCombinedFundResearch(question);
-    const referenceId = historicalRequest
-      ? fundIdFromUrl(siteUrl) || (suggestionFunds.length === 1 ? suggestionFunds[0].id : null)
-      : suggestionFunds.length === 1
-        ? suggestionFunds[0].id
-        : suggestionFunds.length === 0
-          ? fundIdFromUrl(siteUrl)
-          : null;
+    const referenceId = positions[0] ?? contextualId;
     if (!alternative && !referenceId)
       answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
     else {
       setWork(describeTool('get_funds'));
       const catalog = await readCatalog();
-      const resolution = alternative ? resolveDetailsFund(catalog, alternative) : null;
+      const resolution =
+        alternative && !/страниц|открыт|перв|втор|трет/iu.test(question)
+          ? resolveDetailsFund(catalog, alternative)
+          : null;
       const reference = resolution ? resolution.fund : catalog.find((fund) => fund.id === referenceId);
       transient = true;
       const comparison = similarFunds(
@@ -363,6 +429,7 @@ export async function answerQuestion({
       else {
         const selected = comparison.funds;
         answer = `Альтернативы для ${reference.name} из группы «${comparison.group}». Состав и риск могут отличаться.\n\n${describeComparison({ comparison, selected, alphabetical: true })}`;
+        action = 'compare';
         nextSuggestions = selected;
         transient = true;
         setWork(describeTool('get_fund_details'));
@@ -392,45 +459,21 @@ export async function answerQuestion({
       pendingFundResearch = question;
       answer += `\n\n${persistentContent}`;
     }
-  } else if (
-    isFundPageTopicQuestion(question) ||
-    (asksCardTopic(question) && (fundIdFromUrl(siteUrl) || suggestionFunds.length === 1))
-  ) {
-    const single = suggestionFunds.length === 1 ? suggestionFunds[0] : null;
-    const id = fundIdFromUrl(siteUrl) || (single && fundIdFromUrl(single.url) === single.id ? single.id : null);
-    if (!id) answer = 'Уточните фонд: напишите его название или тикер, либо откройте его страницу на ФинМаяке.';
-    else {
-      transient = true;
-      answer = await readSite(async (context) => {
-        setWork(describeTool('get_funds'));
-        const catalog = await fetchCatalog(context);
-        const fund = catalog.find((item) => item.id === id);
-        if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
-        setWork(describeTool('get_fund_details'));
-        const details = await fetchFundDetails({ ...context, id });
-        nextSuggestions = [fund];
-        nextLinks = fundSectionLinks(details);
-        const description = describeFundDetails(details, { question });
-        if (description.startsWith(`${details.name}\n`)) fundDescriptions.push(description);
-        return description;
-      });
-    }
+  } else if (decision) {
+    answer = pending = 'Уточните, что вы хотите сделать с фондами?';
   } else if (isAmbiguousFundOrdinal(question)) {
     answer = 'Уточните, какой фонд вы имеете в виду: напишите его название или тикер.';
-    nextSuggestions = suggestionFunds;
+    action = 'clarify';
   } else if (/^\s*(?:а\s+)?если\s+деньги\s+понадобятся\s+раньше\s*[?!.,]*\s*$/iu.test(question)) {
     answer =
       'Тогда важно проверить условия продажи и срок расчётов: у фондов они могут различаться, а стоимость пая может снижаться. Через сколько времени деньги могут понадобиться?';
-    nextSuggestions = suggestionFunds;
+    action = 'clarify';
   } else if (anonymous) {
+    action = 'anonymous';
     answer = describeAnonymousHoldings(anonymous);
   } else if (
     /^\s*чем\s+(?:можно\s+|мне\s+)?дополнить\s*[?!.,]*\s*$/iu.test(question) &&
-    parseAnonymousHoldings(messages.filter((message) => message.role === 'user').at(-2)?.content ?? '') &&
-    messages
-      .filter((message) => message.role === 'assistant')
-      .at(-1)
-      ?.content.startsWith('Сообщены суммы двух вложений без названий фондов.')
+    previous.last?.type === 'anonymous'
   ) {
     answer =
       'Чтобы обсудить дополнение портфеля, уточните названия или тикеры обоих фондов и валюту каждого вложения. Без состава фондов нельзя оценить пересечения или делать вывод о диверсификации. Не является инвестиционной рекомендацией';
@@ -445,11 +488,14 @@ export async function answerQuestion({
       question,
     )
   ) {
-    const last = messages.filter((message) => message.role === 'assistant').at(-1)?.content || '';
-    const afterComparison =
-      /^(?:Сравнение внутри группы на |Для начала изучения среди показанных|Фонды относятся к одной указанной группе:|Группы фондов различаются или не указаны:)/u.test(
-        last,
-      );
+    const afterComparison = previous.last?.type === 'compare';
+    if (afterComparison) {
+      const ids = previous.last?.ids ?? [];
+      suggestionFunds = ids.flatMap((id) => previous.list.filter((f) => f.id === id));
+      if (suggestionFunds.length !== ids.length) suggestionFunds = [];
+      action = 'compare';
+      objects = ids;
+    }
     let candidates: Fund[] = [];
     const needsFacts = needsStudyFacts(preferences);
     if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3 && needsFacts) {
@@ -466,6 +512,7 @@ export async function answerQuestion({
     nextSuggestions = afterComparison && !needsFacts ? suggestionFunds : candidates;
   } else {
     ({
+      action,
       answer,
       transient,
       nextSuggestions,
@@ -483,13 +530,18 @@ export async function answerQuestion({
       setWork,
       rejected,
       question,
-      siteUrl,
-      suggestionFunds,
+      siteUrl: contextualId ? 'https://finmayak.com/funds/' + contextualId : null,
+      suggestionFunds: previous.focus ? [previous.focus] : suggestionFunds,
       previousTurns,
-      turns,
     }));
   }
-  if (pending || (searchDone && nextSuggestions.length && !fundDescriptions.length)) {
+  if (
+    !pending &&
+    searchDone &&
+    nextSuggestions.length &&
+    !fundDescriptions.length &&
+    /сравн|отлич|сопостав|разниц|пересеч|состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question)
+  ) {
     await requireSite();
     setWork(describeTool('think'));
     try {
@@ -505,8 +557,6 @@ export async function answerQuestion({
         },
       });
       await requireSite();
-      if (pending && review.action === 'ask')
-        answer = answer.replace(pending, checkedQuestion(review.question, pending));
       const count = followupSize(review.action, question, nextSuggestions.length);
       if (!count && searchDone && /сравн|сопостав|отлич|разниц|пересеч/iu.test(question)) {
         answer +=
@@ -530,7 +580,17 @@ export async function answerQuestion({
   }
   await requireSite();
   setWork(describeTool('prepare'));
-  if (nextSuggestions.length || transient || pending || confirmed) suggestionFunds = nextSuggestions;
+  if (confirmAmount || offerExamples || pendingConditional) pending = answer;
+  if (pendingFundResearch && persistentContent) pending = persistentContent;
+  action ??= pending
+    ? 'clarify'
+    : nextSuggestions.length === 1 && !searchDone
+      ? 'details'
+      : nextSuggestions.length
+        ? 'search'
+        : 'chat';
+  dialogue = advance(previous, action, nextSuggestions, excludedIds, pending, objects);
+  suggestionFunds = dialogue.list;
   const reply = {
     role: 'assistant' as const,
     content: answer,
@@ -551,5 +611,13 @@ export async function answerQuestion({
       'https://finmayak.com/methodology',
     ],
   };
-  return { reply, preferences, suggestionFunds, pendingConditional, pendingFundResearch, awaitingConfirmation };
+  return {
+    dialogue,
+    reply,
+    preferences,
+    suggestionFunds,
+    pendingConditional,
+    pendingFundResearch,
+    awaitingConfirmation,
+  };
 }

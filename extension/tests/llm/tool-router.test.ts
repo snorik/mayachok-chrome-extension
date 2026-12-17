@@ -42,3 +42,8 @@ test('уточнение блокирует весь план, схемы объ
     required: [],
   });
 });
+
+test('разговор выбирается отдельно от инструментов', async () => {
+  expect(await chooseToolNames(engine('{"tools":["chat"]}'), tools, 'Я тоже рад')).toEqual(['chat']);
+  await expect(chooseToolNames(engine('{"tools":["chat","find_fund"]}'), tools, 'Привет')).rejects.toThrow();
+});

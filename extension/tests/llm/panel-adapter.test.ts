@@ -50,10 +50,21 @@ test('обычная реплика без инструмента может п�
   };
   const result = await generatePanelCall(
     engine,
-    [{ role: 'user', content: 'Расскажи о себе' }],
+    [
+      {
+        role: 'user',
+        content:
+          'Контекст: {"conditions":{},"turns":[["user","Привет"],["assistant","Здравствуйте!"],["system","лишнее"]]}\nПоследнее сообщение: Расскажи о себе',
+      },
+    ],
     { tools: [update, tool] },
     { choose: async () => ['clarify'] },
   );
+  expect(request?.messages.slice(1)).toEqual([
+    { role: 'user', content: 'Привет' },
+    { role: 'assistant', content: 'Здравствуйте!' },
+    { role: 'user', content: 'Расскажи о себе' },
+  ]);
   expect(result[0].conversational).toBe(true);
   expect(result[0].generated_text[0].content).toBe('Я здесь и с радостью поболтаю.');
   expect(request?.extra_body?.enable_thinking).toBe(false);
@@ -143,9 +154,7 @@ test('прямое сравнение двух тикеров не теряет 
     [{ role: 'user', content: 'Сравни LQDT и SBMX' }],
     { tools: [comparison, tool] },
     {
-      choose: async () => {
-        throw Error('Для явного сравнения выбор не нужен');
-      },
+      choose: async () => ['compare_named_funds'],
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -163,9 +172,7 @@ test('прямой запрос о фонде по тикеру не превр�
     [{ role: 'user', content: 'Объясни LQDT' }],
     { tools: [update, tool] },
     {
-      choose: async () => {
-        throw Error('Для явного фонда выбор не нужен');
-      },
+      choose: async () => ['get_fund_details'],
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -180,9 +187,7 @@ test('запрос списка денежного рынка с явной ва
     [{ role: 'user', content: 'Покажи фонды денежного рынка в рублях' }],
     { tools: [list, tool] },
     {
-      choose: async () => {
-        throw Error('Для явного списка выбор не нужен');
-      },
+      choose: async () => ['get_funds'],
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -638,6 +643,7 @@ test('вопрос о термине сочетается с любым пров
   const { educationTool, explicitTerm, explainFundTerm } = await import('../../src/tools/education-tool.ts');
   for (const [part, topic] of [
     ['что такое комиссии фонда', 'fees'],
+    ['что  такое фонд?', 'pif'],
     ['объясните термин пай', 'unit'],
     ['поясни расходы фонда простыми словами', 'fees'],
     ['что такое просадка ПИФа', 'risk'],
@@ -704,4 +710,15 @@ test('ответы о доступе проверяем в контексте п
     expect(checkPreferenceEvidence(call.params, content, state).liquidity).toBe(value);
     expect(contextualReply(reply, null, state)).toBe(reply);
   }
+});
+
+test('выбранный инструмент без аргументов не требует генерации параметров', async () => {
+  const { cashTool } = await import('../../src/tools/local-tools');
+  const result = await generatePanelCall(
+    unusedEngine,
+    [{ role: 'user', content: 'Как работает ежемесячная капитализация?' }],
+    { tools: [cashTool, tool] },
+    { choose: async () => ['cash_flow'] },
+  );
+  expect(parseToolCall(result[0].generated_text[0].content)).toEqual({ name: 'cash_flow', params: {} });
 });

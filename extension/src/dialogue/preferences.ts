@@ -515,6 +515,8 @@ export function checkPreferenceEvidence(patch: PreferencePatch, text: string, pr
     throw new Error('Уточните, есть ли у вас уже фонды.');
   return mergePreferences(previous, patch);
 }
+export const RISK_QUESTION =
+  'Какое временное снижение вы готовы обсуждать — в рублях или процентах? Это не гарантированный предел будущего убытка. Если не готовы ни к какому снижению, так и скажите.';
 export const ACCESS_QUESTION =
   'Нужен ли доступ к деньгам в любой момент, к указанной дате или вы можете отложить выход?';
 export const GOAL_QUESTION = 'Какая у вас цель: сохранить деньги, получать выплаты или растить капитал?';
@@ -534,7 +536,7 @@ export function nextStep(state: Preferences) {
   if (!state.horizon || !state.horizon_months) return HORIZON_QUESTION;
   if (!state.currency) return 'В какой валюте понадобятся деньги: рубли, юани или другой?';
   if (!state.risk || state.risk === 'unknown' || (state.risk_loss_percent == null && state.risk_loss_amount == null))
-    return 'Какое временное снижение вы готовы обсуждать — в рублях или процентах? Это не гарантированный предел будущего убытка. Если не готовы ни к какому снижению, так и скажите.';
+    return RISK_QUESTION;
   if (state.risk_loss_amount != null && !state.risk_loss_currency)
     return 'В какой валюте вы указали сумму допустимого снижения?';
   if (!state.liquidity || state.liquidity === 'unknown') return ACCESS_QUESTION;

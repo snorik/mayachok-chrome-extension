@@ -72,6 +72,8 @@ export function withoutThinking(text: string) {
   return text.slice(end + '</think>'.length);
 }
 type ToolParameters = {
+  search_knowledge: Record<string, never>;
+  get_assistant_capabilities: Record<string, never>;
   cash_flow: Record<string, never>;
   holding_allocation: Record<string, never>;
   research_site: Record<string, never>;
@@ -98,7 +100,7 @@ export function parseToolCall(text: string): ToolCall {
   if (typeof text !== 'string') throw new Error('Вызов инструмента отсутствует');
   text = withoutThinking(text);
   const outer =
-    /^\s*<tool_call>\s*<function=(cash_flow|holding_allocation|research_site|update_preferences|get_funds|get_fund_details|compare_named_funds|compare_fund_holdings|calculate_conditional|historical_windows|calculate_historical_period|calculate_sequence|calculate_external_expenses|get_market_summary|get_fund_groups|get_company_details|search_payout_terms|explain_fund_term)>\s*([\s\S]*?)\s*<\/function>\s*<\/tool_call>\s*$/.exec(
+    /^\s*<tool_call>\s*<function=(search_knowledge|get_assistant_capabilities|cash_flow|holding_allocation|research_site|update_preferences|get_funds|get_fund_details|compare_named_funds|compare_fund_holdings|calculate_conditional|historical_windows|calculate_historical_period|calculate_sequence|calculate_external_expenses|get_market_summary|get_fund_groups|get_company_details|search_payout_terms|explain_fund_term)>\s*([\s\S]*?)\s*<\/function>\s*<\/tool_call>\s*$/.exec(
       text,
     );
   if (!outer) throw new Error('Некорректный вызов инструмента');

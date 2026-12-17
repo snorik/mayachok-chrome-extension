@@ -169,6 +169,14 @@ export function describeFundDetails(d: FundDetails, { question = '' } = {}) {
   };
   if (Object.values(topics).some(Boolean) && !showPrices && !showFlows && !showRatings) {
     const focused = [d.name];
+    if (topics.holdings && /золот/iu.test(question)) {
+      const matches = d.holdings.positions.filter((p) => /золот|gold/iu.test(p.name ?? ''));
+      focused.push(
+        matches.length
+          ? 'В раскрытых позициях найдено упоминание золота: ' + matches.map((p) => p.name).join(', ') + '.'
+          : 'В названиях раскрытых позиций золото не найдено. Это не доказывает его отсутствие в фонде.',
+      );
+    }
     if (topics.holdings)
       focused.push(
         `Состав на ${d.holdings.asOf || 'неизвестную дату'}; раскрыто: ${d.holdings.coveragePercent == null ? 'неизвестно' : `${d.holdings.coveragePercent}%`}. ${d.holdings.positions.length ? d.holdings.positions.map((p) => `${p.name || 'Название не раскрыто'}: ${p.weightPercent == null ? 'доля неизвестна' : `${p.weightPercent}%`}`).join('; ') : 'Позиции не раскрыты.'} Источник: ${section('holdings')}`,

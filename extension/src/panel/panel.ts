@@ -1,7 +1,7 @@
+import { emptyDialogue, readDialogue, isFundReference, historyKeys } from '../dialogue/state';
 import { isRecord } from '../validation';
 import type { ReviewGenerator, ToolGenerator, Conditional, ChatMessage } from '../application/context';
 import { ui } from './elements';
-import type { FundReference } from '../domain/fund';
 import { answerQuestion } from '../application/answer-question';
 import type { Preferences } from '../dialogue/preferences';
 import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
@@ -11,7 +11,7 @@ import { getHints, createHintCycle } from './suggestions.ts';
 import { describeTool } from './answer-status.ts';
 import { isFinmayak } from '../browser/site-context.ts';
 import { doubtFallback } from '../domain/risk.ts';
-import { nextStep, validPreferences } from '../dialogue/intent.ts';
+import { nextStep } from '../dialogue/intent.ts';
 import { splitFundCards } from './fund-cards.ts';
 import { splitFundLinks } from './trusted-links.ts';
 import { isConditionalFollowup } from '../tools/conditional-tool.ts';
@@ -39,8 +39,8 @@ function generator(...args: Parameters<ToolGenerator>): ReturnType<ToolGenerator
 function generator(prompt: unknown, options: unknown) {
   return requestRuntime('generate', { prompt, options, tabId: siteTabId });
 }
+let dialogue = emptyDialogue();
 let messages: ChatMessage[] = [];
-let suggestionFunds: FundReference[] = [];
 let busy = false;
 let clearingChat = false;
 let preferences: Preferences = {};
@@ -239,6 +239,21 @@ function render() {
       const title = document.createElement('h3');
       title.textContent = part.card[0];
       card.append(title);
+      let rows: HTMLElement = card;
+      if (part.highlights) {
+        for (const text of part.highlights) {
+          const row = document.createElement('p');
+          row.className = 'fund-card-row';
+          row.textContent = text;
+          card.append(row);
+        }
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Все показатели и ссылка на фонд';
+        details.append(summary);
+        card.append(details);
+        rows = details;
+      }
       for (const line of part.card
         .slice(1)
         .flatMap((line) => line.split(/(?<=\.) (?=[А-ЯЁ])/u))
@@ -246,7 +261,7 @@ function render() {
         const row = document.createElement('p');
         row.className = 'fund-card-row';
         appendText(row, line);
-        card.append(row);
+        rows.append(row);
       }
       item.append(card);
     }
@@ -257,16 +272,12 @@ function render() {
 }
 
 // Записи каталога и результаты сравнения существуют только в текущем сеансе.
-const historyKeys = ['messages', 'preferences', 'awaitingConfirmation', 'pendingConditional', 'pendingFundResearch'];
 let historyReadable = true;
 async function save() {
   if (!historyReadable) return;
   const saved = await persistConversation(chrome.storage.local, {
     messages,
-    preferences,
-    awaitingConfirmation,
-    pendingConditional,
-    pendingFundResearch,
+    dialogue: { ...dialogue, preferences, awaitingConfirmation, pendingConditional, pendingFundResearch },
   });
   if (saved) {
     ui.historyWarning.hidden = true;
@@ -297,27 +308,11 @@ function isConditional(value: unknown): value is Conditional {
     Object.values(params).every(Number.isFinite)
   );
 }
-function isFundReference(value: unknown): value is FundReference {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'number' &&
-    Number.isSafeInteger(value.id) &&
-    value.id > 0 &&
-    typeof value.name === 'string' &&
-    value.url === `https://finmayak.com/funds/${value.id}` &&
-    ['isin', 'ticker'].every((key) => value[key] == null || typeof value[key] === 'string') &&
-    ['actualFeePercent', 'return1y'].every((key) => value[key] == null || Number.isFinite(value[key]))
-  );
-}
 function isSavedMessage(m: unknown): m is ChatMessage {
   if (!isRecord(m) || typeof m.content !== 'string') return false;
   if (
     m.role !== 'user' &&
-    !(
-      m.role === 'assistant' &&
-      m.verified === true &&
-      !/^(Актуальный каталог ФинМаяка|Сравнение внутри группы на )/.test(m.content)
-    )
+    !(m.role === 'assistant' && m.verified === true && !m.transient && (!Array.isArray(m.funds) || !m.funds.length))
   )
     return false;
   return (
@@ -336,11 +331,14 @@ function isSavedMessage(m: unknown): m is ChatMessage {
 const historyReady = chrome.storage.local
   .get(historyKeys)
   .then((stored) => {
-    preferences = validPreferences(stored.preferences);
-    pendingConditional = isConditional(stored.pendingConditional) ? stored.pendingConditional : null;
-    pendingFundResearch = validPendingFundResearch(stored.pendingFundResearch);
+    const restored = readDialogue(stored);
+    dialogue = restored.dialogue;
+    const saved = restored.saved;
+    preferences = restored.preferences;
+    pendingConditional = isConditional(saved.pendingConditional) ? saved.pendingConditional : null;
+    pendingFundResearch = validPendingFundResearch(saved.pendingFundResearch);
     awaitingConfirmation =
-      stored.awaitingConfirmation === true &&
+      saved.awaitingConfirmation === true &&
       preferences.risk === 'accept' &&
       !preferences.hard_loss_limit &&
       nextStep(preferences) === null;
@@ -411,9 +409,10 @@ ui.form.addEventListener('submit', async (event) => {
     await save();
     const result = await answerQuestion({
       question,
+      dialogue,
       messages,
       preferences,
-      suggestionFunds,
+      suggestionFunds: dialogue.list,
       siteUrl: siteUrl ?? null,
       conditional,
       confirmed,
@@ -424,12 +423,12 @@ ui.form.addEventListener('submit', async (event) => {
       setWork,
       requireSite: () => requireSite(epoch),
     });
-    ({ preferences, suggestionFunds, pendingConditional, pendingFundResearch, awaitingConfirmation } = result);
+    ({ dialogue, preferences, pendingConditional, pendingFundResearch, awaitingConfirmation } = result);
     messages.push(result.reply);
     await save();
     render();
     endWork();
-    hints.set(getHints(suggestionFunds, true));
+    hints.set(getHints(dialogue.list, true));
   } catch (error) {
     preferences = preferencesBefore;
     awaitingConfirmation = false;
@@ -484,7 +483,7 @@ ui.form.addEventListener('submit', async (event) => {
               ? 'Что известно о фонде — название, управляющая компания или во что он вкладывает?'
               : nextStep(preferences) || 'Что именно вы хотите узнать о фондах?';
     }
-    hints.set(getHints(suggestionFunds), { keep: true });
+    hints.set(getHints(dialogue.list), { keep: true });
     messages.push({
       role: 'assistant',
       content: message,
@@ -518,8 +517,8 @@ ui.clearChat.addEventListener('click', async () => {
     await chrome.storage.local.remove(historyKeys);
     historyReadable = true;
     ui.historyWarning.hidden = true;
+    dialogue = emptyDialogue();
     messages = [];
-    suggestionFunds = [];
     preferences = {};
     awaitingConfirmation = false;
     pendingConditional = null;

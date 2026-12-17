@@ -1,4 +1,4 @@
-import { cashTool, allocationTool } from '../tools/local-tools.ts';
+import { action, cashTool, allocationTool } from '../tools/local-tools.ts';
 import { researchTool } from '../tools/research.ts';
 import { tool, getFundsTool, getFundDetailsTool } from '../dialogue/intent.ts';
 import { conditionalTool } from '../tools/conditional-tool.ts';
@@ -32,4 +32,6 @@ export const tools = [
   cashTool,
   allocationTool,
   researchTool,
+  action('search_knowledge', 'Найти статью или ответ из базы знаний ФинМаяка, включая виды фондов.'),
+  action('get_assistant_capabilities', 'Объяснить, как пользоваться Маячком, привести примеры запросов.'),
 ];

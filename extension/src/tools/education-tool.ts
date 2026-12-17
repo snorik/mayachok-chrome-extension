@@ -1,7 +1,8 @@
 const BASE = 'https://finmayak.com';
 const lessons: Record<string, { match: RegExp; text: string; path: string }> = {
   pif: {
-    match: /(?<![а-яё])(?:пиф|бпиф)(?![а-яё])|паев[а-яё]*\s+(?:инвестиционн[а-яё]*\s+)?фонд|что\s+такое\s+фонд/iu,
+    match:
+      /(?<![а-яё])(?:пиф|бпиф)(?![а-яё])|паев[а-яё]*\s+(?:инвестиционн[а-яё]*\s+)?фонд|(?:что\s+(?:такое|означает)|объясни(?:те)?|поясни(?:те)?)\s+(?:инвестиционный\s+)?фонд(?![а-яё])/iu,
     text: 'Паевой инвестиционный фонд объединяет деньги пайщиков; управляющая компания вкладывает их по правилам фонда. Пай отражает долю в фонде, а его стоимость может как расти, так и снижаться. Биржевой ПИФ можно купить и продать на бирже, а условия операций нужно проверять отдельно.',
     path: '/learn/pif-i-bpif',
   },
@@ -46,7 +47,7 @@ export const educationTool = {
   function: {
     name: 'explain_fund_term',
     description:
-      'Объяснить общий термин о фондах: ПИФ, СЧА, пай, доходность, риск, расходы, выплаты или рейтинг. Не требовать профиль для простого объяснения.',
+      'Объяснить понятие с учётом контекста. pif — фонд, nav — СЧА, unit — пай, returns — доходность, risk — риск потерь, fees — расходы, payouts — выплаты, rating — рейтинг.',
     parameters: {
       type: 'object',
       properties: { topic: { type: 'string', enum: Object.keys(lessons) } },
@@ -65,13 +66,21 @@ export function requestsDefinition(question: string) {
   );
 }
 
-export function explainFundTerm(params: { topic: string }, question: string) {
+export function explainFundTerm(params: { topic: string }, question: string, contextual = false) {
   const lesson =
     params &&
     Object.keys(params).join(',') === 'topic' &&
     Object.hasOwn(lessons, params.topic) &&
     lessons[params.topic];
-  if (!lesson || !requestsDefinition(question) || !lesson.match.test(question))
+  const explicit = explicitTerm(question);
+  if (
+    !lesson ||
+    !question.trim() ||
+    /не\s+(?:объясняй|рассказывай|поясняй)/iu.test(question) ||
+    (explicit && explicit !== params.topic) ||
+    (requestsDefinition(question) && !lesson.match.test(question)) ||
+    (!contextual && !requestsDefinition(question))
+  )
     throw new Error('Уточните, какой термин о фондах объяснить.');
   return `${lesson.text}\nИсточник: ${BASE}${lesson.path}\nНе является инвестиционной рекомендацией`;
 }
@@ -82,10 +91,11 @@ const definitionRequest = /что|чем|как|объясни|поясни|ра
 // остаются для общего планировщика. Тему определяет тот же словарь, что у исполнителя.
 export function explicitTerm(question: string) {
   const match =
-    /^(?:объясни(?:те)?|поясни(?:те)?|что такое|что означает)\s+(?:(?:что такое|термин)\s+)?([а-яё]+)(?:\s+(?:фонда|пифа))?(?:\s+простыми словами)?[?.!]*$/iu.exec(
-      question.trim().replace(/,\s+/gu, ' '),
+    /^(?:объясни(?:те)?|поясни(?:те)?|что такое|что означает)\s+(?:(?:что такое|термин)\s+)?((?:паевой )?(?:инвестиционный )?фонд|[а-яё]+)(?:\s+(?:фонда|пифа))?(?:\s+простыми словами)?[?.!]*$/iu.exec(
+      question.trim().replace(/,?\s+/gu, ' '),
     );
   if (!match) return null;
+  if (/(?:^| )фонд$/iu.test(match[1]) && lessons.pif.match.test(question)) return 'pif';
   const topics = Object.keys(lessons).filter((key) => lessons[key].match.test(match[1]));
   return topics.length === 1 ? topics[0] : null;
 }

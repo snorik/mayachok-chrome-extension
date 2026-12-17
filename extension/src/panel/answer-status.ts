@@ -4,6 +4,8 @@ const LABELS: Record<string, string> = {
   update_preferences: 'Проверяю условия…',
   cash_flow: 'Рассчитываю операции…',
   holding_allocation: 'Считаю доли позиций…',
+  search_knowledge: 'Ищу материалы в базе знаний ФинМаяка…',
+  get_assistant_capabilities: 'Подбираю примеры вопросов…',
   research_site: 'Проверяю раздел ФинМаяка…',
   get_funds: 'Получаю список фондов из каталога…',
   get_market_summary: 'Проверяю данные о рынке фондов…',
