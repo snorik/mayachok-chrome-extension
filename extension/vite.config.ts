@@ -29,6 +29,23 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     {
+      name: 'webllm-windows-adapter',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/@mlc-ai/web-llm/lib/index.js')) return;
+        // Chrome on Windows ignores this hint and logs a warning on every load (crbug.com/369219127).
+        const call = 'navigator.gpu.requestAdapter({ powerPreference })';
+        if (!code.includes(call)) this.error('Review the WebLLM adapter workaround after updating WebLLM.');
+        return {
+          code: code.replace(
+            call,
+            '(navigator.userAgent.includes("Windows NT") ? navigator.gpu.requestAdapter() : ' + call + ')',
+          ),
+          map: null,
+        };
+      },
+    },
+    {
       name: 'extension-assets',
       apply: 'build',
       async buildStart() {
