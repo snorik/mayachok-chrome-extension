@@ -1,3 +1,4 @@
+import { resolveChoice } from '../dialogue/choice';
 import { Agent } from './agent';
 import { chooseTask, type TaskDecision } from './task-manager';
 import { finalize, checkOutcome, repairQuestion } from './quality';
@@ -66,6 +67,16 @@ export async function answerQuestion(c: QuestionContext) {
     async execute(name) {
       switch (name) {
         case 'interpret': {
+          const choice = resolveChoice(c.dialogue, c.question);
+          if (choice) {
+            local = true;
+            plan =
+              choice.kind === 'unitChoice'
+                ? chooseTask({ intent: 'selection', reply: 'unit', unit: choice.unit }, c)
+                : { intent: 'task', turn: choice, preferences: c.preferences };
+            stage = 'execute';
+            break;
+          }
           const input = await interpret(c);
           local = input.local;
           try {

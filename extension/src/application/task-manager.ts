@@ -1,3 +1,4 @@
+import { unitQuestion } from '../dialogue/choice';
 import type { QuestionContext } from './context';
 import { decodeMeaning, type Objective } from '../dialogue/contract';
 import { savingsTask } from '../dialogue/savings-task';
@@ -71,8 +72,7 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
           kind: 'units',
           field: old.awaiting,
           value,
-          answer:
-            value + (old.awaiting === 'risk' ? ' — это проценты или сумма в деньгах?' : ' — это месяцев или лет?'),
+          answer: unitQuestion(old.awaiting, value),
         },
       };
     }

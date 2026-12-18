@@ -1,3 +1,4 @@
+import { candidateQuestion } from '../dialogue/choice';
 import { reviewSearch } from './review-search';
 import { Agent } from './agent';
 import { research, comparisonReport, siteTools } from './research-agent';
@@ -86,8 +87,9 @@ export async function executeTurn(context: QuestionContext, task: import('./task
   const { help, alternative, topic, contextualId, rejected, decision, positions, kind, anonymous, question } =
     await planContext(context, turn, previous, awaiting);
   let searchDone = false;
+  let detailsQuestion: string | undefined;
   let pending: string | null = null;
-  async function inspect(selected: FundReference[], overlap = false) {
+  async function inspect(selected: FundReference[], overlap = false, original = question) {
     setWork(describeTool('get_fund_details'));
     const details = await readSite((context) =>
       Promise.all(selected.map((f) => agent.evidence.details({ ...context, id: f.id }))),
@@ -98,9 +100,9 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     transient = true;
     nextLinks.push(...details.flatMap(fundSectionLinks));
     if (details.length === 1) {
-      const description = /^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(question)
+      const description = /^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(original)
         ? describeSimpleFundDetails(details[0])
-        : describeFundDetails(details[0], { question });
+        : describeFundDetails(details[0], { question: original });
       fundDescriptions.push(description);
       return description;
     }
@@ -142,6 +144,7 @@ export async function executeTurn(context: QuestionContext, task: import('./task
       preferences,
       pending,
       searchDone,
+      detailsQuestion,
       pendingConditional: calculation.pending,
       awaitingConfirmation,
       fundDescriptions,
@@ -150,7 +153,27 @@ export async function executeTurn(context: QuestionContext, task: import('./task
   const previousMessage = previousTurns.at(-1);
   let offerExamples = false;
   const listIds = kind === 'list' ? previous.list.map((f) => f.id).filter((id) => !rejected.has(id)) : null;
-  if (turn.kind === 'chat' || turn.kind === 'units') {
+  if (turn.kind === 'fundChoice') {
+    transient = true;
+    if (!turn.fund) {
+      nextSuggestions = previous.list;
+      detailsQuestion = turn.question;
+      answer = pending = candidateQuestion(nextSuggestions);
+    } else {
+      const selected = turn.fund;
+      setWork(describeTool('get_funds'));
+      const current = (await agent.evidence.readCatalog()).find(
+        (f) =>
+          f.id === selected.id &&
+          f.url === selected.url &&
+          f.isin === selected.isin &&
+          f.ticker === selected.ticker &&
+          f.name === selected.name,
+      );
+      if (!current) answer = 'Сведения о выбранном фонде изменились. Уточните название или тикер в новом запросе.';
+      else answer = await inspect([current], false, turn.question);
+    }
+  } else if (turn.kind === 'chat' || turn.kind === 'units') {
     answer = turn.answer;
     if (turn.kind === 'units') {
       pending = answer;
@@ -559,6 +582,10 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     displayed: nextSuggestions.length > 0,
     requestedCount,
   });
+  if (detailsQuestion) {
+    dialogue.detailsQuestion = detailsQuestion;
+    persistentContent = candidateQuestion(dialogue.list, false);
+  }
   suggestionFunds = dialogue.list;
   const reply = {
     role: 'assistant' as const,

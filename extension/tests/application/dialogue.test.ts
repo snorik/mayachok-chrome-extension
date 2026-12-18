@@ -1,3 +1,4 @@
+import { splitFundLinks } from '../../src/panel/trusted-links';
 import { Evidence } from '../../src/application/evidence';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { toolQuestion as answerQuestion } from '../fixtures/semantic';
@@ -65,6 +66,9 @@ function chat() {
   return {
     ask,
     generator,
+    get reply() {
+      return messages.at(-1)!;
+    },
     get state() {
       return dialogue;
     },
@@ -217,3 +221,54 @@ test('Параллельные чтения используют один сни
   request.ensureSite.mockRejectedValueOnce(Error('Сменили вкладку'));
   await expect(second.details(request)).rejects.toThrow('Сменили вкладку');
 });
+
+async function askExpenses() {
+  const c = chat();
+  const candidates = [
+    makeFund({ id: 1, name: 'А Ликвидность Юань', ticker: 'CNYM' }),
+    makeFund({ id: 2, name: 'БПИФ «Ликвидность»', ticker: 'LQDT', isin: 'RU0000000002' }),
+  ];
+  catalog.mockResolvedValue(candidates);
+  c.generator.mockResolvedValueOnce([
+    { generated_text: [{ content: serializeCall('get_fund_details', { query: 'Ликвидность' }) }] },
+  ]);
+  const question = 'Какие расходы у фонда «Ликвидность»?';
+  expect(await c.ask(question)).toContain('Нашлось несколько фондов');
+  expect(c.state.detailsQuestion).toBe(question);
+  expect(splitFundLinks(c.reply.content, c.reply.links).flatMap((p) => (p.href ? [p.href] : []))).toEqual(
+    candidates.map((f) => f.url),
+  );
+  expect(c.reply.persistentContent).toContain('LQDT');
+  expect(c.reply.persistentContent).not.toContain('https://');
+  return { c, candidates };
+}
+test('Смена темы снимает выбор фонда', async () => {
+  const { c } = await askExpenses();
+  c.generator.mockResolvedValueOnce([
+    { generated_text: [{ content: serializeCall('explain_fund_term', { topic: 'pif' }) }] },
+  ]);
+  expect(await c.ask('Что такое ПИФ?')).toContain('Паевой инвестиционный фонд');
+  expect(c.state.detailsQuestion).toBeUndefined();
+  expect(details).not.toHaveBeenCalled();
+});
+test('Исчезнувший кандидат не подменяется другим фондом', async () => {
+  const { c, candidates } = await askExpenses();
+  catalog.mockResolvedValue([candidates[0]]);
+  expect(await c.ask('LQDT')).toContain('изменились');
+  expect(details).not.toHaveBeenCalled();
+});
+test.each(['LQDT', 'второй вариант', 'последний', '2', 'RU0000000002', 'БПИФ «Ликвидность»'])(
+  'Выбор %s продолжает вопрос о расходах',
+  async (choice) => {
+    const { c, candidates } = await askExpenses();
+    c.reopen();
+    catalog.mockResolvedValue([...candidates].reverse());
+    c.generator.mockClear();
+    expect(await c.ask('вот этот')).toContain('LQDT');
+    expect(details).not.toHaveBeenCalled();
+    expect(await c.ask(choice)).toContain('Фактические расходы');
+    expect(c.state.focus?.id).toBe(2);
+    expect(c.state.detailsQuestion).toBeUndefined();
+    expect(c.generator).not.toHaveBeenCalled();
+  },
+);

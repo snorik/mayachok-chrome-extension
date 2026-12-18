@@ -1,3 +1,4 @@
+import { selectedUnit } from './choice';
 import {
   currencyEvidence,
   numericEvidence,
@@ -80,8 +81,11 @@ export function contextualQuantity(
     )
       data = { reply: 'quantity', value: data.risk_loss_percent, unit: 'percent' };
   }
+  let explicitChoice = false;
   if (partial != null) {
-    const key = input.replace(/[.!]$/u, '');
+    const key = input.replace(/[.!]+$/u, '').trim();
+    const chosen = field === 'horizon' || field === 'risk' ? selectedUnit(field, key) : undefined;
+    explicitChoice = chosen != null;
     const unit = /^(%|процент(?:а|ов|ы)?)$/u.test(key)
       ? 'percent'
       : /^(лет|года?)$/u.test(key)
@@ -91,7 +95,8 @@ export function contextualQuantity(
           : currencyEvidence(key).length === 1 && !numericEvidence(key).size
             ? 'money'
             : null;
-    if (unit) data = { reply: 'unit', unit };
+    if (chosen) data = { reply: 'unit', unit: chosen };
+    else if (unit) data = { reply: 'unit', unit };
   }
   const completing = data.reply === 'unit';
   if (!completing && data.reply !== 'quantity') return;
@@ -124,7 +129,7 @@ export function contextualQuantity(
   }
   if (
     completing
-      ? !short || numbers.size > 0 || field === 'amount'
+      ? !explicitChoice && (!short || numbers.size > 0 || field === 'amount')
       : numbers.size && !numbers.has(value) && !numericEvidence(input, 'money').has(value)
   )
     return reject;

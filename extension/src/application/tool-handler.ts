@@ -46,6 +46,7 @@ export interface Observation {
   answer: string;
   explainedTopic?: string;
   field?: Field | null;
+  detailsQuestion?: string;
   pending?: string | null;
   transient?: boolean;
   nextSuggestions?: FundReference[];
@@ -173,6 +174,7 @@ export async function executeTool(context: TurnContext, plan: Plan, call: Call, 
   const {
     answer,
     field = null,
+    detailsQuestion,
     pending = null,
     explainedTopic,
     transient = false,
@@ -192,7 +194,8 @@ export async function executeTool(context: TurnContext, plan: Plan, call: Call, 
     call?.name === 'calculate_external_expenses'
   )
     action = pendingConditional ? 'clarify' : 'calculate';
-  if (nextSuggestions.length)
+  if (detailsQuestion) action = 'clarify';
+  else if (nextSuggestions.length)
     action =
       call?.name === 'compare_named_funds'
         ? 'compare'
@@ -205,6 +208,7 @@ export async function executeTool(context: TurnContext, plan: Plan, call: Call, 
               : 'search';
   return {
     action,
+    detailsQuestion,
     answer,
     field,
     pending,

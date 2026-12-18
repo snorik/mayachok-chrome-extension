@@ -1,3 +1,4 @@
+import { candidateQuestion } from '../dialogue/choice';
 import type { FundDetails } from '../browser/fund-details';
 import type { Fund, FundReference } from '../domain/fund';
 import { queryFunds } from '../domain/fund-query.ts';
@@ -28,8 +29,9 @@ export function resolveDetailsFund(catalog: Fund[], query: string) {
   if (candidates.length === 1) return { fund: candidates[0] };
   return {
     fund: null,
+    candidates,
     message: candidates.length
-      ? `Нашлось несколько фондов. Уточните тикер, ISIN или полное название:\n${candidates.map((f) => `${f.name} (${f.ticker || f.isin || 'без тикера'})\n${f.url}`).join('\n\n')}`
+      ? candidateQuestion(candidates)
       : 'В актуальном каталоге фонд не найден. Уточните тикер, ISIN или название.',
   };
 }

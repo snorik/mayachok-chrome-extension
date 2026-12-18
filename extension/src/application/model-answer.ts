@@ -41,13 +41,16 @@ export async function modelAnswer(context: TurnContext, agent: Agent) {
       answer,
       action: latest?.action,
       field: pending?.field ?? null,
+      detailsQuestion: pending?.detailsQuestion,
       pending: pending?.pending ?? null,
       pendingConditional: observations.find((o) => o.pendingConditional)?.pendingConditional ?? null,
       explainedTopic: observations.find((o) => o.explainedTopic)?.explainedTopic,
       awaitingConfirmation: observations.some((o) => o.awaitingConfirmation),
       transient: observations.some((o) => o.transient),
       searchDone: observations.some((o) => o.searchDone),
-      nextSuggestions: [...new Map(observations.flatMap((o) => o.nextSuggestions).map((f) => [f.id, f])).values()],
+      nextSuggestions: pending?.detailsQuestion
+        ? pending.nextSuggestions
+        : [...new Map(observations.flatMap((o) => o.nextSuggestions).map((f) => [f.id, f])).values()],
       nextLinks: [...new Set(observations.flatMap((o) => o.nextLinks))],
       fundDescriptions: observations.flatMap((o) => o.fundDescriptions),
     };

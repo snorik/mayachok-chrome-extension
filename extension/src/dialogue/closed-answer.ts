@@ -1,3 +1,4 @@
+import { unitQuestion } from '../dialogue/choice';
 import { InvalidInterpretation, type Meaning } from './contract';
 import { contextualQuantity } from './context-reply';
 import {
@@ -91,7 +92,7 @@ export function closedAnswer(
       kind: 'units',
       field: awaiting,
       value,
-      answer: awaiting === 'risk' ? input + ' — это проценты или сумма в деньгах?' : input + ' — это месяцев или лет?',
+      answer: unitQuestion(awaiting, input),
     };
   }
   const quantity = contextualQuantity(input, awaiting, unitValue, raw);

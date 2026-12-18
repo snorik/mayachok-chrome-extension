@@ -72,6 +72,7 @@ export interface Dialogue {
   pending: string | null;
   awaiting?: Field | null;
   requestedCount?: number;
+  detailsQuestion?: string;
   unitValue?: number;
   compareCount?: 2 | 3;
   intent?: 'selection' | 'intro';
@@ -118,6 +119,14 @@ export function restoreDialogue(value: unknown): Dialogue {
     ...(keepProposal && pendingSources ? { pendingSources } : {}),
     version: 1,
     list: list.map(reference),
+    ...(pending &&
+    list.length > 1 &&
+    isRecord(last) &&
+    last.type === 'clarify' &&
+    typeof value.detailsQuestion === 'string' &&
+    value.detailsQuestion.trim()
+      ? { detailsQuestion: value.detailsQuestion }
+      : {}),
     focus: focus && reference(focus),
     excluded,
     last: last as Dialogue['last'],

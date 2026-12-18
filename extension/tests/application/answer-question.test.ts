@@ -862,3 +862,67 @@ test('Отложенный вопрос не возвращается сразу
   expect(result.dialogue.work?.deferredField).toBe('amount');
   expect((await ask('вернемся к подбору')).dialogue.awaiting).toBe('amount');
 });
+
+test.each([
+  [48, 'первое', 48],
+  [3, 'второе', 36],
+  [3, 'второй вариант', 36],
+  [3, 'вариант 2', 36],
+] as const)('Выбор единицы %i %s', async (value, choice, months) => {
+  const base = greeting();
+  const dialogue = {
+    version: 1 as const,
+    list: [],
+    focus: null,
+    last: null,
+    excluded: [],
+    pending: 'На какой срок?',
+    awaiting: 'horizon' as const,
+    intent: 'selection' as const,
+  };
+  const preferences = { goal: 'preserve' as const, amount: 100000 };
+  base.generator.mockResolvedValue(output({ intent: 'selection', reply: 'message' }));
+  const ask = (question: string, state: import('../../src/dialogue/state').Dialogue) =>
+    answerQuestion({
+      ...base,
+      question,
+      messages: [{ role: 'user', content: question }],
+      preferences,
+      dialogue: state,
+    });
+  const units = await ask(String(value), dialogue);
+  expect(units.reply.content).toContain('месяцев или лет');
+  base.generator.mockClear();
+  const retry = await ask('третий вариант', units.dialogue);
+  expect(retry.dialogue.unitValue).toBe(value);
+  const result = await ask(choice, retry.dialogue);
+  expect(result.preferences).toMatchObject({ ...preferences, horizon_months: months });
+  expect(result.dialogue.unitValue).toBeUndefined();
+  expect(base.generator).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['первое', 'risk_loss_percent'],
+  ['второе', 'risk_loss_amount'],
+])('Единицы риска — %s', async (question, field) => {
+  const base = greeting();
+  const result = await answerQuestion({
+    ...base,
+    question,
+    messages: [{ role: 'user', content: question }],
+    preferences: { goal: 'preserve', amount: 100000, horizon_months: 36, currency: 'RUB' },
+    dialogue: {
+      version: 1,
+      list: [],
+      focus: null,
+      last: null,
+      excluded: [],
+      pending: '5 — это проценты или сумма в деньгах?',
+      awaiting: 'risk',
+      intent: 'selection',
+      unitValue: 5,
+    },
+  });
+  expect(result.preferences).toMatchObject({ amount: 100000, [field]: 5 });
+  expect(base.generator).not.toHaveBeenCalled();
+});

@@ -154,29 +154,35 @@ export async function handleGetFundDetails(
   call: ByName['get_fund_details'],
 ): Promise<Observation> {
   const { setWork, question, siteUrl, suggestionFunds } = context;
-  let answer: string | undefined;
-  let transient = false;
-  let nextSuggestions: FundReference[] = [];
-  let nextLinks: string[] = [];
-  let fundDescriptions: string[] = [];
-  transient = true;
   setWork(describeTool('get_funds'));
-  answer = await readSite(async (context) => {
+  return readSite(async (context) => {
     const catalog = await agent.evidence.catalog(context);
     const resolution = resolveMentionedFund(catalog, call.params.query, question, {
       siteUrl,
       contextFunds: suggestionFunds,
     });
-    if (!resolution.fund) return resolution.message;
+    if (!resolution.fund) {
+      const answer = resolution.message;
+      if (!resolution.candidates?.length) return { answer, transient: true };
+      return {
+        answer,
+        pending: answer,
+        detailsQuestion: question,
+        transient: true,
+        nextSuggestions: resolution.candidates,
+      };
+    }
     setWork(describeTool('get_fund_details'));
     const details = await agent.evidence.details({ ...context, id: resolution.fund.id });
-    nextSuggestions = [resolution.fund];
-    nextLinks = fundSectionLinks(details);
     const description = /^\s*объясни(?:те)?\s+[A-Z]{2,6}\s*[.!?]*\s*$/iu.test(question)
       ? describeSimpleFundDetails(details)
       : describeFundDetails(details, { question });
-    if (description.startsWith(`${details.name}\n`)) fundDescriptions.push(description);
-    return description;
+    return {
+      answer: description,
+      transient: true,
+      nextSuggestions: [resolution.fund],
+      nextLinks: fundSectionLinks(details),
+      fundDescriptions: description.startsWith(details.name + '\n') ? [description] : [],
+    };
   });
-  return { answer, transient, nextSuggestions, nextLinks, fundDescriptions };
 }
