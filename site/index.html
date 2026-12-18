@@ -13,16 +13,30 @@
 section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60px);margin-top:16px}h3{font-size:21px;line-height:1.28;margin-bottom:8px}.dark{background:var(--ink);color:#faf8f1}.dark .label,.dark b{color:#ffb6a1}.dark p{color:#d7e3de}.dark .split>div:first-child p{max-width:430px}.steps{counter-reset:n;list-style:none;margin:0;padding:0}.steps li{counter-increment:n;position:relative;padding:22px 0 22px 56px;border-top:1px solid var(--line)}.steps li:before{content:counter(n,decimal-leading-zero);position:absolute;left:0;top:17px;color:var(--red);font:italic 29px Georgia,serif}.dark li{border-color:#496264}.dark li:before{color:#ffb6a1}
 .try{border-top:1px solid var(--line)}details{border-bottom:1px solid var(--line);padding:18px 0}summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:1em;font-weight:600;font-size:19px}summary::-webkit-details-marker{display:none}summary:after{content:'+';color:var(--red)}details[open] summary:after{content:'−'}details p{padding:12px 30px 0 0}.install p{max-width:465px}code{font: .92em monospace;overflow-wrap:anywhere}footer{border-top:1px solid var(--line);color:#465a5c;flex-wrap:wrap}
 @media(max-width:850px){.hero,.split{grid-template-columns:1fr;gap:34px}.hero{padding:42px 0}.art{max-width:490px;margin:auto}section{padding:52px 0}nav{gap:14px}header{flex-wrap:wrap;gap:14px}.intro{max-width:620px}.actions{gap:16px}.brand{font-size:25px}h1{font-size:clamp(45px,9vw,66px)}footer{gap:12px}}
-@media(max-width:550px){nav{width:100%;justify-content:space-between;font-size:14px}header{padding:14px 0}.steps li{padding-left:43px}h1{font-size:12vw}.label{font-size:11px}}
+@media(max-width:550px){nav{width:100%;justify-content:space-between;font-size:clamp(12px,3.6vw,14px);gap:6px}header{padding:14px 0}.steps li{padding-left:43px}h1{font-size:12vw}.label{font-size:11px}}
+
+h1{font-size:clamp(46px,5vw,68px)}
+.preview{position:relative;display:grid;align-items:end;max-width:550px;margin:auto}
+.preview>*{grid-area:1/1}
+.preview .art{max-width:none}
+.sample{position:relative;width:min(60%,305px);margin:0 0 -4% -4%;padding:18px;background:#eeebe5;border:1px solid #fff9;border-radius:16px;box-shadow:0 10px 32px #102f3633;font-size:15px;line-height:1.45;color:#26221e}
+.sample strong{display:flex;align-items:center;gap:8px;font-size:19px}
+.sample p{margin:12px 0}
+.sample .question{background:#faf8f1;border-radius:10px;padding:12px}
+.sample a{color:var(--red)}
+@media(max-width:1050px){h1{font-size:4.7vw}.sample{font-size:14px;padding:12px;margin:0 0 -4% -4%}}
+@media(max-width:850px){h1{font-size:min(10vw,62px)}.preview{width:100%}}
+@media(max-width:500px){.sample{width:94%;margin:-30% auto 0}.preview{display:block}.sample p{margin:8px 0}}
 </style>
 <header class="wrap"><a class="brand" href="#top"><img src="logo.png" width="48" height="48" alt="">Маячок</a>
-<nav><a href="#how">Архитектура</a><a href="#install">Установка</a><a href="https://github.com/snorik/mayachok-chrome-extension">GitHub ↗</a></nav></header>
+<nav><a href="#examples">Возможности</a><a href="#install">Установка</a><a href="https://github.com/snorik/mayachok-chrome-extension">GitHub ↗</a></nav></header>
 <main id="top">
 <div class="hero wrap"><div><div class="label">Расширение для Chrome · v0.2.3</div>
-<h1>Понять фонды<br><em>без спешки</em></h1>
-<p class="intro">Спросите Маячка о составе, расходах и рисках фонда прямо на ФинМаяке. Он сравнит показатели и покажет, где проверить каждую цифру.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать ZIP ↓</a><a href="#install">Как установить</a></div>
-<small>Тестовая версия · 16,5 МБ<br>При первом запуске модель займёт ещё около 2,38 ГБ.</small></div>
+<h1>Разберитесь,<br>во что вы <em>инвестируете</em></h1>
+<p class="intro">Маячок открывается в боковой панели Chrome на сайте ФинМаяка. Спросите, что входит в паевой фонд, сколько стоит управление и чем один фонд отличается от другого.</p>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать расширение ↓</a><a href="#install">Как установить</a></div>
+<small>Тестовая версия · ZIP, 16,5 МБ · Установка вручную<br>При первом запуске Chrome скачает ещё 2,4&nbsp;ГБ для работы модели.</small></div>
+<div class="preview">
 <svg class="art" viewBox="0 0 560 535" aria-hidden="true">
 <defs>
 <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#81b7bb"/><stop offset="1" stop-color="#f8e6c6"/></linearGradient>
@@ -45,19 +59,56 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 <path fill="#102f36" d="M560 417 443 403 353 456 264 441 158 504 0 515v20h560Z"/>
 <path stroke="#faf2d8" stroke-width="4" fill="none" d="M0 480l109-15 69-41 47-4m-114-64h93m-138 33h67m0-14h44m-108 37h39"/>
 <path filter="url(#grain)" opacity=".15" d="M0 0h560v535H0z"/>
-</svg></div>
-<section class="wrap split try"><div><div class="label">В боковой панели</div><h2>С чего начать?</h2></div>
-<div><details open><summary>Чем отличаются LQDT и SBMM?</summary><p>Маячок проверит карточки обоих фондов. В сравнении будут даты, расходы и доступные показатели риска. Если данных не хватает, вы увидите, чего именно.</p></details>
-<details><summary>Что внутри этого фонда?</summary><p>Откройте карточку фонда на ФинМаяке и спросите о составе. Маячок покажет раскрытые позиции и ссылку на источник.</p></details>
-<details><summary>Что будет с 100 000 ₽ при +10% и затем −10%?</summary><p>Сначала получится 110 000 ₽. Второе изменение считается от новой суммы, поэтому останется 99 000 ₽. Это условный пример без пополнений, налогов и комиссий.</p></details></div></section>
-<section class="dark" id="how"><div class="wrap split"><div><div class="label">Архитектура</div><h2>Как устроен<br>Маячок</h2><p>Языковая модель работает на вашем устройстве. История диалога и условия подбора хранятся в Chrome. Удалить историю и файлы модели можно отдельно в настройках расширения.</p></div>
-<ol class="steps"><li><h3>Панель передаёт вопрос</h3><p>Расширение Manifest V3 проверяет активную вкладку. На ФинМаяке фоновый процесс Chrome связывает панель со скрытым документом, где запускается отдельный Web Worker.</p></li>
-<li><h3>Qwen выбирает действие</h3><p>WebLLM запускает Qwen3.5-4B через WebGPU. Для понятных запросов есть прямые маршруты. В остальных случаях модель выбирает из доступных инструментов. Расширение проверяет имя и аргументы вызова.</p></li>
-<li><h3>Инструменты проверяют данные</h3><p>Расширение запрашивает актуальные страницы ФинМаяка. Расчёты выполняет код. В ответе можно открыть источник, а при неоднозначном запросе Маячок попросит уточнение.</p></li></ol></div></section>
-<section class="wrap split install" id="install"><div><div class="label">Установка · предварительный выпуск</div><h2>Попробуйте<br>в Chrome</h2><p>Нужны Chrome 116 или новее, WebGPU с поддержкой <code>shader-f16</code> и интернет. При первом запуске Chrome загрузит модель с Hugging Face и сохранит её на устройстве.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать ZIP ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.3">Описание версии ↗</a></div></div>
+</svg>
+<div class="sample">
+<strong><img src="logo.png" width="36" height="36" alt="">Маячок</strong>
+<p class="question">Какие расходы у фонда «Ликвидность»?</p>
+<p>Фактические расходы фонда составили <b>0,28%&nbsp;в&nbsp;год</b> по данным на 1 октября 2026 года.</p>
+<a href="https://finmayak.com/funds/143">Карточка LQDT ↗</a>
+</div></div></div>
+
+<section class="wrap split try" id="examples">
+<div><div class="label">Примеры диалогов</div>
+<h2>О чём можно спросить Маячка</h2>
+<p>Откройте карточку фонда на ФинМаяке или напишите его название в чате. В следующем вопросе название можно опустить.</p>
+<small>Мы сократили примеры ответов. Данные в карточках фондов могут измениться.</small></div>
+<div>
+<details open><summary>Что входит в фонд «Ликвидность»?</summary>
+<p>На 11 декабря 2026 года в составе фонда указана одна категория — «Денежные средства и прочее». На неё приходится 100% активов.</p>
+<p><a href="https://finmayak.com/funds/143">Посмотреть состав на ФинМаяке ↗</a></p></details>
+<details><summary>Найди похожие фонды и сравни первые два</summary>
+<p>В группе фондов денежного рынка в рублях 19 фондов. Первые два по алфавиту — «АТОН – Накопительный в рублях» и «АК БАРС – Денежный рынок».</p>
+<p>На 11 декабря 2026 года разница в доходности за год составила 0,33 процентного пункта. У второго фонда нет данных о риске, поэтому сравнить их по этому показателю не получится.</p></details>
+<details><summary>А если деньги понадобятся раньше?</summary>
+<p>Тогда важно проверить условия продажи и срок расчётов. У фондов они могут различаться, а стоимость пая может снижаться. Через сколько времени деньги могут понадобиться?</p></details>
+</div></section>
+
+<section class="dark" id="how"><div class="wrap split">
+<div><h2>Как работает Маячок</h2>
+<p>Вопросы обрабатывает языковая модель на вашем компьютере. Интернет нужен для загрузки модели и получения данных с ФинМаяка.</p></div>
+<ol class="steps">
+<li><h3>Находит данные о фонде</h3><p>Маячок сверяется с каталогом и карточками фондов на ФинМаяке. Если название подходит нескольким фондам, он попросит уточнить выбор.</p></li>
+<li><h3>Считает и объясняет</h3><p>Расчёты выполняет код расширения. Модель помогает понять вопрос и сформулировать ответ.</p></li>
+<li><h3>Показывает источники</h3><p>По ссылке в ответе можно открыть карточку фонда и проверить цифры и даты. Если данных для сравнения не хватает, Маячок скажет, каких именно.</p></li>
+</ol></div></section>
+<section class="wrap split install" id="install"><div><div class="label">Установка</div><h2>Установите Маячок</h2>
+<p>Пока Маячок проходит тестирование, мы распространяем его в ZIP-архиве через GitHub. Чтобы установить расширение вручную, включите режим разработчика в Chrome.</p>
+<small>Нужны Chrome 116 или новее на компьютере и поддержка WebGPU. <a href="#requirements">Все требования</a></small>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать расширение ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.3">Описание версии ↗</a></div></div>
 <ol class="steps"><li><h3>Распакуйте архив</h3><p>Сохраните папку <code>mayachok</code> в постоянном месте. Внутри должен быть файл <code>manifest.json</code>.</p></li>
 <li><h3>Подключите расширение</h3><p>Введите <code>chrome://extensions/</code> в адресную строку. Включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку <code>mayachok</code>.</p></li>
-<li><h3>Откройте ФинМаяк</h3><p>Перейдите на <a href="https://finmayak.com/">finmayak.com</a>, нажмите значок Маячка в меню расширений и дождитесь готовности модели.</p></li></ol></section>
-</main><footer class="wrap"><span>Маячок может ошибаться. Проверяйте источники.<br>Не является инвестиционной рекомендацией.</span><a href="https://github.com/snorik/mayachok-chrome-extension">Исходный код ↗</a></footer>
+<li><h3>Откройте ФинМаяк</h3><p>Перейдите на <a href="https://finmayak.com/">finmayak.com</a>, нажмите значок Маячка в меню расширений и дождитесь загрузки модели. Когда появится поле для вопроса, введите название фонда.</p></li></ol></section>
+<section class="wrap split try" id="faq">
+<div><h2>Частые вопросы</h2></div>
+<div>
+<details id="requirements" open><summary>Подойдёт ли мой компьютер?</summary>
+<p>Нужны Chrome версии 116 или новее, интернет и видеоустройство с поддержкой WebGPU и функции <code>shader-f16</code>. При запуске Маячок проверит совместимость и сообщит, если запустить модель не получится.</p></details>
+<details><summary>Зачем скачивать ещё 2,4&nbsp;ГБ?</summary>
+<p>Столько занимают файлы языковой модели. Когда вы впервые откроете панель на ФинМаяке, Chrome скачает их с Hugging Face и сохранит в кэше. При следующих запусках браузер загрузит только недостающие файлы.</p></details>
+<details><summary>Где хранится переписка?</summary>
+<p>История диалогов и ваши условия подбора хранятся в Chrome на этом устройстве. В настройках Маячка можно удалить историю и оставить файлы модели или удалить их отдельно.</p></details>
+<details><summary>Можно ли пользоваться Маячком на других сайтах?</summary>
+<p>Задавать вопросы можно только на <a href="https://finmayak.com/">ФинМаяке</a>. На других сайтах в панели появится ссылка на ФинМаяк.</p></details>
+</div></section>
+</main><footer class="wrap"><span>Маячок может ошибаться. Проверяйте источники.<br>Ответы Маячка не являются инвестиционной рекомендацией.</span><a href="https://github.com/snorik/mayachok-chrome-extension">Исходный код ↗</a></footer>
 </html>
