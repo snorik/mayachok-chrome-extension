@@ -1,20 +1,14 @@
-import { recoverQuestion, emptyDialogue, readDialogue, isFundReference, historyKeys } from '../dialogue/state';
-import { isRecord } from '../validation';
-import type { ReviewGenerator, ToolGenerator, Conditional, ChatMessage } from '../application/context';
+import { historyKeys } from '../dialogue/state';
+import type { ReviewGenerator, ToolGenerator } from '../application/context';
 import { ui } from './elements';
-import { answerQuestion } from '../application/answer-question';
-import { type Preferences } from '../dialogue/preferences';
+import { answerSession, restoreSession, failedSession, sessionRecord } from '../application/session';
 import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
-import { CalculationError } from '../domain/calculations.ts';
-import { persistConversation, validPendingFundResearch } from '../dialogue/conversation.ts';
+import { persistConversation } from '../dialogue/conversation.ts';
 import { getHints, createHintCycle } from './suggestions.ts';
 import { describeTool } from './answer-status.ts';
 import { isFinmayak } from '../browser/site-context.ts';
-import { doubtFallback } from '../domain/risk.ts';
-import { nextStep } from '../dialogue/intent.ts';
 import { splitFundCards } from './fund-cards.ts';
 import { splitFundLinks } from './trusted-links.ts';
-import { isLessonTopic } from '../tools/education-tool';
 
 let runtimeState: ModelState = { phase: 'idle' };
 const settings = ui.dialog;
@@ -52,14 +46,9 @@ function generator(prompt: unknown, options: unknown) {
     }
   });
 }
-let dialogue = emptyDialogue();
-let messages: ChatMessage[] = [];
+let session = restoreSession();
 let busy = false;
 let clearingChat = false;
-let preferences: Preferences = {};
-let awaitingConfirmation = false;
-let pendingConditional: Conditional | null = null;
-let pendingFundResearch: string | null = null;
 let onSite = false;
 let siteEpoch = 0;
 let siteTabId: number | undefined;
@@ -203,10 +192,10 @@ void refreshSite();
 
 function render() {
   const container = ui.messageList;
-  ui.intro.hidden = messages.length > 0;
+  ui.intro.hidden = session.messages.length > 0;
   const previousCount = container.childElementCount;
   container.replaceChildren();
-  for (const message of messages) {
+  for (const message of session.messages) {
     const item = document.createElement('div');
     item.className = 'message';
     item.dataset.role = message.role;
@@ -290,10 +279,7 @@ function render() {
 let historyReadable = true;
 async function save() {
   if (!historyReadable) return;
-  const saved = await persistConversation(chrome.storage.local, {
-    messages,
-    dialogue: { ...dialogue, preferences, awaitingConfirmation, pendingConditional, pendingFundResearch },
-  });
+  const saved = await persistConversation(chrome.storage.local, sessionRecord(session));
   if (saved) {
     ui.historyWarning.hidden = true;
   } else {
@@ -302,65 +288,10 @@ async function save() {
     ui.historyWarning.hidden = false;
   }
 }
-function isConditional(value: unknown): value is Conditional {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !('question' in value) ||
-    typeof value.question !== 'string' ||
-    value.question.length > 2000 ||
-    !('params' in value)
-  )
-    return false;
-  const { params } = value;
-  return (
-    params !== null &&
-    typeof params === 'object' &&
-    !Array.isArray(params) &&
-    'amount' in params &&
-    'rate_percent' in params &&
-    'months' in params &&
-    Object.values(params).every(Number.isFinite)
-  );
-}
-function isSavedMessage(m: unknown): m is ChatMessage {
-  if (!isRecord(m) || typeof m.content !== 'string') return false;
-  if (
-    m.role !== 'user' &&
-    !(m.role === 'assistant' && m.verified === true && !m.transient && (!Array.isArray(m.funds) || !m.funds.length))
-  )
-    return false;
-  return (
-    ['transient', 'confirmAmount', 'offerExamples', 'verified'].every(
-      (key) => m[key] === undefined || typeof m[key] === 'boolean',
-    ) &&
-    (m.explainedTopic === undefined || isLessonTopic(m.explainedTopic)) &&
-    ['asked', 'persistentContent'].every((key) => m[key] == null || typeof m[key] === 'string') &&
-    ['links', 'fundDescriptions'].every(
-      (key) =>
-        m[key] === undefined || (Array.isArray(m[key]) && m[key].every((item: unknown) => typeof item === 'string')),
-    ) &&
-    (m.excludedIds === undefined || (Array.isArray(m.excludedIds) && m.excludedIds.every(Number.isSafeInteger))) &&
-    (m.funds === undefined || (Array.isArray(m.funds) && m.funds.every(isFundReference)))
-  );
-}
 const historyReady = chrome.storage.local
   .get(historyKeys)
   .then((stored) => {
-    const restored = readDialogue(stored);
-    dialogue = restored.dialogue;
-    const saved = restored.saved;
-    preferences = restored.preferences;
-    pendingConditional = isConditional(saved.pendingConditional) ? saved.pendingConditional : null;
-    pendingFundResearch = validPendingFundResearch(saved.pendingFundResearch);
-    awaitingConfirmation =
-      saved.awaitingConfirmation === true &&
-      preferences.risk === 'accept' &&
-      !preferences.hard_loss_limit &&
-      nextStep(preferences) === null;
-    if (Array.isArray(stored.messages)) {
-      messages = stored.messages.filter(isSavedMessage);
-    }
+    session = restoreSession(stored);
     render();
   })
   .catch(() => {
@@ -395,110 +326,34 @@ ui.form.addEventListener('submit', async (event) => {
   )
     return;
   const epoch = siteEpoch;
-  const preferencesBefore = structuredClone(preferences);
-  const input = ui.question.value.trim();
-  const question = input;
+  const question = ui.question.value.trim();
   if (!question) return;
-  const pendingBefore = pendingFundResearch;
-  const conditional = pendingConditional;
-  const confirmed = awaitingConfirmation;
-  const researchFollowup = !!pendingBefore;
   busy = true;
   const submit = ui.send;
   submit.disabled = true;
   ui.clearChat.disabled = true;
   ui.clearModel.disabled = true;
   ui.question.value = '';
-  messages.push({ role: 'user', content: input });
+  session.messages.push({ role: 'user', content: question });
   render();
   hints.stop();
   setWork(describeTool('think'));
   try {
     await save();
-    const result = await answerQuestion({
+    ({ session } = await answerSession(session, {
       question,
-      dialogue,
-      messages,
-      preferences,
-      suggestionFunds: dialogue.list,
       siteUrl: siteUrl ?? null,
-      conditional,
-      confirmed,
-      pendingBefore,
-      researchFollowup,
-      pendingFundResearch,
       generator,
       setWork,
       requireSite: () => requireSite(epoch),
-    });
-    ({ dialogue, preferences, pendingConditional, pendingFundResearch, awaitingConfirmation } = result);
-    messages.push(result.reply);
+    }));
     await save();
     render();
     endWork();
-    hints.set(getHints(dialogue.list, true));
+    hints.set(getHints(session.dialogue.list, true));
   } catch (error) {
-    preferences = preferencesBefore;
-    awaitingConfirmation = false;
-    pendingConditional = null;
-    if (researchFollowup) pendingFundResearch = pendingBefore;
-    const known = [
-      'Подготовка ответа остановлена',
-      'Не удалось подтвердить число',
-      'Уточните',
-      'Подробности фонда недоступны',
-      'Формат подробностей фонда',
-      'Данные рынка недоступны',
-      'Формат данных рынка',
-      'Данные групп фондов недоступны',
-      'Формат групп фондов',
-      'Данные управляющих компаний неоднозначны',
-      'Данные управляющей компании недоступны',
-      'Формат данных управляющей компании',
-      'Запрос подробностей прерван',
-      'Откройте «ФинМаяк»',
-      'Проверка прервана',
-      'Каталог недоступен',
-      'Формат каталога',
-      'Неполные данные',
-      'Некорректные данные',
-      'Каталог изменился',
-      'Каталог загружен не полностью',
-      'Чтобы сравнивать показатели',
-      'Недостаточно данных о доходности',
-    ];
-    let message =
-      error instanceof CalculationError
-        ? error.message
-        : ((error instanceof Error ? error.message : undefined)?.startsWith('Уточните')
-            ? doubtFallback(question)
-            : null) ||
-          (error instanceof Error && known.some((prefix) => error.message.startsWith(prefix))
-            ? error.message
-            : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
-    let asked: string | null = null;
-    if (
-      /^Уточните запрос:|^Уточните условия: (?:не удалось подтвердить значения|ни одно значение не удалось подтвердить)/u.test(
-        message,
-      )
-    ) {
-      if (/вклад|депозит/iu.test(question))
-        message = 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?';
-      else if (/сравн|дешев|хуже|лучше/iu.test(question))
-        message = 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?';
-      else {
-        dialogue = recoverQuestion(dialogue, preferences);
-        asked = dialogue.pending;
-        message = asked || 'Что именно вы хотите узнать о фондах?';
-      }
-    }
-    hints.set(getHints(dialogue.list), { keep: true });
-    messages.push({
-      role: 'assistant',
-      content: message,
-      verified: true,
-      asked,
-    });
+    session = failedSession(session, question, error);
+    hints.set(getHints(session.dialogue.list), { keep: true });
     await save();
     render();
   } finally {
@@ -526,12 +381,7 @@ ui.clearChat.addEventListener('click', async () => {
     await chrome.storage.local.remove(historyKeys);
     historyReadable = true;
     ui.historyWarning.hidden = true;
-    dialogue = emptyDialogue();
-    messages = [];
-    preferences = {};
-    awaitingConfirmation = false;
-    pendingConditional = null;
-    pendingFundResearch = null;
+    session = restoreSession();
     render();
     hints.set(getHints());
     ui.settingsStatus.textContent = 'История диалога удалена.';

@@ -1,3 +1,5 @@
+import { refersToFund } from '../dialogue/choice';
+import { topicsOf, type Subject } from '../dialogue/subject';
 import { candidateQuestion } from '../dialogue/choice';
 import type { FundDetails } from '../browser/fund-details';
 import type { Fund, FundReference } from '../domain/fund';
@@ -53,8 +55,7 @@ export function resolveMentionedFund(
       .replace(/ё/g, 'е')
       .trim();
   if (normalize(question).includes(normalize(query))) return resolveDetailsFund(catalog, query);
-  if (!/(?<![а-яё])(?:этот|этого|этому|этом|эта|эту|него|нему|ней|нём|нем)(?![а-яё])/iu.test(question))
-    throw new Error('Уточните название фонда: оно не подтверждено сообщением.');
+  if (!refersToFund(question)) throw new Error('Уточните название фонда: оно не подтверждено сообщением.');
   const activeId = fundIdFromUrl(siteUrl);
   const ids = activeId
     ? [activeId]
@@ -91,7 +92,7 @@ export function describePayoutTerms(d: FundDetails) {
   return `Условия выплат: ${terms}; дата: ${d.payoutTerms.asOf || 'неизвестна'}. По данным карточки ${inclusion}. ${d.payoutCaveat ? 'На сайте есть предупреждение о неполной истории выплат. ' : ''}Полнота месячной истории выплат не подтверждена. Отметка об условиях не определяет график или сумму будущих выплат. Выплата отличается от изменения стоимости пая; условия не гарантируют будущую сумму или периодичность. Годовую доходность нельзя делить на 12 и считать гарантированной ежемесячной выплатой. Источник: ${d.url} Справка о выплатах: https://finmayak.com/learn/vyplaty`;
 }
 
-export function describeSimpleFundDetails(d: FundDetails) {
+export function describeSimpleFundDetails(d: FundDetails, topics: Subject[] = []) {
   if (
     !d ||
     !Number.isSafeInteger(d.id) ||
@@ -115,6 +116,44 @@ export function describeSimpleFundDetails(d: FundDetails) {
       : `раскрыто ${d.holdings.coveragePercent.toLocaleString('ru-RU')}% состава`;
   const fee =
     d.actualFeePercent.value == null ? 'нет данных' : `${d.actualFeePercent.value.toLocaleString('ru-RU')}% в год`;
+  if (topics.length === 1 && topics[0] === 'holdings') {
+    return [
+      d.name,
+      `Фонд относится к группе «${d.group || 'группа не указана'}». Покупая пай, вы получаете долю в общем портфеле.`,
+      `В опубликованном составе на ${d.holdings.asOf || 'неизвестную дату'} ${coverage}. ` +
+        (positions.length
+          ? 'Примеры позиций — ' + positions.join(', ') + '.'
+          : technical
+            ? 'В карточке перечислены сделки под номерами. По одним номерам нельзя определить, какие бумаги стоят за ними.'
+            : 'Названия позиций не раскрыты.'),
+      section('holdings'),
+      'Стоимость пая может снижаться. Не является инвестиционной рекомендацией',
+    ].join('\n\n');
+  }
+  if (topics.length === 1 && topics[0] === 'costs')
+    return [
+      d.name,
+      `Фонд оплачивает свою работу из общих денег пайщиков. Фактические расходы — ${fee} на ${d.actualFeePercent.asOf || 'неизвестную дату'}. При покупке и продаже возможны отдельные расходы.`,
+      section('costs'),
+      'Не является инвестиционной рекомендацией',
+    ].join('\n\n');
+  if (topics.length === 1) {
+    const topic = topics[0];
+    const simple = {
+      risk: 'Цена пая может упасть. Просадка показывает, сколько фонд терял от предыдущего пика. В будущем снижение может оказаться сильнее.',
+      payout:
+        'Выплаты — это деньги, которые фонд перечисляет пайщикам. ' +
+        (d.payoutTerms.value ?? 'В карточке нет данных об условиях выплат.') +
+        ' Размер будущих выплат неизвестен.',
+      returns:
+        'Доходность показывает, как изменился результат вложения за выбранное время. Прошлый результат не гарантирует будущий.',
+      rating:
+        'Звёзды помогают сопоставлять фонды внутри одной группы и одного дивизиона. Они не предсказывают будущую доходность.',
+    };
+    if (topic !== 'holdings' && topic !== 'costs')
+      return [d.name, simple[topic], d.url, 'Не является инвестиционной рекомендацией'].join('\n\n');
+  }
+  if (topics.length) return describeFundDetails(d, { subjects: topics });
   return [
     `${d.name}. Это фонд из группы «${d.group || 'группа не указана'}»; стратегия по данным карточки: ${d.strategy.value || 'не указана'}. Источник: ${d.url}`,
     `В раскрытом составе${d.holdings.asOf ? ` на ${d.holdings.asOf}` : ' на неизвестную дату'}: ${positions.length ? positions.join('; ') : disclosed.length ? 'подробности позиций приведены в карточке' : 'позиции не указаны'}; ${coverage}. ${positions.length ? 'Показаны не более трёх позиций. ' : ''}${technical ? 'Позиции с техническими названиями можно изучить в карточке. ' : ''}Источник: ${section('holdings')}`,
@@ -125,7 +164,10 @@ export function describeSimpleFundDetails(d: FundDetails) {
 }
 
 // Ответ собирается из проверенных полей без свободных чисел и ссылок модели.
-export function describeFundDetails(d: FundDetails, { question = '' } = {}) {
+export function describeFundDetails(
+  d: FundDetails,
+  { question = '', subjects = topicsOf(question) }: { question?: string; subjects?: Subject[] } = {},
+) {
   const text = (v: unknown) =>
     v == null
       ? 'нет данных'
@@ -159,16 +201,7 @@ export function describeFundDetails(d: FundDetails, { question = '' } = {}) {
     /(?:истори|динамик)[\s\S]{0,40}(?:рейтинг|зв[её]зд)|(?:рейтинг|зв[её]зд)[\s\S]{0,40}(?:истори|динамик)/iu.test(
       question,
     );
-  const topics = {
-    holdings: /состав|внутри\s+фонд|вложен[а-яё]*\s+фонд|во\s+что\s+(?:влож|инвестир)/iu.test(question),
-    costs: /расход|комисси|надбав|скидк|услови[яй]\s+(?:вход|выход)|(?:вход|выход)[аи]?\s+из\s+фонд|выйд/iu.test(
-      question,
-    ),
-    payout: /выплат/iu.test(question),
-    risk: /риск|просад|убыт|волатильност/iu.test(question),
-    rating: /рейтинг|зв[её]зд/iu.test(question),
-    returns: /доходност|прошл[а-яё]*\s+результат/iu.test(question),
-  };
+  const topics = Object.fromEntries(subjects.map((key) => [key, true]));
   if (Object.values(topics).some(Boolean) && !showPrices && !showFlows && !showRatings) {
     const focused = [d.name];
     if (topics.holdings && /золот/iu.test(question)) {

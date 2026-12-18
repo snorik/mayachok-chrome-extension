@@ -1,3 +1,4 @@
+import { expenseReport } from '../tools/expenses-tool';
 import { candidateQuestion } from '../dialogue/choice';
 import { reviewSearch } from './review-search';
 import { Agent } from './agent';
@@ -100,13 +101,31 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     transient = true;
     nextLinks.push(...details.flatMap(fundSectionLinks));
     if (details.length === 1) {
-      const description = /^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(original)
-        ? describeSimpleFundDetails(details[0])
-        : describeFundDetails(details[0], { question: original });
+      const description =
+        turn.kind === 'inspect'
+          ? turn.simple
+            ? describeSimpleFundDetails(details[0], turn.frame.topics)
+            : describeFundDetails(details[0], { question: original, subjects: turn.frame.topics })
+          : /^\s*объясни(?:те)?\s+этот\s+фонд(?:\s+простыми\s+словами)?\s*[.!?]*\s*$/iu.test(original)
+            ? describeSimpleFundDetails(details[0])
+            : describeFundDetails(details[0], {
+                question: original,
+                subjects: turn.kind === 'fundChoice' ? turn.frame?.topics : undefined,
+              });
       fundDescriptions.push(description);
       return description;
     }
     setWork(describeTool(overlap ? 'compare_fund_holdings' : 'compare_named_funds'));
+    if (turn.kind === 'inspect' && !overlap && turn.frame.topics.length) {
+      if (turn.frame.topics.length === 1 && turn.frame.topics[0] === 'costs') return expenseReport(details);
+      const descriptions = details.map((d) =>
+        turn.simple
+          ? describeSimpleFundDetails(d, turn.frame.topics)
+          : describeFundDetails(d, { question: original, subjects: turn.frame.topics }),
+      );
+      fundDescriptions.push(...descriptions);
+      return descriptions.join('\n\n');
+    }
     const report = comparisonReport(details, overlap ? 'overlap' : 'compare', previous.settings ?? {});
     fundDescriptions.push(...report.cards);
     return report.body;
@@ -153,25 +172,34 @@ export async function executeTurn(context: QuestionContext, task: import('./task
   const previousMessage = previousTurns.at(-1);
   let offerExamples = false;
   const listIds = kind === 'list' ? previous.list.map((f) => f.id).filter((id) => !rejected.has(id)) : null;
-  if (turn.kind === 'fundChoice') {
+  if (turn.kind === 'fundChoice' || turn.kind === 'inspect') {
     transient = true;
-    if (!turn.fund) {
+    if (turn.kind === 'fundChoice' && !turn.fund) {
       nextSuggestions = previous.list;
       detailsQuestion = turn.question;
       answer = pending = candidateQuestion(nextSuggestions);
     } else {
-      const selected = turn.fund;
+      const refs = turn.kind === 'inspect' ? turn.funds : turn.fund ? [turn.fund] : [];
       setWork(describeTool('get_funds'));
-      const current = (await agent.evidence.readCatalog()).find(
-        (f) =>
-          f.id === selected.id &&
-          f.url === selected.url &&
-          f.isin === selected.isin &&
-          f.ticker === selected.ticker &&
-          f.name === selected.name,
+      const catalog = await agent.evidence.readCatalog();
+      const current = refs.flatMap((ref) =>
+        catalog.filter(
+          (f) =>
+            f.id === ref.id &&
+            f.url === ref.url &&
+            f.isin === ref.isin &&
+            f.ticker === ref.ticker &&
+            f.name === ref.name,
+        ),
       );
-      if (!current) answer = 'Сведения о выбранном фонде изменились. Уточните название или тикер в новом запросе.';
-      else answer = await inspect([current], false, turn.question);
+      if (!refs.length || current.length !== refs.length || new Set(current.map((f) => f.id)).size !== refs.length)
+        answer = 'Сведения о выбранном фонде изменились или его больше нет в каталоге. Уточните название или тикер.';
+      else
+        answer = await inspect(
+          current,
+          turn.kind === 'inspect' && turn.frame.operation === 'overlap',
+          turn.kind === 'fundChoice' ? turn.question : question,
+        );
     }
   } else if (turn.kind === 'chat' || turn.kind === 'units') {
     answer = turn.answer;
@@ -573,7 +601,9 @@ export async function executeTurn(context: QuestionContext, task: import('./task
         : 'chat';
   dialogue = finishDialogue(previous, advance(previous, action, nextSuggestions, excludedIds, pending, objects), {
     turn,
-    work: task?.work,
+    question,
+    detailsQuestion,
+    work: task.work,
     settings: task?.settings,
     field,
     awaiting,
@@ -582,10 +612,7 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     displayed: nextSuggestions.length > 0,
     requestedCount,
   });
-  if (detailsQuestion) {
-    dialogue.detailsQuestion = detailsQuestion;
-    persistentContent = candidateQuestion(dialogue.list, false);
-  }
+  if (detailsQuestion) persistentContent = candidateQuestion(dialogue.list, false);
   suggestionFunds = dialogue.list;
   const reply = {
     role: 'assistant' as const,

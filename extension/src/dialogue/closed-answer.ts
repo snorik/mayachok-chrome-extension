@@ -38,6 +38,13 @@ export function closedAnswer(
   // Ответ на один закрытый вопрос не меняет остальные параметры,
   // даже если модель повторила историю или перепутала тип действия.
   const key = input.replace(/[.!]+$/u, '').trim();
+  // Валюта убытка уточняет денежный предел. Явно названный процент
+  // заменяет весь предел, в том числе при исправлении предыдущего ответа.
+  const corrected = lossPercentage(key, awaiting);
+  if (corrected) {
+    set({ risk_loss_percent: [...numericEvidence(corrected, 'percent')][0] }, 'допустимое снижение', corrected);
+    return selection();
+  }
   const percentages = numericEvidence(key, 'percent');
   if (
     awaiting === 'risk' &&
@@ -49,10 +56,6 @@ export function closedAnswer(
     !/[?]|доходност|расход|ставк|комисси|гарант|не более|предел/u.test(key)
   ) {
     set({ risk_loss_percent: [...percentages][0] }, 'допустимое снижение', key);
-    return selection();
-  }
-  if (awaiting === 'risk' && /^\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)$/u.test(key)) {
-    set({ risk_loss_percent: [...numericEvidence(key, 'percent')][0] }, 'допустимое снижение', key);
     return selection();
   }
   if (
@@ -103,6 +106,22 @@ export function closedAnswer(
       delete quantity.values.currency;
     }
     return selection();
+  }
+  return undefined;
+}
+
+export function lossPercentage(key: string, awaiting: Field | null) {
+  const corrected = key
+    .replace(/^(?:(?:ой|нет|простите|извините)[, ]+)+/u, '')
+    .replace(
+      /^(?:я )?(?:имела? в виду|точнее|вернее|поправка|ошиб(?:ся|лась)|не (?:деньги|сумма|рубли|\d+(?:[.,]\d+)?\s*%?),? а)[, :]+/u,
+      '',
+    );
+  if (
+    (awaiting === 'risk' || awaiting === 'risk_loss_currency') &&
+    /^\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)$/u.test(corrected)
+  ) {
+    return corrected;
   }
   return undefined;
 }

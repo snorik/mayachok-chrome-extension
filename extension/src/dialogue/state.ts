@@ -1,7 +1,6 @@
+import { topicsOf, restoreFrame, type AnswerFrame } from './subject';
 import { restoreWorkspace, type Settings, type Work } from './workspace';
 import {
-  nextField,
-  questions,
   isField,
   legacyField,
   type Field,
@@ -56,6 +55,10 @@ function restoreSources(value: unknown, fields: unknown): Sources | undefined {
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 export interface Dialogue {
+  frame?: AnswerFrame;
+  previousFocus?: FundReference;
+  previousList?: FundReference[];
+  compared?: FundReference[];
   settings?: Settings;
   work?: Work;
   sources?: Sources;
@@ -111,7 +114,16 @@ export function restoreDialogue(value: unknown): Dialogue {
   const keepProposal = (pending || value.suspended === true) && isProposal(value.proposal);
   const sources = restoreSources(value.sources, value.preferences);
   const pendingSources = restoreSources(value.pendingSources, value.proposal);
+  const frame = restoreFrame(value.frame);
+  const refs = (v: unknown) =>
+    Array.isArray(v) && v.every(isFundReference) && ids(v.map((f) => f.id)) ? v.map(reference) : undefined;
+  const previousList = refs(value.previousList);
+  const compared = refs(value.compared);
   return {
+    ...(frame ? { frame } : {}),
+    ...(previousList?.length ? { previousList } : {}),
+    ...(compared && [2, 3].includes(compared.length) ? { compared } : {}),
+    ...(isFundReference(value.previousFocus) ? { previousFocus: reference(value.previousFocus) } : {}),
     ...restoreWorkspace(value),
     ...(sources ? { sources } : {}),
     ...(isField(value.awaiting) && value.repeatedField === true ? { repeatedField: true } : {}),
@@ -163,7 +175,24 @@ export function advance(
     type === 'exclude' || (shown.length > 0 && !(['details', 'calculate'].includes(type) && previous.list.length));
   const list = update ? shown.map(reference) : previous.list;
   const focus = shown.length === 1 && type !== 'exclude' ? reference(shown[0]) : update ? null : previous.focus;
-  return { version: 1, list, focus, excluded, last: { type, ids: type === 'exclude' ? removed : objects }, pending };
+  const previousFocus = previous.focus && previous.focus.id !== focus?.id ? previous.focus : previous.previousFocus;
+  const previousList =
+    update && previous.list.length && previous.list.map((f) => f.id).join() !== list.map((f) => f.id).join()
+      ? previous.list
+      : previous.previousList;
+  const compared =
+    type === 'compare' || type === 'overlap' ? shown.map(reference) : update ? undefined : previous.compared;
+  return {
+    ...(previousFocus && !excluded.includes(previousFocus.id) ? { previousFocus } : {}),
+    ...(previousList ? { previousList } : {}),
+    ...(compared?.length ? { compared } : {}),
+    version: 1,
+    list,
+    focus,
+    excluded,
+    last: { type, ids: type === 'exclude' ? removed : objects },
+    pending,
+  };
 }
 
 export const historyKeys = [
@@ -185,6 +214,8 @@ export function finishDialogue(
   next: Dialogue,
   step: {
     turn: import('./turn').Turn;
+    question?: string;
+    detailsQuestion?: string;
     work?: Work;
     settings?: Settings;
     profile?: import('./profile-reducer').ProfileState;
@@ -197,12 +228,29 @@ export function finishDialogue(
 ): Dialogue {
   const { turn, field, awaiting, selection, displayed, requestedCount, profile } = step;
   const result = { ...next, awaiting: field };
+  if (step.detailsQuestion) {
+    result.detailsQuestion = step.detailsQuestion;
+    result.frame =
+      turn.kind === 'fundChoice' && turn.frame
+        ? turn.frame
+        : { operation: 'details', topics: topicsOf(step.detailsQuestion) };
+  }
+  const action = next.last?.type;
+  if (displayed && (action === 'details' || action === 'compare' || action === 'overlap')) {
+    result.frame =
+      turn.kind === 'inspect' || (turn.kind === 'fundChoice' && turn.frame)
+        ? turn.frame
+        : { operation: action, topics: topicsOf(turn.kind === 'fundChoice' ? turn.question : (step.question ?? '')) };
+  }
   const work = step.work ?? previous.work;
   const settings = step.settings ?? previous.settings;
   if (work && Object.keys(work).length) result.work = work;
   if (settings && Object.keys(settings).length) result.settings = settings;
   const sideTask =
-    turn.kind === 'examples' || (turn.kind === 'route' && work?.active === 'research' && !profile && !next.pending);
+    turn.kind === 'examples' ||
+    turn.kind === 'inspect' ||
+    turn.kind === 'fundChoice' ||
+    (turn.kind === 'route' && work?.active === 'research' && !profile);
   const continuing =
     !selection &&
     previous.intent === 'selection' &&
@@ -245,11 +293,4 @@ export function finishDialogue(
     result.requestedCount = previous.requestedCount;
   }
   return result;
-}
-
-export function recoverQuestion(previous: Dialogue, preferences: Preferences): Dialogue {
-  if (previous.proposal && !previous.suspended) return previous;
-  const awaiting = nextField(preferences);
-  if (!awaiting) return previous;
-  return { ...previous, awaiting, pending: questions[awaiting], intent: 'selection', unitValue: undefined };
 }

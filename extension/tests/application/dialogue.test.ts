@@ -189,7 +189,9 @@ test('Панель передаёт ограниченную схему лока
       {
         finish_reason: 'stop',
         message: {
-          content: JSON.stringify({ actions: [{ action: 'details', target: 'third', evidence: 'Риски третьего' }] }),
+          content: JSON.stringify({
+            actions: [{ action: 'details', target: 'third', evidence: 'Разбери третий вариант из списка' }],
+          }),
         },
       },
     ],
@@ -198,7 +200,7 @@ test('Панель передаёт ограниченную схему лока
   c.generator.mockImplementationOnce((messages, options) =>
     generatePanelCall({ chat: { completions: { create } } }, messages, options),
   );
-  expect(await c.ask('Риски третьего?')).toContain('Вега');
+  expect(await c.ask('Разбери третий вариант из списка')).toContain('Вега');
   expect(create).toHaveBeenCalledTimes(1);
   expect(JSON.parse(create.mock.calls[0][0].response_format.schema).properties.actions.items.required).toEqual([
     'action',

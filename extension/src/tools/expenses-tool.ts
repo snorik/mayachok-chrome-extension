@@ -76,3 +76,35 @@ export function calculateExpensesCall(params: Record<string, unknown>, question:
       : `${label}: ${fmt(item.ratePercent)}% от ${fmt(item.base)} ${unit} = ${fmt(item.result)} ${unit}`;
   return `${row('Надбавка при входе', result.entry)}; ${row('Скидка при выходе', result.exit)}. ${result.total === null ? 'Общая сумма неизвестна, пока не уточнены обе операции.' : `Вместе: ${fmt(result.total)} ${unit}.`} Источник ставок и баз — пользователь; даты, канал покупки и срок владения не проверены. ${result.method} ${result.limitation} Округление — до копеек. Не является инвестиционной рекомендацией`;
 }
+
+// Сравниваем только один показатель на общую дату. Неизвестное значение не равно нулю.
+export function expenseReport(cards: import('../browser/fund-details').FundDetails[]) {
+  const rows = cards.map(({ name, url, actualFeePercent: { value, asOf } }) => ({ name, url, value, asOf }));
+  const values = rows.flatMap((r) => (r.value != null && Number.isFinite(r.value) ? [r.value] : []));
+  const aligned = values.length === rows.length && rows.every((r) => r.asOf && r.asOf === rows[0].asOf);
+  const min = Math.min(...values);
+  const summary = !aligned
+    ? 'Нельзя сопоставить фактические расходы на одну дату.'
+    : min === Math.max(...values)
+      ? 'Фактические расходы одинаковы.'
+      : 'Минимальные фактические расходы у ' +
+        rows
+          .filter((r) => r.value === min)
+          .map((r) => r.name)
+          .join(', ') +
+        '.';
+  return [
+    summary,
+    ...rows.map((r) =>
+      [
+        r.name,
+        r.value == null
+          ? 'Расходы неизвестны'
+          : r.value.toLocaleString('ru-RU', { maximumFractionDigits: 20 }) + '% в год',
+        'на ' + (r.asOf || 'неизвестную дату'),
+        r.url,
+      ].join(' '),
+    ),
+    'При покупке и продаже возможны дополнительные расходы. Не является инвестиционной рекомендацией',
+  ].join('\n\n');
+}

@@ -1,3 +1,4 @@
+import { lossPercentage } from '../dialogue/closed-answer';
 import type { QuestionContext } from './context';
 
 // Явные команды навигации и одно числовое поле открытого калькулятора.
@@ -5,6 +6,20 @@ import type { QuestionContext } from './context';
 export function command(c: QuestionContext) {
   const input = c.question.trim().toLowerCase();
   if (/^(?:вернись|верн[её]мся|назад) к подбору[.!]?$/u.test(input)) return { intent: 'selection', reply: 'resume' };
+  const d = c.dialogue;
+  if (/^(?:напомни|повтори|покажи) (?:мои )?(?:условия|параметры|профиль)[.!?]?$/u.test(input))
+    return { intent: 'summary', reply: 'message' };
+  if (
+    d?.work?.active === 'selection' &&
+    !d.proposal &&
+    (d.awaiting === 'risk' || d.awaiting === 'horizon') &&
+    /^\d+(?:[.,]\d+)?$/u.test(input)
+  )
+    return { intent: 'selection', reply: 'message' };
+  if (d?.proposal && !d.suspended && /^(?:да|нет|верно|подтверждаю)[.!]?$/u.test(input))
+    return { intent: 'selection', reply: 'message' };
+  if (d?.work?.active !== 'savings' && d?.awaiting && lossPercentage(input.replace(/[.!]+$/u, '').trim(), d.awaiting))
+    return { intent: 'selection', reply: 'message' };
   if (!c.dialogue?.work?.savings) return;
   if (/^(?:вернись|верн[её]мся|назад) к расч[её]ту[.!]?$/u.test(input))
     return { intent: 'selection', reply: 'savings' };

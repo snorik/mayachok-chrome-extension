@@ -8,11 +8,17 @@ import {
 } from './preferences';
 
 export type Turn =
+  | import('./subject').ReadTurn
   | { kind: 'chat'; answer: string; intro?: boolean; compareCount?: 2 | 3 }
   | ({ kind: 'examples' } & import('../application/research-agent').Research)
   | { kind: 'units'; field: 'risk' | 'horizon'; value: number; answer: string }
   | { kind: 'selection'; count?: number; ask?: { field: Field | null; answer: string; retry?: boolean } }
-  | { kind: 'fundChoice'; fund?: import('../domain/fund').FundReference; question: string }
+  | {
+      kind: 'fundChoice';
+      frame?: import('./subject').AnswerFrame;
+      fund?: import('../domain/fund').FundReference;
+      question: string;
+    }
   | { kind: 'route' };
 
 export function profileReply(

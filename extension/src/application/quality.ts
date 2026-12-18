@@ -7,6 +7,15 @@ export function finalize(c: QuestionContext, result: Result, decision?: TaskDeci
   const dialogue = { ...result.dialogue };
   const { reply } = result;
   result.dialogue = dialogue;
+  if (decision?.turn.kind === 'inspect' && reply.funds.length) {
+    const { frame, funds } = decision.turn;
+    if (
+      dialogue.last?.type !== frame.operation ||
+      funds.length !== reply.funds.length ||
+      funds.some((f, i) => f.id !== reply.funds[i].id || !reply.links.includes(f.url))
+    )
+      throw Error('Не удалось проверить результат исследования фондов.');
+  }
   if (decision?.turn.kind === 'examples') {
     const { operation, count } = decision.turn;
     if (

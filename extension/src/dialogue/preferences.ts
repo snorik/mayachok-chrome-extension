@@ -257,6 +257,19 @@ export function currencyEvidence(input: string) {
   return Object.keys(currencyWords).filter((key) => key !== 'OTHER' && currencyWords[key].test(text));
 }
 
+const explicitGoal: Record<string, RegExp> = {
+  preserve: /сохран|сбереч|сбережени|не\s+потерять\s+(?:деньг|капитал)/iu,
+  income:
+    /(?:хочу|нужен|нужна|нужны|цель|получать|получение)[\s\S]{0,40}(?:доход|выплат|поступлен)|(?:доход|выплат)[\s\S]{0,30}(?:нужен|нужна|нужны|получать)/iu,
+  growth:
+    /^(?:я\s+)?хочу\s+(?:много|больше)\s+денег[.!\s]*$|(?:хочу|нужен|нужна|цель|стремлюсь)[\s\S]{0,40}(?:рост|растить|выраст|увелич|приумнож)|(?:растить|приумножить)\s+(?:капитал|деньг)/iu,
+  explore: /изуч|разобрат|познаком|узнать|ознаком/iu,
+};
+
+export function hasGoalEvidence(goal: string, text: string) {
+  return Object.hasOwn(explicitGoal, goal) && explicitGoal[goal].test(text);
+}
+
 export function checkPreferenceEvidence(
   patch: PreferencePatch,
   text: string,
@@ -265,7 +278,8 @@ export function checkPreferenceEvidence(
 ) {
   text = normalizeMoneyUnit(text);
   const lossReply =
-    awaiting === 'risk' && /^\d[\d ]*(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?|руб(?:лей|ля|ль)?|₽)$/iu.test(text.trim());
+    (awaiting === 'risk' || (awaiting === 'risk_loss_currency' && previous.risk_loss_amount != null)) &&
+    /^\d[\d ]*(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?|руб(?:лей|ля|ль)?|₽)$/iu.test(text.trim());
   // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
   const horizonRange = readHorizonRange(text);
   if (Object.hasOwn(patch, 'horizon_min_months')) throw new Error('Границы срока должны подтверждаться сообщением.');
@@ -299,15 +313,7 @@ export function checkPreferenceEvidence(
     !explicitGroups[patch.group].test(text)
   )
     throw new Error('Уточните явно названную группу: её нельзя выбирать только из суммы или процента риска.');
-  const explicitGoal: Record<string, RegExp> = {
-    preserve: /сохран|сбереч|сбережени|не\s+потерять\s+(?:деньг|капитал)/iu,
-    income:
-      /(?:хочу|нужен|нужна|нужны|цель|получать|получение)[\s\S]{0,40}(?:доход|выплат|поступлен)|(?:доход|выплат)[\s\S]{0,30}(?:нужен|нужна|нужны|получать)/iu,
-    growth:
-      /^(?:я\s+)?хочу\s+(?:много|больше)\s+денег[.!\s]*$|(?:хочу|нужен|нужна|цель|стремлюсь)[\s\S]{0,40}(?:рост|растить|выраст|увелич|приумнож)|(?:растить|приумножить)\s+(?:капитал|деньг)/iu,
-    explore: /изуч|разобрат|познаком|узнать|ознаком/iu,
-  };
-  if (patch.goal && patch.goal !== previous.goal && !explicitGoal[patch.goal]?.test(text))
+  if (patch.goal && patch.goal !== previous.goal && !hasGoalEvidence(patch.goal, text))
     throw new Error('Уточните цель: её нельзя определять только по сумме или сроку.');
   const explicitLiquidity: Record<string, RegExp> = {
     anytime:

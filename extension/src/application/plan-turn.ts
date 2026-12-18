@@ -1,3 +1,4 @@
+import { refersToFund } from '../dialogue/choice';
 import { reduceProfile, type ProfileState } from '../dialogue/profile-reducer';
 import { tools } from '../tools/registry';
 import { questions, type Field } from '../dialogue/preferences';
@@ -60,11 +61,7 @@ export async function planTurn(
 
   let pageFund: Fund | null = null;
   const activeFundId = fundIdFromUrl(siteUrl);
-  if (
-    activeFundId &&
-    (/(?<![а-яё])(?:этот|этого|этому|этом|эта|эту|него|нему|ней|нём|нем)(?![а-яё])/iu.test(question) ||
-      /истори|в\s+прошлом|раньше\s+менял/iu.test(question))
-  ) {
+  if (activeFundId && (refersToFund(question) || /истори|в\s+прошлом|раньше\s+менял/iu.test(question))) {
     setWork(describeTool('get_funds'));
     const catalog = await agent.evidence.readCatalog();
     pageFund = catalog.find((f) => f.id === activeFundId) || null;

@@ -317,9 +317,9 @@ test('Весь диалог с исправлениями, перезапуск�
   expect(risk.preferences).toMatchObject({ risk: 'accept', risk_loss_percent: 5 });
   expect(risk.dialogue.awaiting).toBe('liquidity');
   expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'interpret_turn')).toHaveLength(
-    13,
+    12,
   );
-  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(13);
+  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(12);
 });
 
 test('Срок до цели и короткая цель после перефразирования', async () => {

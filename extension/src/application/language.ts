@@ -139,6 +139,11 @@ export async function interpret(c: QuestionContext) {
   return { raw, local: !!local };
 }
 export async function render(c: QuestionContext, plan: TaskDecision, result: Result, local: boolean) {
+  if (
+    plan.turn.kind === 'units' ||
+    (result.reply.transient && (result.reply.fundDescriptions.length || result.dialogue.detailsQuestion))
+  )
+    return;
   if (['proposal', 'retry', 'compare', 'open_horizon', 'task'].includes(plan.intent)) return;
   // Перефразирование может подменить валюту будущих трат валютой активов фонда.
   const currencyQuestion = result.dialogue.awaiting === 'currency' && result.reply.asked === result.reply.content;

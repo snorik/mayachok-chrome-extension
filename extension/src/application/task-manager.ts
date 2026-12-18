@@ -1,6 +1,8 @@
-import { unitQuestion } from '../dialogue/choice';
+import { explicitGoal } from '../dialogue/profile-events';
+import { resolveSubject } from '../dialogue/subject';
+import { resolveChoice, unitQuestion } from '../dialogue/choice';
 import type { QuestionContext } from './context';
-import { decodeMeaning, type Objective } from '../dialogue/contract';
+import { decodeMeaning, type Meaning, type Objective } from '../dialogue/contract';
 import { savingsTask } from '../dialogue/savings-task';
 import { GROUPS } from '../domain/groups';
 import { numericEvidence, missingFields } from '../dialogue/preferences';
@@ -11,12 +13,47 @@ import { reduceProfile } from '../dialogue/profile-reducer';
 import { selectionPolicy } from '../dialogue/policy';
 
 export type TaskDecision = Decision & { objective?: Objective; settings?: Settings; work?: Work };
+export function contextTask(c: QuestionContext, meaning?: Meaning): TaskDecision | undefined {
+  const d = c.dialogue;
+  if (!d) return;
+  const choice = resolveChoice(d, c.question);
+  if (choice?.kind === 'unitChoice') return chooseTask({ intent: 'selection', reply: 'unit', unit: choice.unit }, c);
+  const q = c.question.toLowerCase();
+  const question = /[?]|(?:^|\s)(?:можно|бывает|возможно|разве|как|почему|есть ли)\s/u.test(q);
+  if (
+    question &&
+    !/[a-z]|у него|этого фонда|у них|какие риски/iu.test(q) &&
+    (/без (?:всякого |какого-либо )?(?:риск|потер|убыт)|нулев.{0,8}риск|исключить риск|нет риска|гаранти.{0,18}(?:возврат|сохран)|не рисковать/u.test(
+      q,
+    ) ||
+      (meaning?.reply === 'risk_question' && /риск|потер|убыт/u.test(q)))
+  ) {
+    const answer =
+      'У фонда нет гарантии сохранности вложений. Цена пая может снизиться, даже если раньше она почти не менялась. Страхование банковских вкладов на паи не распространяется.' +
+      (d.awaiting === 'risk'
+        ? ' Если снижение неприемлемо, так и скажите. Можно также назвать допустимый процент или пока пропустить вопрос.'
+        : '');
+    return { intent: 'task', preferences: c.preferences, turn: { kind: 'chat', answer } };
+  }
+  const turn = choice ?? resolveSubject(d, c.question, meaning);
+  if (!turn) return;
+  return {
+    intent: 'task',
+    preferences: c.preferences,
+    turn,
+    work: turn.kind === 'inspect' || turn.kind === 'fundChoice' ? { ...d.work, active: 'research' } : d.work,
+  };
+}
 export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
   const input = c.question.trim().toLowerCase();
   const old = c.dialogue;
   const settings = { ...old?.settings },
     work = { ...old?.work };
   const data = decodeMeaning(raw);
+  if (['simplify', 'holdings', 'risk_question'].includes(String(data.reply))) {
+    const contextual = contextTask(c, data);
+    if (contextual) return contextual;
+  }
   const respond = (answer: string): TaskDecision => ({
     settings,
     work,
@@ -147,6 +184,20 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     };
   }
 
+  // Личный запрос с явной целью и суммой может заканчиваться вопросом
+  // о примерах. Не теряем условия из-за выбранного моделью списка.
+  if (
+    data.objective === 'list' &&
+    explicitGoal(input) &&
+    (/у меня|мои деньги/u.test(input) || data.amount != null) &&
+    !/сравн|[a-z]{3,}/u.test(input)
+  ) {
+    return {
+      ...resolveMeaning({ ...data, intent: 'selection', reply: 'message' }, c),
+      settings,
+      work: { ...work, active: 'selection' },
+    };
+  }
   // Явный запрос данных не должен начать или продолжить анкету.
   if (
     data.objective &&

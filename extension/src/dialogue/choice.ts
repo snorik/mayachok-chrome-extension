@@ -22,13 +22,16 @@ export function candidateQuestion(funds: FundReference[], links = true) {
       .join('\n\n')
   );
 }
+export function refersToFund(question: string) {
+  return /(?<![а-яё])(?:он|его|него|нему|ней|нём|нем|этот|этого|этому|этом|эта|эту|тот)(?![а-яё])/iu.test(question);
+}
 const normalize = (s: string) => s.replace(/№/gu, 'номер ').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
 const ordinals = ['перв', 'втор', 'трет', 'четверт', 'пят', 'шест', 'седьм', 'восьм', 'девят', 'десят'];
-function position(key: string, count: number, numbered: boolean) {
+export function position(key: string, count: number, numbered: boolean) {
   const word = key.replace(/^(?:я )?(?:выбираю|давайте|возьмем) /u, '').replace(/ (?:вариант|фонд)$/u, '');
-  if (/^последн(?:ий|яя|ее|его)$/u.test(word)) return count - 1;
+  if (/^последн(?:ий|яя|ее|его|ем|ему)$/u.test(word)) return count - 1;
   const ordinal = ordinals.findIndex((stem) =>
-    new RegExp('^' + stem + '(?:ый|ой|ий|ое|ее|ая|ого|его|ья|ье)$', 'u').test(word),
+    new RegExp('^' + stem + '(?:ый|ой|ий|ое|ее|ая|ого|его|ым|им|ьим|ому|ему|ом|ем|ьего|ьем|ья|ье)$', 'u').test(word),
   );
   if (ordinal >= 0) return ordinal;
   if ((numbered && /^\d+$/u.test(word)) || /^(?:(?:вариант|номер|фонд)\s*\d+|\d+-(?:й|ый|ой|е|ое))$/u.test(word))
@@ -58,7 +61,7 @@ export function resolveChoice(d: Dialogue | undefined, input: string) {
       : index == null
         ? undefined
         : d.list[index];
-    return { kind: 'fundChoice' as const, fund, question: d.detailsQuestion };
+    return { kind: 'fundChoice' as const, fund, question: d.detailsQuestion, frame: d.frame };
   }
   const field = d.awaiting;
   if (d.unitValue == null || (field !== 'risk' && field !== 'horizon') || d.work?.paused || d.proposal) return;

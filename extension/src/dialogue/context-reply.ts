@@ -13,6 +13,9 @@ const choice = (...values: string[]): Schema => ({ type: 'string', enum: values 
 export const replyFields = {
   reply: choice(
     'message',
+    'simplify',
+    'holdings',
+    'risk_question',
     'accept',
     'decline',
     'quantity',
