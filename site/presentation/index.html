@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Маячок · Выступление</title>
+    <link rel="icon" href="../logo.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="story.js"></script>
+    <script defer src="deck.js"></script>
+  </head>
+  <body class="show">
+    <div id="stage">
+      <header>
+        <a class="brand" href="../index.html"><img src="../logo.png" alt="" />Маячок</a>
+        <span id="chapter"></span><a href="../architecture/index.html">Разбор ↗</a>
+      </header>
+      <main aria-live="polite"></main>
+      <footer>
+        <button id="back" aria-label="Назад">←</button><span id="counter"></span>
+        <nav aria-label="Слайды"></nav>
+        <button id="notes" title="Заметки и таймер (N)">Заметки</button>
+        <button id="full" aria-label="На весь экран" title="На весь экран (F)">⛶</button>
+        <button id="next" aria-label="Далее">→</button>
+      </footer>
+    </div>
+    <aside hidden>
+      <button id="close" aria-label="Закрыть">×</button><time></time>
+      <button id="reset">Сначала</button>
+      <p></p>
+      <small>Заметки видны на этом экране · N</small>
+    </aside>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art" viewBox="0 0 560 535" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#81b7bb"/><stop offset="1" stop-color="#f8e6c6"/></linearGradient>
+<linearGradient id="light"><stop stop-color="#fff3bc" stop-opacity=".12"/><stop offset="1" stop-color="#fffbce"/></linearGradient>
+<pattern id="sea" width="93" height="28" patternUnits="userSpaceOnUse"><path d="M0 5h37m9 0h8M17 18h59" stroke="#f1eed1" opacity=".48" stroke-width="2"/></pattern>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs>
+<path fill="url(#sky)" d="M0 0H560V360H0Z"/><circle fill="#fff1c5" cx="157" cy="235" r="75"/>
+<path fill="#659398" d="M0 281 75 304 123 299 224 331H0M300 332l155-48 59 3 46-20v65"/>
+<path fill="#30777b" d="M0 329h560v206H0z"/><path fill="url(#sea)" d="M0 330h560v206H0z"/>
+<path fill="url(#light)" d="M345 145 0 85v147l345-76z"/>
+<g fill="none" stroke="#183c42" stroke-width="3" stroke-linecap="round"><path d="M134 147q11-3 18 5 1-10 15-14m37 43q10-2 16 6 3-10 14-12m-128 24q9-2 14 4 2-8 12-10"/></g>
+<path fill="#fdf1d9" d="M304 377 332 174h45l31 203z"/><path fill="#c13e2d" d="M325 224l56-23 7 45-70 28zm-14 97 83-34 7 45-96 39z"/>
+<path fill="#173844" opacity=".24" d="M354 174h23l31 203h-38z"/>
+<g fill="#18383e"><path d="M318 171h74l-10 13h-55zM328 135l27-23 28 23zM333 134h44v30h-44z"/><path d="M350 356v-21q6-10 12 0v21zm-4-60v-16h8v16zm0-76v-16h8v16z"/><path stroke="#18383e" stroke-width="3" fill="none" d="M355 112V98m-38 75v-13h75v13m-66 0v-13m57 13v-13"/></g>
+<path fill="#ffdb83" d="M337 138h10v20h-10zm13 0h10v20h-10zm13 0h10v20h-10z"/>
+<path fill="#f7e4c4" d="M409 362v-45l33-24 33 24v45z"/><path fill="#aa3b2c" d="M398 321l44-33 44 33z"/><path fill="#20454a" d="M433 360v-31h16v31z"/>
+<path fill="#426865" d="M560 349 463 354 387 344 280 363 238 397 179 415 153 446H560Z"/>
+<path fill="#1b4247" d="M560 375 468 389 398 366 343 391 288 388 235 427 186 432 120 472 0 489v46h560Z"/>
+<path fill="#102f36" d="M560 417 443 403 353 456 264 441 158 504 0 515v20h560Z"/>
+<path stroke="#faf2d8" stroke-width="4" fill="none" d="M0 480l109-15 69-41 47-4m-114-64h93m-138 33h67m0-14h44m-108 37h39"/>
+<path filter="url(#grain)" opacity=".15" d="M0 0h560v535H0z"/>
+</svg>

@@ -85,6 +85,8 @@
 /site/*
 !/site/index.html
 !/site/logo.png
+!/site/presentation/
+!/site/architecture/
 
 !/extension/src/
 !/extension/tests/
