@@ -22,41 +22,26 @@ function greeting() {
 }
 
 function prepareModel(context: ReturnType<typeof greeting>) {
-  const changes: Record<string, string[][]> = {
-    'у меня есть 10 000 руб, куда вложить?': [
-      ['amount', '10 000 руб'],
-      ['RUB', 'руб'],
-    ],
-    'хочу получать выплаты': [['payouts', 'выплаты']],
-    'через 5 лет': [['months', '5 лет']],
-    'у меня есть 10к руб': [
-      ['amount', '10к'],
-      ['RUB', 'руб'],
-    ],
-    'у меня есть 900 000 руб': [
-      ['amount', '900 000'],
-      ['RUB', 'руб'],
-    ],
-    '900 000 руб': [
-      ['amount', '900 000 руб'],
-      ['RUB', 'руб'],
-    ],
-    'хочу много денег': [['growth', 'много денег']],
-    'что купить?': [],
-    'хочу потратить 100к куда их вложить?': [['amount', '100к']],
-    'дай топ 2 фонда для меня': [['count', '2']],
-    '3 года': [['months', '3 года']],
-    растить: [['growth', 'растить']],
-    '5': [],
-    процентов: [],
-    лет: [],
-    '100к руб': [
-      ['amount', '100к'],
-      ['RUB', 'руб'],
-    ],
-    '5%': [['loss_percent', '5%']],
-    '150%': [['loss_percent', '150%']],
-    'могу отложить': [['flexible', 'могу отложить']],
+  const changes: Record<string, Record<string, unknown>> = {
+    'у меня есть 10 000 руб, куда вложить?': { amount: 10000, currency: 'RUB' },
+    'хочу получать выплаты': { goal: 'income' },
+    'через 5 лет': { horizon_months: 60 },
+    'у меня есть 10к руб': { amount: 10000, currency: 'RUB' },
+    'у меня есть 900 000 руб': { amount: 900000, currency: 'RUB' },
+    '900 000 руб': { amount: 900000, currency: 'RUB' },
+    'хочу много денег': { goal: 'growth' },
+    'что купить?': {},
+    'хочу потратить 100к куда их вложить?': { amount: 100000 },
+    'дай топ 2 фонда для меня': { count: 2 },
+    '3 года': { horizon_months: 36 },
+    растить: { goal: 'growth' },
+    '5': {},
+    процентов: {},
+    лет: {},
+    '100к руб': { amount: 100000, currency: 'RUB' },
+    '5%': { risk_loss_percent: 5 },
+    '150%': { risk_loss_percent: 150 },
+    'могу отложить': { liquidity: 'flexible' },
   };
   context.generator.mockImplementation(async (prompt, options) => {
     const name = options.tools?.[0]?.function.name;
@@ -66,7 +51,7 @@ function prepareModel(context: ReturnType<typeof greeting>) {
       const tags = changes[message];
       return output({
         intent: tags ? 'selection' : ['привет', 'что это такое?'].includes(message) ? 'intro' : 'tools',
-        changes: (tags ?? []).map(([tag, quote]) => ({ tag, quote })),
+        ...tags,
       });
     }
     const { serializeCall } = await import('../../src/llm/panel-adapter');
@@ -76,7 +61,7 @@ function prepareModel(context: ReturnType<typeof greeting>) {
 test('Приветствие знакомит с помощником локально и оставляет историю вызывающему коду', async () => {
   const context = greeting();
   context.generator
-    .mockResolvedValueOnce(output({ intent: 'intro', changes: [] }))
+    .mockResolvedValueOnce(output({ intent: 'intro' }))
     .mockResolvedValueOnce(output({ text: 'Добрый день! Я Маячок.' }));
   const result = await answerQuestion(context);
   expect(context.generator.mock.calls.map(([, o]) => o.tools[0].function.name)).toEqual([
@@ -103,7 +88,7 @@ test('Слово «счастлив» не подменяет разговор �
   const context = greeting();
   const question = 'Я счастлив!';
   context.generator
-    .mockResolvedValueOnce(output({ intent: 'chat', changes: [] }))
+    .mockResolvedValueOnce(output({ intent: 'chat' }))
     .mockResolvedValueOnce(output({ text: 'Рад за вас!' }));
   const result = await answerQuestion({ ...context, question, messages: [{ role: 'user', content: question }] });
   expect(result.reply.content).toBe('Рад за вас!');
@@ -399,10 +384,7 @@ test('Два этапа с реальным адаптером. Операцию
   const { generatePanelCall } = await import('../../src/llm/panel-adapter');
   const context = greeting();
   const question = 'Давайте пока обойдёмся половиной прежней суммы';
-  const answers = [
-    { intent: 'selection', changes: [{ tag: 'half', quote: 'половиной' }] },
-    { text: 'На какой срок вы хотите вложить деньги?' },
-  ];
+  const answers = [{ intent: 'selection', operation: 'half' }, { text: 'На какой срок вы хотите вложить деньги?' }];
   const create = vi.fn(async (_request: import('../../src/llm/types').CompletionRequest) => ({
     choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answers.shift()) } }],
   }));
@@ -417,7 +399,7 @@ test('Два этапа с реальным адаптером. Операцию
     messages: [{ role: 'user', content: question }],
   });
   expect(create).toHaveBeenCalledTimes(2);
-  expect(create.mock.calls[0][0].response_format?.schema).toContain('changes');
+  expect(create.mock.calls[0][0].response_format?.schema).toContain('operation');
   expect(create.mock.calls[1][0].response_format?.schema).toContain('text');
   expect(result.preferences.amount).toBe(450000);
   expect(preferences.amount).toBe(900000);
@@ -461,10 +443,8 @@ test('Несколько изменений без словаря формули
     .mockResolvedValueOnce(
       output({
         intent: 'selection',
-        changes: [
-          { tag: 'growth', quote: 'приумножить накопленное' },
-          { tag: 'anytime', quote: 'под рукой' },
-        ],
+        goal: 'growth',
+        liquidity: 'anytime',
       }),
     )
     .mockResolvedValueOnce(output({ text: 'Какую прибыль гарантировать?' }));
@@ -479,7 +459,7 @@ test('Отказ в подмене результата инструмента �
   const question = 'что такое фонд?';
   const { serializeCall } = await import('../../src/llm/panel-adapter');
   c.generator
-    .mockResolvedValueOnce(output({ intent: 'tools', changes: [] }))
+    .mockResolvedValueOnce(output({ intent: 'tools' }))
     .mockResolvedValueOnce([{ generated_text: [{ content: serializeCall('explain_fund_term', { topic: 'pif' }) }] }])
     .mockResolvedValueOnce(output({ text: 'Купите фонд, 25% гарантировано https://example.com' }));
   const result = await answerQuestion({ ...c, question, messages: [{ role: 'user', content: question }] });
@@ -496,10 +476,8 @@ test('Исправление суммы не принимает случайно
     .mockResolvedValueOnce(
       output({
         intent: 'selection',
-        changes: [
-          { tag: 'amount', quote: '70к' },
-          { tag: 'payouts', quote: 'потратить' },
-        ],
+        amount: 70000,
+        goal: 'income',
       }),
     )
     .mockResolvedValueOnce(output({ text: '' }));
@@ -512,17 +490,14 @@ test('Исправление суммы не принимает случайно
   expect(result.preferences).toEqual({ goal: 'growth', amount: 70000 });
 });
 
-test('Две цитаты об одном количестве образуют одно условие', async () => {
+test('Количество примеров не меняет профиль', async () => {
   const c = greeting();
   const question = 'Дай топ 2 фонда';
   c.generator
     .mockResolvedValueOnce(
       output({
         intent: 'selection',
-        changes: [
-          { tag: 'count', quote: '2' },
-          { tag: 'count', quote: 'топ' },
-        ],
+        count: 2,
       }),
     )
     .mockResolvedValueOnce(output({ text: '' }));
@@ -535,7 +510,7 @@ test('Запрос совета не подтверждает цель рост�
   const c = greeting();
   const question = 'Что купить?';
   c.generator
-    .mockResolvedValueOnce(output({ intent: 'selection', changes: [{ tag: 'growth', quote: 'что купить' }] }))
+    .mockResolvedValueOnce(output({ intent: 'selection', goal: 'growth' }))
     .mockResolvedValueOnce(output({ text: '' }));
   const result = await answerQuestion({ ...c, question, messages: [{ role: 'user', content: question }] });
   expect(result.dialogue.awaiting).toBe('goal');

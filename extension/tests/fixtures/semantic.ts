@@ -14,7 +14,7 @@ export function toolQuestion(c: QuestionContext) {
   ) {
     if ('review' in options) return c.generator(prompt, options);
     const name = options.tools[0]?.function.name;
-    if (name === 'interpret_turn') return Promise.resolve(output({ intent: 'tools', changes: [] }));
+    if (name === 'interpret_turn') return Promise.resolve(output({ intent: 'tools' }));
     if (name === 'compose_reply') return Promise.resolve(output({ text: '' }));
     return c.generator(prompt, options);
   }

@@ -181,8 +181,13 @@ export function standaloneHorizon(text: string, awaitingHorizon: boolean) {
   return validPreferenceField('horizon_months', months) ? months : null;
 }
 
+// Единица измерения после числа. Исходная цитата модели остаётся без изменений.
+function normalizeMoneyUnit(text: string) {
+  return text.replace(/(\d\s*)р(?=[\s.,!?;:]|$)/giu, '$1₽');
+}
+
 export function numericEvidence(text: string, unit: 'all' | 'money' | 'percent' | 'months' = 'all') {
-  const normalized = normalizeNumbers(text);
+  const normalized = normalizeNumbers(unit === 'money' ? normalizeMoneyUnit(text) : text);
   const values = new Set<number>();
   for (const m of normalized.matchAll(/\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?/g)) {
     const n = Number(m[0].replace(/[\s\u00a0]/g, '').replace(',', '.'));
@@ -232,12 +237,25 @@ function readHorizonRange(text: string) {
   return null;
 }
 
+const currencyWords: Record<string, RegExp> = {
+  RUB: /руб|₽|\brub\b/i,
+  CNY: /юан|\bcny\b/i,
+  USD: /доллар|\busd\b|\$/i,
+  EUR: /евро|\beur\b|€/i,
+  OTHER: /валют|друг|франк|фунт|иен|йен|тенге|дирхам|\b(chf|gbp|jpy|kzt|aed)\b/i,
+};
+export function currencyEvidence(input: string) {
+  const text = normalizeMoneyUnit(input);
+  return Object.keys(currencyWords).filter((key) => key !== 'OTHER' && currencyWords[key].test(text));
+}
+
 export function checkPreferenceEvidence(
   patch: PreferencePatch,
   text: string,
   previous: Preferences = {},
   awaiting: Field | null = null,
 ) {
+  text = normalizeMoneyUnit(text);
   const lossReply =
     awaiting === 'risk' && /^\d[\d ]*(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?|руб(?:лей|ля|ль)?|₽)$/iu.test(text.trim());
   // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
@@ -397,13 +415,6 @@ export function checkPreferenceEvidence(
   for (const key of Object.keys(ranges) as (keyof typeof ranges)[])
     if (key !== 'horizon_min_months' && patch[key] != null && patch[key] !== previous[key] && !numbers.has(patch[key]))
       throw new Error('Не удалось подтвердить число в условиях. Уточните сумму, срок или допустимый убыток.');
-  const currencyWords: Record<string, RegExp> = {
-    RUB: /руб|₽|\brub\b/i,
-    CNY: /юан|\bcny\b/i,
-    USD: /доллар|\busd\b|\$/i,
-    EUR: /евро|\beur\b|€/i,
-    OTHER: /валют|друг|франк|фунт|иен|йен|тенге|дирхам|\b(chf|gbp|jpy|kzt|aed)\b/i,
-  };
   for (const key of ['currency', 'risk_loss_currency'] as const)
     if (patch[key] && patch[key] !== previous[key] && !currencyWords[patch[key]].test(text))
       throw new Error('Уточните валюту будущих трат или допустимого снижения: рубли, юани или другую.');
