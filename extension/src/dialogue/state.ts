@@ -1,4 +1,4 @@
-import { validPreferences } from './preferences';
+import { isField, legacyField, type Field, validPreferences } from './preferences';
 import { isRecord } from '../validation';
 import type { FundReference } from '../domain/fund';
 
@@ -21,6 +21,10 @@ export interface Dialogue {
   excluded: number[];
   last: { type: Action; ids: number[] } | null;
   pending: string | null;
+  awaiting?: Field | null;
+  requestedCount?: number;
+  unitValue?: number;
+  intent?: 'selection' | 'intro';
 }
 export function emptyDialogue(): Dialogue {
   return { version: 1, list: [], focus: null, excluded: [], last: null, pending: null };
@@ -60,6 +64,18 @@ export function restoreDialogue(value: unknown): Dialogue {
     excluded,
     last: last as Dialogue['last'],
     pending,
+    ...(typeof value.unitValue === 'number' && Number.isFinite(value.unitValue) && value.unitValue >= 0
+      ? { unitValue: value.unitValue }
+      : {}),
+    ...('awaiting' in value
+      ? { awaiting: isField(value.awaiting) ? value.awaiting : null }
+      : legacyField(pending)
+        ? { awaiting: legacyField(pending) }
+        : {}),
+    ...(value.intent === 'selection' || value.intent === 'intro' ? { intent: value.intent } : {}),
+    ...(typeof value.requestedCount === 'number' && [1, 2, 3].includes(value.requestedCount)
+      ? { requestedCount: value.requestedCount }
+      : {}),
   };
 }
 

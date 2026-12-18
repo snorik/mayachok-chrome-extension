@@ -1,3 +1,4 @@
+import { complete } from './assistant.ts';
 import { isRecord, isStringArray } from '../validation';
 import type { Engine, Tool, Schema, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
@@ -65,7 +66,7 @@ export function schemaFor(action: string) {
 }
 
 export async function chooseActions(engine: Engine, question: string, previous: Preferences = {}, lastQuestion = '') {
-  const response = await engine.chat.completions.create({
+  const response = await complete(engine, {
     messages: [
       { role: 'system', content: `${planTool.function.description} Верни только JSON со списком actions.` },
       {
@@ -106,7 +107,7 @@ export async function chooseActions(engine: Engine, question: string, previous: 
 }
 
 async function extractPartial(engine: Engine, tool: Tool, question: string) {
-  const response = await engine.chat.completions.create({
+  const response = await complete(engine, {
     messages: [
       {
         role: 'system',

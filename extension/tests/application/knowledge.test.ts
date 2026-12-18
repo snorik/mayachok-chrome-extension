@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, test, vi } from 'vitest';
 import { generatePanelCall } from '../../src/llm/panel-adapter';
-import { answerQuestion } from '../../src/application/answer-question';
+import { toolQuestion as answerQuestion } from '../fixtures/semantic';
 import { knowledgeReport } from '../../src/tools/knowledge';
 import { splitFundLinks } from '../../src/panel/trusted-links';
 import type { ChatMessage } from '../../src/application/context';
@@ -58,7 +58,7 @@ function session() {
 test('Модель выбирает объяснение по смыслу и получает историю следующего вопроса', async () => {
   const { ask, create } = session();
   const name = 'explain_fund_term';
-  const explain = (topic: string) => ({ decision: 'call', name, arguments: { topic } });
+  const explain = (topic: string) => ({ topic });
   const first = 'А фонд это вообще что за штука?';
   expect((await ask(first, { tools: [name] }, explain('pif'))).content).toContain('Паевой инвестиционный фонд');
   expect((await ask('А я могу там потерять деньги?', { tools: [name] }, explain('risk'))).content).toContain(

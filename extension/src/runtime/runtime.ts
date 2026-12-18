@@ -30,6 +30,10 @@ function startWorker() {
   worker = new Worker('model-bundle.js', { type: 'module' });
   failed = false;
   worker.onmessage = ({ data }: MessageEvent<import('./state').WorkerReply>) => {
+    if ('target' in data) {
+      void chrome.runtime.sendMessage(data).catch(() => {});
+      return;
+    }
     if ('state' in data) {
       state = data.state;
       publish();

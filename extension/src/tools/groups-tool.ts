@@ -18,15 +18,17 @@ export const groupsTool = {
   },
 };
 
-export function validateGroupsCall(params: Record<string, unknown>, question: string) {
-  if (
-    !params ||
-    Object.keys(params).length ||
-    typeof question !== 'string' ||
-    !/(?:групп|категори|вид[ыов]*|тип[ыов]*)[\s\S]{0,40}(?:фонд|пиф)|(?:фонд|пиф)[\s\S]{0,40}(?:групп|категори|вид[ыов]*|тип[ыов]*)/iu.test(
+export function requestsGroups(question: string) {
+  return (
+    typeof question === 'string' &&
+    /(?:групп|категори|вид[ыов]*|тип[ыов]*)[\s\S]{0,40}(?:фонд|пиф)|(?:фонд|пиф)[\s\S]{0,40}(?:групп|категори|вид[ыов]*|тип[ыов]*)/iu.test(
       question,
     )
-  )
+  );
+}
+
+export function validateGroupsCall(params: Record<string, unknown>, question: string) {
+  if (!params || Object.keys(params).length || !requestsGroups(question))
     throw new Error('Уточните, хотите ли вы посмотреть группы фондов.');
 }
 

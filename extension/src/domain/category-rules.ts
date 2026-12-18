@@ -108,7 +108,12 @@ export function groupCriteria(group: string) {
     return 'Критерии изучения: базовый металл, подтверждённая валютная экспозиция, история и расходы. Защита портфеля в любой ситуации не обещается.';
   return 'Группа не распознана правилами сопоставления: доступны исходное название, подробности и ограничения, без придуманного уровня риска или общего рейтинга.';
 }
-export function describeGuidance(state: Preferences, catalog: Fund[] = [], holdingsMessage: string | null = null) {
+export function describeGuidance(
+  state: Preferences,
+  catalog: Fund[] = [],
+  holdingsMessage: string | null = null,
+  limit = 3,
+) {
   const route = routeCategories(state);
   const lines = [];
   let displayedFunds: Fund[] = [];
@@ -152,7 +157,7 @@ export function describeGuidance(state: Preferences, catalog: Fund[] = [], holdi
       if (!candidates.length)
         lines.push('В свежем каталоге нет фондов указанной группы; сохранённые данные не подставляются.');
       else {
-        displayedFunds = candidates.slice(0, 3);
+        displayedFunds = candidates.slice(0, limit);
         lines.push(
           `В актуальном каталоге ${candidates.length} фондов группы. Ниже первые ${displayedFunds.length} по названию для изучения; это технический порядок, а не рейтинг или выбор лучших. Полнота валютной экспозиции и индивидуальные условия операций ещё требуют проверки.`,
           ...displayedFunds.map(describeFund),

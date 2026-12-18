@@ -3,10 +3,10 @@ import { isRecord } from '../validation';
 import type { ReviewGenerator, ToolGenerator, Conditional, ChatMessage } from '../application/context';
 import { ui } from './elements';
 import { answerQuestion } from '../application/answer-question';
-import type { Preferences } from '../dialogue/preferences';
+import { nextField, type Preferences } from '../dialogue/preferences';
 import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
 import { CalculationError } from '../domain/calculations.ts';
-import { contextualReply, persistConversation, validPendingFundResearch } from '../dialogue/conversation.ts';
+import { persistConversation, validPendingFundResearch } from '../dialogue/conversation.ts';
 import { getHints, createHintCycle } from './suggestions.ts';
 import { describeTool } from './answer-status.ts';
 import { isFinmayak } from '../browser/site-context.ts';
@@ -14,7 +14,7 @@ import { doubtFallback } from '../domain/risk.ts';
 import { nextStep } from '../dialogue/intent.ts';
 import { splitFundCards } from './fund-cards.ts';
 import { splitFundLinks } from './trusted-links.ts';
-import { isConditionalFollowup } from '../tools/conditional-tool.ts';
+import { isLessonTopic } from '../tools/education-tool';
 
 let runtimeState: ModelState = { phase: 'idle' };
 const settings = ui.dialog;
@@ -34,10 +34,23 @@ async function requestRuntime<A extends Exclude<keyof RuntimeResults, 'prepare'>
   if (!response) throw new Error('Модель не отвечает. Повторите попытку.');
   return response.result;
 }
+let activeProgress: string | null = null;
 function generator(...args: Parameters<ReviewGenerator>): ReturnType<ReviewGenerator>;
 function generator(...args: Parameters<ToolGenerator>): ReturnType<ToolGenerator>;
 function generator(prompt: unknown, options: unknown) {
-  return requestRuntime('generate', { prompt, options, tabId: siteTabId });
+  const progressId = crypto.randomUUID();
+  activeProgress = progressId;
+  ui.stopAnswer.hidden = false;
+  return requestRuntime('generate', {
+    prompt,
+    options: { ...(options as object), progressId },
+    tabId: siteTabId,
+  }).finally(() => {
+    if (activeProgress === progressId) {
+      activeProgress = null;
+      ui.stopAnswer.hidden = true;
+    }
+  });
 }
 let dialogue = emptyDialogue();
 let messages: ChatMessage[] = [];
@@ -139,7 +152,7 @@ const hints = createHintCycle(ui.question, () => matchMedia('(prefers-reduced-mo
 // Индикатор и статус стоят на месте будущего сообщения Маячка, а не под полем ввода.
 function setWork(label: string) {
   ui.pending.hidden = false;
-  ui.stopAnswer.hidden = ![describeTool('think'), describeTool('select_funds')].includes(label);
+  ui.stopAnswer.hidden = !activeProgress;
   ui.chatStatus.textContent = label;
   if (ui.announcer.textContent !== label) ui.announcer.textContent = label;
   ui.messages.scrollTop = ui.messages.scrollHeight;
@@ -167,6 +180,8 @@ chrome.windows.onFocusChanged.addListener(() => {
   void refreshSite();
 });
 chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
+  if (message.target === 'answer-progress' && message.progressId === activeProgress && busy)
+    setWork(describeTool(message.stage));
   if (message.target === 'runtime-state') {
     runtimeState = message.state;
     void refreshSite();
@@ -319,6 +334,7 @@ function isSavedMessage(m: unknown): m is ChatMessage {
     ['transient', 'confirmAmount', 'offerExamples', 'verified'].every(
       (key) => m[key] === undefined || typeof m[key] === 'boolean',
     ) &&
+    (m.explainedTopic === undefined || isLessonTopic(m.explainedTopic)) &&
     ['asked', 'persistentContent'].every((key) => m[key] == null || typeof m[key] === 'string') &&
     ['links', 'fundDescriptions'].every(
       (key) =>
@@ -381,20 +397,12 @@ ui.form.addEventListener('submit', async (event) => {
   const epoch = siteEpoch;
   const preferencesBefore = structuredClone(preferences);
   const input = ui.question.value.trim();
-  const question = contextualReply(input, messages.at(-1), preferences);
+  const question = input;
   if (!question) return;
   const pendingBefore = pendingFundResearch;
-  const researchFollowup =
-    Boolean(pendingBefore) &&
-    /^\s*(?:для\s+)?[A-Z]{2,6}\s+с\s+\d{4}-(?:0[1-9]|1[0-2])\s+по\s+\d{4}-(?:0[1-9]|1[0-2])\s*[.!?]*\s*$/iu.test(
-      question,
-    );
-  if (!researchFollowup) pendingFundResearch = null;
-  const conditional = isConditionalFollowup(question) ? pendingConditional : null;
-  const confirmed =
-    awaitingConfirmation && /^(да|верно|правильно|подтверждаю|согласен|согласна)[.!\s]*$/i.test(question);
-  pendingConditional = null;
-  awaitingConfirmation = false;
+  const conditional = pendingConditional;
+  const confirmed = awaitingConfirmation;
+  const researchFollowup = !!pendingBefore;
   busy = true;
   const submit = ui.send;
   submit.disabled = true;
@@ -468,6 +476,7 @@ ui.form.addEventListener('submit', async (event) => {
           (error instanceof Error && known.some((prefix) => error.message.startsWith(prefix))
             ? error.message
             : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
+    let asked: string | null = null;
     if (
       /^Уточните запрос:|^Уточните условия: (?:не удалось подтвердить значения|ни одно значение не удалось подтвердить)/u.test(
         message,
@@ -479,16 +488,22 @@ ui.form.addEventListener('submit', async (event) => {
           ? 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?'
           : /сравн|дешев|хуже|лучше/iu.test(question)
             ? 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?'
-            : /фонд|най|покаж/iu.test(question)
-              ? 'Что известно о фонде — название, управляющая компания или во что он вкладывает?'
-              : nextStep(preferences) || 'Что именно вы хотите узнать о фондах?';
+            : (asked = nextStep(preferences)) || 'Что именно вы хотите узнать о фондах?';
+      if (asked)
+        dialogue = {
+          ...dialogue,
+          awaiting: nextField(preferences),
+          pending: asked,
+          intent: 'selection',
+          unitValue: undefined,
+        };
     }
     hints.set(getHints(dialogue.list), { keep: true });
     messages.push({
       role: 'assistant',
       content: message,
       verified: true,
-      asked: message === nextStep(preferences) ? message : null,
+      asked,
     });
     await save();
     render();

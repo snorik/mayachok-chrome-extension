@@ -25,10 +25,13 @@ type WorkerAction =
   | { action: 'generate'; retry?: never; prompt: Parameters<PanelCall>[1]; options: Parameters<PanelCall>[2] };
 
 export type WorkerRequest = { id: number } & WorkerAction;
+export type WorkProgress = { target: 'answer-progress'; progressId: string; stage: 'topic' | 'chat' | 'arguments' };
 export type WorkerReply =
+  | WorkProgress
   | { state: ModelState }
   | ({ id: number } & RuntimeResponse<ModelState | RuntimeResults['generate']>);
 export type ExtensionMessage =
+  | WorkProgress
   | { target: 'runtime-state'; state: ModelState }
   | ({ target: 'coordinator' } & (
       | { action: 'state' | 'retry' | 'cancel' | 'clear' }

@@ -47,3 +47,20 @@ test('разговор выбирается отдельно от инструм
   expect(await chooseToolNames(engine('{"tools":["chat"]}'), tools, 'Я тоже рад')).toEqual(['chat']);
   await expect(chooseToolNames(engine('{"tools":["chat","find_fund"]}'), tools, 'Привет')).rejects.toThrow();
 });
+
+test('Пустой префикс WebLLM допустим перед JSON, посторонний текст отклоняется', async () => {
+  const json = '{"tools":["chat"]}';
+  expect(await chooseToolNames(engine('<think>\n\n</think>\n\n' + json), tools, 'Привет')).toEqual(['chat']);
+  for (const prefix of ['лишнее', '<think>текст</think>', '<think></think><think></think>']) {
+    await expect(chooseToolNames(engine(prefix + json), tools, 'Привет')).rejects.toThrow();
+  }
+});
+
+test('Список групп доступен модели только при запросе, который принимает исполнитель', async () => {
+  const { relevantTools } = await import('../../src/llm/tool-router');
+  const { groupsTool } = await import('../../src/tools/groups-tool');
+  const { getFundsTool } = await import('../../src/dialogue/intent');
+  const catalog = [groupsTool, getFundsTool];
+  expect(relevantTools(catalog, 'Покажи фонды денежного рынка в рублях')).toEqual([getFundsTool]);
+  expect(relevantTools(catalog, 'Какие есть категории фондов?')).toContain(groupsTool);
+});

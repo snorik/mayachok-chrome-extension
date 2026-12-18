@@ -1,14 +1,7 @@
 import type { Preferences } from './preferences';
 import type { Fund, FundReference } from '../domain/fund';
 import type { ChatMessage } from '../application/context';
-import {
-  numericEvidence,
-  nextStep,
-  RISK_QUESTION,
-  GOAL_QUESTION,
-  ACCESS_QUESTION,
-  accessAnswers,
-} from './preferences.ts';
+import { numericEvidence, type Field, legacyField, nextField, questions, accessAnswers } from './preferences.ts';
 
 // Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
 export function simpleInvestmentAmount(question: string) {
@@ -121,12 +114,17 @@ export function dialoguePrompt(
   question: string,
   context: {
     conditions: Preferences;
+    interpreted?: boolean;
     focus?: string;
     pageId?: number | null;
     lastAction?: string;
+    explainedTopic?: string;
+    awaitingExplanation?: boolean;
     previousFunds?: PromptFund[];
     pageFund?: PromptFund | null;
     previousFundsCount?: number;
+    awaiting?: Field | null;
+    requestedCount?: number;
     lastQuestion?: string | null;
   },
 ) {
@@ -188,17 +186,28 @@ export function resolvePositions(ids: number[], catalog: Fund[]) {
   });
 }
 
-export function checkedQuestion(candidate: unknown, pending: string) {
-  if (
-    !pending?.includes('?') ||
-    typeof candidate !== 'string' ||
-    !/^[А-ЯЁа-яё ,—-]{8,145}\?$/u.test(candidate) ||
-    !/^(?:как|что|когда|како|каку|каки|чере|на сколько|на какой|в как|сколько|нуж|готов|вам|важ|есть ли|можете|хотите|допустим)/iu.test(
+export function clarificationReply(question: unknown, turns: string[][]) {
+  const recent = turns.filter(([role]) => role === 'assistant').map(([, text]) => text.trim().toLowerCase());
+  if (isClarifyingQuestion(question) && !recent.includes(question.toLowerCase())) return question;
+  const help = capabilities(null).answer;
+  if (recent.some((text) => text.startsWith(help.slice(0, 60).toLowerCase())))
+    return 'Для поиска можно указать название фонда или тикер. Для подбора достаточно начать с суммы или цели.';
+  return help;
+}
+
+function isClarifyingQuestion(candidate: unknown): candidate is string {
+  return (
+    typeof candidate === 'string' &&
+    /^[А-ЯЁа-яё ,:()—«»-]{8,145}\?$/u.test(candidate) &&
+    /^(?:как|что|когда|како|каку|каки|чере|на сколько|на какой|в как|сколько|нуж|готов|вам|важ|есть ли|можете|хотите|допустим|вы (?:имели|имеете) в виду|вы хотите|речь о|о чём|о каком)/iu.test(
       candidate,
-    ) ||
-    /гарант|доходност|совет|купи|безопас|выгод|точно|лучш|вложите|прода|рекоменд|обеща/iu.test(candidate)
-  )
-    return pending;
+    ) &&
+    !/гарант|доходност|совет|купи|безопас|выгод|точно|лучш|вложите|прода|рекоменд|обеща/iu.test(candidate)
+  );
+}
+
+export function checkedQuestion(candidate: unknown, pending: string) {
+  if (!pending?.includes('?') || !isClarifyingQuestion(candidate)) return pending;
   const topics = [
     /цель|важнее|сохран|растить/iu,
     /снижен|потер|убыт|просад/iu,
@@ -234,23 +243,34 @@ const goalAnswers = new Map([
   ['растить', 'растить капитал'],
 ]);
 
-export function contextualReply(input: string, last: ChatMessage | null | undefined, preferences: Preferences) {
+export function contextualReply(
+  input: string,
+  last: ChatMessage | null | undefined,
+  preferences: Preferences,
+  field = last?.role === 'assistant' ? legacyField(last.asked) : null,
+  selecting = false,
+) {
   const key = input
     .trim()
     .toLowerCase()
     .replace(/[.!]+$/u, '')
     .trim();
-  if (last?.role !== 'assistant' || !last.asked || last.asked !== nextStep(preferences)) return input;
-  if (last.asked === ACCESS_QUESTION)
-    return accessAnswers.find((option) => option.replies.includes(key))?.full ?? input;
-  return last.asked === GOAL_QUESTION ? (goalAnswers.get(key) ?? input) : input;
+  if (selecting && goalAnswers.has(key)) return goalAnswers.get(key)!;
+  if (!field || field !== nextField(preferences)) return input;
+  if (field === 'liquidity') return accessAnswers.find((option) => option.replies.includes(key))?.full ?? input;
+  return field === 'goal' ? (goalAnswers.get(key) ?? input) : input;
 }
 
-export function wantsExample(input: string, last: ChatMessage | null | undefined, preferences: Preferences) {
+export function wantsExample(
+  input: string,
+  last: ChatMessage | null | undefined,
+  preferences: Preferences,
+  field = legacyField(last?.asked),
+) {
   return (
     last?.role === 'assistant' &&
-    !!last.asked &&
-    last.asked === nextStep(preferences) &&
+    !!field &&
+    field === nextField(preferences) &&
     /^(?:(?:пока )?не знаю[, ]+)?(?:покажи(?:те)?|давай(?:те)?|приведи(?:те)?) пример[.!?]*$/iu.test(input)
   );
 }
@@ -289,7 +309,7 @@ export function conversationPrompt(turns: unknown, question: string) {
     {
       role: 'system' as const,
       content:
-        'Ты Маячок, дружелюбный помощник по фондам. Продолжай разговор, учитывай предыдущие реплики. Отвечай коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.',
+        'Продолжай разговор, учитывай предыдущие реплики. Отвечай коротко и естественно по-русски, обращайся на «вы». Не предполагай, что пользователь владеет фондами. Не приводи финансовые факты, числа, ссылки и советы.',
     },
     ...history,
     { role: 'user' as const, content: question },
@@ -298,14 +318,14 @@ export function conversationPrompt(turns: unknown, question: string) {
 
 const uncertain =
   /^(?:я )?(?:пока )?(?:не знаю|не уверен[а]?|затрудняюсь ответить|не понимаю|как понять|не могу определиться)$/u;
-export function dialogueHelp(input: string, asked: string | null, preferences: Preferences, previousInput = '') {
+export function dialogueHelp(input: string, field: Field | null, preferences: Preferences, previousInput = '') {
   const key = input
     .trim()
     .toLowerCase()
     .replace(/[.!?]+$/u, '')
     .replace(/\s+/gu, ' ')
     .trim();
-  const pending = asked && asked === nextStep(preferences) ? asked : null;
+  const pending = field ? questions[field] : null;
   if (
     /^(?:что (?:ты|вы) уме(?:ешь|ете)|как (?:мне )?(?:работать с|пользоваться) (?:этим инструментом|маячком|тобой|вами)|как (?:этим|здесь) пользоваться)$/u.test(
       key,
@@ -313,7 +333,7 @@ export function dialogueHelp(input: string, asked: string | null, preferences: P
   ) {
     return capabilities(pending);
   }
-  if (pending !== RISK_QUESTION || !uncertain.test(key)) return null;
+  if (field !== 'risk' || !uncertain.test(key)) return null;
   if (uncertain.test(previousInput.trim().replace(/[.!?]+$/u, ''))) {
     return {
       pending,

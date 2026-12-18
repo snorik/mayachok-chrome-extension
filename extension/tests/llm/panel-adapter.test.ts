@@ -58,7 +58,7 @@ test('обычная реплика без инструмента может п�
       },
     ],
     { tools: [update, tool] },
-    { choose: async () => ['clarify'] },
+    { choose: async () => ['chat'] },
   );
   expect(request?.messages.slice(1)).toEqual([
     { role: 'user', content: 'Привет' },
@@ -584,9 +584,14 @@ test('условия с валютой, сроком и отдельным во�
     'Хочу сохранить 30000 рублей на год, объясни комиссии',
     'Что такое комиссии и хочу сохранить 30к ₽ на год',
   ] as const) {
-    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: q }], {
-      tools: [update, educationTool],
-    });
+    const result = await generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content: q }],
+      {
+        tools: [update, educationTool],
+      },
+      { choose: async () => ['update_preferences', 'explain_fund_term'] },
+    );
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual(
       expect.arrayContaining([
         {
@@ -654,6 +659,7 @@ test('вопрос о термине сочетается с любым пров
       {
         tools: [update, educationTool],
       },
+      { choose: async () => ['explain_fund_term', 'update_preferences'] },
     );
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual([
       { name: 'explain_fund_term', params: { topic } },
@@ -721,4 +727,16 @@ test('выбранный инструмент без аргументов не �
     { choose: async () => ['cash_flow'] },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({ name: 'cash_flow', params: {} });
+});
+
+test('Короткий вопрос о термине не принуждает модель к вызову справочника', async () => {
+  const { educationTool } = await import('../../src/tools/education-tool');
+  await expect(
+    generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content: 'что такое фонд?' }],
+      { tools: [update, educationTool] },
+      { choose: async () => ['clarify'] },
+    ),
+  ).rejects.toMatchObject({ code: 'CLARIFY' });
 });

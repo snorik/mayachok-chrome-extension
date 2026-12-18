@@ -1,14 +1,13 @@
 import { tools } from '../tools/registry.ts';
 import { cashFlow, allocation } from '../tools/local-tools.ts';
 import { research } from '../tools/research.ts';
-import { checkPreferenceEvidence } from '../dialogue/preferences.ts';
-import { dialoguePrompt } from '../dialogue/conversation.ts';
+
+import { nextField, questions, type Field } from '../dialogue/preferences.ts';
 import { portfolioGuidance } from '../dialogue/portfolio-guidance.ts';
 import { describeClarifications } from '../dialogue/clarifications.ts';
 import { routeCategories, describeGuidance } from '../domain/category-rules.ts';
 import { describeTool, UNKNOWN_TOOL_ANSWER } from '../panel/answer-status.ts';
 import { readSite } from '../browser/site-operation.ts';
-import { fundIdFromUrl } from '../browser/site-context.ts';
 import { fetchFundDetails } from '../browser/fund-details.ts';
 import {
   resolveDetailsFund,
@@ -18,7 +17,7 @@ import {
 } from '../tools/fund-details-tool.ts';
 import { fetchCatalog } from '../browser/catalog.ts';
 import { isRiskQuestion, checkedAnswer, LIMIT_TEXT } from '../domain/risk.ts';
-import { parseToolCalls, calledName, nextStep, GROUPS, withoutThinking } from '../dialogue/intent.ts';
+import { calledName, nextStep, GROUPS, withoutThinking } from '../dialogue/intent.ts';
 import { compareFunds } from '../domain/comparison.ts';
 import { approximateNames, queryFunds, describeFund, checkFundQueryEvidence } from '../domain/fund-query.ts';
 import { holdingAllocation } from '../domain/calculations.ts';
@@ -42,21 +41,23 @@ import { searchKnowledge } from '../tools/research';
 import { explainFundTerm } from '../tools/education-tool.ts';
 import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfolio-overlap.ts';
 import type { Fund, FundReference } from '../domain/fund';
-import type { QuestionContext, ChatMessage, Conditional } from './context';
-export async function modelAnswer({
-  preferences,
-  generator,
-  requireSite,
-  setWork,
-  rejected,
-  question,
-  siteUrl,
-  suggestionFunds,
-  previousTurns,
-}: Pick<
-  QuestionContext,
-  'preferences' | 'generator' | 'requireSite' | 'setWork' | 'question' | 'siteUrl' | 'suggestionFunds'
-> & { rejected: Set<number>; previousTurns: ChatMessage[] }) {
+import type { Conditional } from './context';
+import { planTurn, type TurnContext } from './plan-turn';
+export async function modelAnswer(context: TurnContext) {
+  const {
+    awaiting,
+    requestedCount,
+    setWork,
+    requireSite,
+    rejected,
+    question,
+    siteUrl,
+    suggestionFunds,
+    previousTurns,
+  } = context;
+  const { preferences, selection, calls, previousAssistant, clarificationTopic, pendingQuestion, result, text } =
+    await planTurn(context);
+  let explainedTopic: string | undefined;
   const readCatalog = () => readSite(fetchCatalog);
   let awaitingConfirmation = false;
   let pendingConditional: Conditional | null = null;
@@ -67,62 +68,7 @@ export async function modelAnswer({
   let fundDescriptions: string[] = [];
   let searchDone = false;
   let pending: string | null = null;
-  const pendingQuestion = nextStep(preferences);
-  const previousAssistant = previousTurns.filter((m) => m.role === 'assistant').at(-1);
-  let pageFund: Fund | null = null;
-  const activeFundId = fundIdFromUrl(siteUrl);
-  if (
-    activeFundId &&
-    (/(?<![а-яё])(?:этот|этого|этому|этом|эта|эту|него|нему|ней|нём|нем)(?![а-яё])/iu.test(question) ||
-      /истори|в\s+прошлом|раньше\s+менял/iu.test(question))
-  ) {
-    setWork(describeTool('get_funds'));
-    const catalog = await readCatalog();
-    pageFund = catalog.find((f) => f.id === activeFundId) || null;
-  }
-  const prompt = [
-    {
-      role: 'user',
-      content: dialoguePrompt(previousTurns, question, {
-        conditions: preferences,
-        lastQuestion: pendingQuestion && previousAssistant?.asked === pendingQuestion ? pendingQuestion : '',
-        pageFund: pageFund && { name: pageFund.name, ticker: pageFund.ticker, isin: pageFund.isin },
-        previousFundsCount: suggestionFunds.length,
-        previousFunds: suggestionFunds.slice(0, 3).map((f) => ({ name: f.name, ticker: f.ticker, isin: f.isin })),
-      }),
-    },
-  ];
-  await requireSite();
-  const result = await generator(prompt, {
-    tools,
-    max_new_tokens: 512,
-    do_sample: false,
-    tokenizer_encode_kwargs: { enable_thinking: false },
-  });
-  await requireSite();
-  const text = result?.[0]?.generated_text?.at(-1)?.content ?? '';
-  let calls: (import('../dialogue/intent').ToolCall | null)[];
-  try {
-    calls = parseToolCalls(text);
-  } catch {
-    calls = [null];
-  }
-  // Проверяем все явно названные объекты до выполнения первого шага.
-  for (const call of calls) {
-    if (call?.name === 'compare_named_funds') validateNamedComparison(call.params, question);
-    if (call?.name === 'compare_fund_holdings') validateOverlapCall(call.params, question);
-    if (
-      call?.name === 'get_fund_details' ||
-      call?.name === 'historical_windows' ||
-      call?.name === 'calculate_historical_period'
-    ) {
-      const query = call.params.query.trim().toLowerCase();
-      const named = question.toLowerCase().includes(query);
-      const contextual =
-        pageFund && [pageFund.name, pageFund.ticker, pageFund.isin].some((value) => value?.toLowerCase() === query);
-      if (!query || (!named && !contextual)) throw new Error('Уточните, какой фонд имеется в виду.');
-    }
-  }
+  let field: Field | null = null;
   const replies: string[] = [],
     combinedFunds: FundReference[] = [],
     combinedLinks: string[] = [];
@@ -133,13 +79,14 @@ export async function modelAnswer({
     nextSuggestions = [];
     nextLinks = [];
     transient = false;
-    if (call) setWork(describeTool(call.name));
+    if (call) setWork(describeTool(call.name === 'guidance' ? 'update_preferences' : call.name));
     if (call?.name === 'cash_flow') {
       answer = cashFlow(question);
     } else if (call?.name === 'holding_allocation') {
       answer = allocation(question, preferences.holdings);
     } else if (call?.name === 'get_assistant_capabilities') {
-      ({ answer, pending } = capabilities(previousAssistant?.asked === pendingQuestion ? pendingQuestion : null));
+      field = awaiting;
+      ({ answer, pending } = capabilities(pendingQuestion));
     } else if (call?.name === 'search_knowledge') {
       const report = await readSite((ctx) => searchKnowledge(ctx, question));
       answer = report.answer;
@@ -151,8 +98,19 @@ export async function modelAnswer({
       nextLinks = report.links;
       transient = true;
     } else if (call?.name === 'explain_fund_term') {
-      setWork(describeTool('explain_fund_term'));
-      answer = explainFundTerm(call.params, question, true);
+      const sameTopic = previousAssistant?.explainedTopic === call.params.topic;
+      const afterClarification = clarificationTopic === call.params.topic;
+      answer = explainFundTerm(
+        call.params,
+        question,
+        true,
+        afterClarification ? 'example' : sameTopic ? 'simple' : 'text',
+      );
+      if (calls.length === 1) {
+        explainedTopic = call.params.topic;
+        if (sameTopic && previousTurns.at(-3)?.explainedTopic === explainedTopic)
+          throw new Error('Уточните запрос: выясните, какая деталь в последнем примере непонятна.');
+      }
       nextLinks = [...answer.matchAll(/https:\/\/finmayak\.com\/learn\/[a-z0-9-]+/g)].map((match) => match[0]);
     } else if (call?.name === 'compare_named_funds' || call?.name === 'compare_fund_holdings') {
       const queries =
@@ -314,7 +272,10 @@ export async function modelAnswer({
         !Object.keys(call.params).length &&
         /куда\s+(?:мне\s+)?(?:влож|инвест)|как\s+(?:мне\s+)?(?:влож|инвест)/iu.test(question)
       ) {
-        answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
+        {
+          field = nextField(preferences);
+          answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
+        }
       } else {
         const broadMoney =
           !call.params.group_name &&
@@ -379,8 +340,7 @@ export async function modelAnswer({
           searchDone = true;
         }
       }
-    } else if (call?.name === 'update_preferences') {
-      preferences = checkPreferenceEvidence(call.params, question, preferences);
+    } else if (call?.name === 'guidance') {
       let catalog: Fund[] | null = null;
       let holdingsMessage: string | null = null;
       const resolvedHoldings: Fund[] = [];
@@ -412,11 +372,18 @@ export async function modelAnswer({
         const guidance = describeGuidance(
           preferences,
           (catalog || []).filter((f) => !rejected.has(f.id)),
+          null,
+          requestedCount,
         );
         answer = guidance.text;
         if (guidance.route.status === 'clarify' && !preferences.holdings?.length && calls.length === 1) {
+          field = nextField(preferences);
           pending = guidance.route.question;
           answer = pending;
+        } else if (requestedCount && route.status === 'explore' && route.groups.length > 1) {
+          field = 'group';
+          pending = questions.group;
+          answer += '\n\n' + pending;
         }
         nextSuggestions = guidance.funds;
         const portfolioIdea = portfolioGuidance(resolvedHoldings, preferences);
@@ -439,7 +406,7 @@ export async function modelAnswer({
             answer += `\n\nСообщённые вложения: ${rows}. ${allocation.limitation} Это не данные брокерского счёта.`;
           }
         }
-        if (resolvedHoldings.length >= 2 && Object.hasOwn(call.params, 'holdings')) {
+        if (resolvedHoldings.length >= 2 && call.holdingsChanged) {
           setWork(describeTool('get_fund_details'));
           try {
             const details = await readSite(async (context) => {
@@ -482,9 +449,10 @@ export async function modelAnswer({
       else if (/(?<![а-яё])сча(?![а-яё])/iu.test(question))
         answer =
           'СЧА — стоимость чистых активов всего фонда, а стоимость пая — одной доли. Большая СЧА сама по себе не доказывает более высокую доходность или меньший риск. Источник: https://finmayak.com/learn';
-      else if (/влож|инвест|фонд|доход|руб|деньг|капитал|накоплен/i.test(question))
+      else if (/влож|инвест|фонд|доход|руб|деньг|капитал|накоплен/i.test(question)) {
+        field = nextField(preferences);
         answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
-      else {
+      } else {
         const conversational = result?.[0]?.conversational === true && withoutThinking(text)?.trim();
         answer =
           conversational && conversational.length <= 2000 && !/[<>]/.test(conversational) ? conversational : LIMIT_TEXT;
@@ -521,8 +489,11 @@ export async function modelAnswer({
   nextLinks = [...new Set(combinedLinks)];
   transient = anyTransient;
   return {
+    field,
+    selection,
     action,
     answer,
+    explainedTopic,
     transient,
     nextSuggestions,
     nextLinks,

@@ -30,7 +30,13 @@ const runtime = createModelRuntime({
     const generate = (
       prompt: Parameters<typeof generatePanelCall>[1],
       options: Parameters<typeof generatePanelCall>[2],
-    ) => generatePanelCall(engine, prompt, options);
+    ) =>
+      generatePanelCall(engine, prompt, options, {
+        progress(stage) {
+          if (options.progressId)
+            self.postMessage({ target: 'answer-progress', progressId: options.progressId, stage });
+        },
+      });
     generate.dispose = () => engine.unload();
     return generate;
   },

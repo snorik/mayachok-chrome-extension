@@ -2,6 +2,7 @@ import { makeFund } from '../fixtures/fund';
 import { assert } from 'vitest';
 import { tools as schemas } from '../../src/tools/registry.ts';
 import panel from '../../src/application/model-answer.ts?raw';
+import planner from '../../src/application/plan-turn.ts?raw';
 import parser from '../../src/dialogue/intent.ts?raw';
 import { test, expect } from 'vitest';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
@@ -20,7 +21,7 @@ test('панель, маршрутизатор, разбор, обработчи
   expect(names.toSorted()).toEqual(match[1].split('|').sort());
   for (const name of names) {
     expect(describeTool(name)).not.toBe(UNKNOWN_TOOL_LABEL);
-    expect(panel).toContain("call?.name === '" + name + "'");
+    expect(name === 'update_preferences' ? planner : panel).toContain("call?.name === '" + name + "'");
     expect(() => parseToolCall(serializeCall(name, { invented: 1 }))).toThrow();
   }
   const engine = {

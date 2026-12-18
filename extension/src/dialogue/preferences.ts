@@ -232,7 +232,14 @@ function readHorizonRange(text: string) {
   return null;
 }
 
-export function checkPreferenceEvidence(patch: PreferencePatch, text: string, previous: Preferences = {}) {
+export function checkPreferenceEvidence(
+  patch: PreferencePatch,
+  text: string,
+  previous: Preferences = {},
+  awaiting: Field | null = null,
+) {
+  const lossReply =
+    awaiting === 'risk' && /^\d[\d ]*(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?|руб(?:лей|ля|ль)?|₽)$/iu.test(text.trim());
   // Границы извлекаются только из явно указанного диапазона, а не угадываются моделью.
   const horizonRange = readHorizonRange(text);
   if (Object.hasOwn(patch, 'horizon_min_months')) throw new Error('Границы срока должны подтверждаться сообщением.');
@@ -259,14 +266,19 @@ export function checkPreferenceEvidence(patch: PreferencePatch, text: string, pr
     mixed_aggressive: /смешан.*агрессив|агрессив.*смешан/i,
     metals: /золот|драгметал|товарн/i,
   };
-  if (patch.group && patch.group !== previous.group && !explicitGroups[patch.group].test(text))
+  if (
+    patch.group &&
+    patch.group !== previous.group &&
+    GROUPS[patch.group as keyof typeof GROUPS].toLowerCase() !== text.trim().toLowerCase() &&
+    !explicitGroups[patch.group].test(text)
+  )
     throw new Error('Уточните явно названную группу: её нельзя выбирать только из суммы или процента риска.');
   const explicitGoal: Record<string, RegExp> = {
     preserve: /сохран|сбереч|сбережени|не\s+потерять\s+(?:деньг|капитал)/iu,
     income:
       /(?:хочу|нужен|нужна|нужны|цель|получать|получение)[\s\S]{0,40}(?:доход|выплат|поступлен)|(?:доход|выплат)[\s\S]{0,30}(?:нужен|нужна|нужны|получать)/iu,
     growth:
-      /(?:хочу|нужен|нужна|цель|стремлюсь)[\s\S]{0,40}(?:рост|растить|выраст|увелич|приумнож)|(?:растить|приумножить)\s+(?:капитал|деньг)/iu,
+      /^(?:я\s+)?хочу\s+(?:много|больше)\s+денег[.!\s]*$|(?:хочу|нужен|нужна|цель|стремлюсь)[\s\S]{0,40}(?:рост|растить|выраст|увелич|приумнож)|(?:растить|приумножить)\s+(?:капитал|деньг)/iu,
     explore: /изуч|разобрат|познаком|узнать|ознаком/iu,
   };
   if (patch.goal && patch.goal !== previous.goal && !explicitGoal[patch.goal]?.test(text))
@@ -322,7 +334,10 @@ export function checkPreferenceEvidence(patch: PreferencePatch, text: string, pr
     (patch.risk_loss_percent != null && patch.risk_loss_percent !== previous.risk_loss_percent) ||
     (patch.risk_loss_amount != null && patch.risk_loss_amount !== previous.risk_loss_amount)
   ) {
-    if (!hasLossEvidence(text) || /не\s+(?:готов|согласен|хочу|допускаю|принимаю)|без\s+(?:убыт|потер)/i.test(text))
+    if (
+      (!lossReply && !hasLossEvidence(text)) ||
+      /не\s+(?:готов|согласен|хочу|допускаю|принимаю)|без\s+(?:убыт|потер)/i.test(text)
+    )
       throw new Error('Уточните, относится ли эта величина к возможному убытку.');
   }
   if (
@@ -340,7 +355,7 @@ export function checkPreferenceEvidence(patch: PreferencePatch, text: string, pr
   const lossPercent = patch.risk_loss_percent;
   const lossCurrency = patch.risk_loss_currency;
   const lossAmount = patch.risk_loss_amount;
-  const lossSegments = text.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(hasLossEvidence);
+  const lossSegments = lossReply ? [text] : text.split(/\s+и\s+|[;.!?]|,(?!\d)/iu).filter(hasLossEvidence);
   if (
     lossPercent != null &&
     lossPercent !== previous.risk_loss_percent &&
@@ -529,20 +544,40 @@ export const accessAnswers = [
   { value: 'flexible', full: 'могу отложить выход', replies: ['могу отложить', 'отложить выход'] },
 ];
 
-export function nextStep(state: Preferences) {
+export const questions = {
+  group: 'В какой из перечисленных групп показать примеры? Можно написать название группы целиком.',
+  goal: GOAL_QUESTION,
+  amount: 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.',
+  horizon: HORIZON_QUESTION,
+  currency: 'В какой валюте понадобятся деньги: рубли, юани или другой?',
+  risk: RISK_QUESTION,
+  risk_loss_currency: 'В какой валюте вы указали сумму допустимого снижения?',
+  liquidity: ACCESS_QUESTION,
+  income_mode: 'Вам нужны выплаты на счёт или рост стоимости пая?',
+};
+export type Field = keyof typeof questions;
+export function isField(value: unknown): value is Field {
+  return typeof value === 'string' && Object.hasOwn(questions, value);
+}
+export function legacyField(text?: string | null) {
+  return (Object.keys(questions) as Field[]).find((field) => questions[field] === text) ?? null;
+}
+export function nextField(state: Preferences): Field | null {
   if (state.risk === 'no' || state.hard_loss_limit) return null;
-  if (!state.goal) return GOAL_QUESTION;
-  if (!state.amount) return 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.';
-  if (!state.horizon || !state.horizon_months) return HORIZON_QUESTION;
-  if (!state.currency) return 'В какой валюте понадобятся деньги: рубли, юани или другой?';
+  if (!state.goal) return 'goal';
+  if (!state.amount) return 'amount';
+  if (!state.horizon || !state.horizon_months) return 'horizon';
+  if (!state.currency) return 'currency';
   if (!state.risk || state.risk === 'unknown' || (state.risk_loss_percent == null && state.risk_loss_amount == null))
-    return RISK_QUESTION;
-  if (state.risk_loss_amount != null && !state.risk_loss_currency)
-    return 'В какой валюте вы указали сумму допустимого снижения?';
-  if (!state.liquidity || state.liquidity === 'unknown') return ACCESS_QUESTION;
-  if (state.goal === 'income' && (!state.income_mode || state.income_mode === 'unknown'))
-    return 'Вам нужны выплаты на счёт или рост стоимости пая?';
+    return 'risk';
+  if (state.risk_loss_amount != null && !state.risk_loss_currency) return 'risk_loss_currency';
+  if (!state.liquidity || state.liquidity === 'unknown') return 'liquidity';
+  if (state.goal === 'income' && (!state.income_mode || state.income_mode === 'unknown')) return 'income_mode';
   return null;
+}
+export function nextStep(state: Preferences) {
+  const field = nextField(state);
+  return field ? questions[field] : null;
 }
 export const preferenceProperties: Record<string, Schema> = {
   ...Object.fromEntries(Object.entries(enums).map(([key, values]) => [key, { type: 'string', enum: values }])),

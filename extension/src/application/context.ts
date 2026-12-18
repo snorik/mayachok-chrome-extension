@@ -9,6 +9,7 @@ export interface ChatMessage {
   confirmAmount?: boolean;
   offerExamples?: boolean;
   verified?: boolean;
+  explainedTopic?: string;
   links?: string[];
   funds?: FundReference[];
   fundDescriptions?: string[];
@@ -31,13 +32,21 @@ export interface ToolGenerator {
       do_sample: boolean;
       tokenizer_encode_kwargs: { enable_thinking: boolean };
     },
-  ): Promise<{ generated_text: { content: string }[]; conversational?: boolean; clarifications?: string[] }[]>;
+  ): Promise<
+    {
+      generated_text: { content: string }[];
+      intent?: 'selection';
+      conversational?: boolean;
+      clarifications?: string[];
+    }[]
+  >;
 }
 export interface ReviewGenerator {
   (
     prompt: Prompt,
     options: {
       review: {
+        recovery?: boolean;
         question: string;
         turns: string[][];
         pending: string | null;

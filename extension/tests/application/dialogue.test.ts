@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { answerQuestion } from '../../src/application/answer-question';
+import { toolQuestion as answerQuestion } from '../fixtures/semantic';
 import { advance, emptyDialogue, restoreDialogue } from '../../src/dialogue/state';
 import { makeFund, makeDetails } from '../fixtures/fund';
 import { serializeCall } from '../../src/llm/panel-adapter';
@@ -130,10 +130,11 @@ test.each(['Сопоставил фонды', 'Различия по расхо�
   expect(c.state.last).toEqual({ type: 'compare', ids: [2, 1] });
   expect(details.mock.calls.map(([p]) => p.id)).toEqual([2, 1, 2, 1]);
 });
-test('Готовое уточнение без генерации, затем смена темы на конкретный тикер', async () => {
+test('Уточнение инструментом, затем смена темы на конкретный тикер', async () => {
   const c = chat();
   expect(await c.ask('100000 рублей куда вложить?')).toContain('?');
-  expect(c.generator).not.toHaveBeenCalled();
+  expect(c.generator).toHaveBeenCalledOnce();
+  c.generator.mockClear();
   c.generator.mockResolvedValueOnce([
     { generated_text: [{ content: serializeCall('get_fund_details', { query: 'BBBB' }) }] },
   ]);
