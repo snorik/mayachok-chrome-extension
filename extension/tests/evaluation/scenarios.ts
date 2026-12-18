@@ -1,0 +1,87 @@
+import type { answerQuestion } from '../../src/application/answer-question';
+type Result = Awaited<ReturnType<typeof answerQuestion>>;
+export interface Scenario {
+  name: string;
+  questions: string[];
+  check: (turns: Result[]) => boolean;
+}
+const selection = [
+  'Помоги подобрать фонд',
+  'капитал',
+  'есть пару соток тыщ рублей',
+  'да',
+  'тратить не планирую',
+  'через лет 5',
+  'ага',
+];
+const correctProfile = ({ preferences: p }: Result) =>
+  p.amount === 200000 && p.currency === 'RUB' && p.goal === 'growth' && p.horizon_months === 60;
+export const smoke: Scenario[] = [
+  {
+    name: 'Цель и переключение',
+    questions: [
+      'Есть 200 тысяч, хочу через пять лет купить машину. Что посоветуешь?',
+      'Миллиона полтора. Могу откладывать по 15 тысяч.',
+      'А если 20 тысяч в месяц?',
+      'Сравни два фонда денежного рынка',
+      'Вернемся к расчету',
+    ],
+    check: (t) =>
+      t[1].dialogue.work?.savings?.target === 1500000 &&
+      t[3].reply.funds.length === 2 &&
+      t[4].dialogue.work?.savings?.monthly === 20000 &&
+      t[4].reply.content.replace(/\s/g, '').includes('нехватает100000₽'),
+  },
+  {
+    name: 'Сумма риска',
+    questions: [...selection, '10 тр'],
+    check: (t) =>
+      correctProfile(t[7]) && t[7].preferences.risk_loss_amount === 10000 && t[7].dialogue.awaiting === 'liquidity',
+  },
+  {
+    name: 'Единицы и сравнение',
+    questions: [...selection, 'Хорошо а можешь мне топ 2 фонда сравнить?', '5', 'проценты'],
+    check: (t) =>
+      correctProfile(t[9]) &&
+      t[7].dialogue.compareCount === 2 &&
+      t[8].dialogue.unitValue === 5 &&
+      t[9].preferences.risk_loss_percent === 5,
+  },
+  {
+    name: 'Проценты',
+    questions: [...selection, 'небольшое, процентов 5'],
+    check: (t) => correctProfile(t[7]) && t[7].preferences.risk_loss_percent === 5,
+  },
+];
+export function* variations(): Generator<Scenario> {
+  for (const initial of [50, 100, 200, 500])
+    for (const years of [1, 3, 5, 10])
+      for (const monthly of [5, 10, 20])
+        for (const target of [1, 2])
+          for (const correction of [0, 5, 15]) {
+            yield {
+              name: [initial, years, monthly, target, correction].join('/'),
+              questions: [
+                `Есть ${initial} тысяч рублей, через ${years} ${years === 1 ? 'год' : years === 3 ? 'года' : 'лет'} хочу купить машину`,
+                `Цель ${target} млн рублей, ежемесячный взнос ${monthly} тысяч`,
+                'Вернемся к подбору',
+                'Вернемся к расчету',
+                `Ежемесячный взнос ${correction} тыс рублей`,
+              ],
+              check: (t) => {
+                const p = t[4].dialogue.work?.savings;
+                return (
+                  p?.target === target * 1e6 &&
+                  p.initial === initial * 1000 &&
+                  p.months === years * 12 &&
+                  p.monthly === correction * 1000 &&
+                  t[1].dialogue.work?.savings?.monthly === monthly * 1000 &&
+                  t[4].preferences.amount === undefined &&
+                  t[4].reply.content
+                    .replace(/\s/g, '')
+                    .includes(String(initial * 1000 + years * 12 * correction * 1000) + '₽')
+                );
+              },
+            };
+          }
+}

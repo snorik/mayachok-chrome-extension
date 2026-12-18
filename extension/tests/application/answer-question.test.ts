@@ -516,3 +516,349 @@ test('Запрос совета не подтверждает цель рост�
   expect(result.dialogue.awaiting).toBe('goal');
   expect(result.preferences).toEqual({});
 });
+
+test('После анкеты показываем выбор один раз и сохраняем число примеров', async () => {
+  const { ask } = session();
+  for (const q of ['100к руб', 'растить', '3 года', '5%']) await ask(q);
+  const conflict = await ask('через 2 года устроит');
+  expect(conflict.preferences).toMatchObject({ horizon_months: 36 });
+  expect(conflict.reply.content).toContain('24 мес.');
+  expect((await ask('срок до 24 мес.')).preferences).toMatchObject({ horizon_months: 24 });
+  const menu = await ask('могу отложить');
+  expect(menu.dialogue.awaiting).toBe('group');
+  expect(menu.reply.content).toContain('6. Смешанные');
+  expect(menu.reply.content.length).toBeLessThan(600);
+  for (const q of [
+    'Предложи пару фондов',
+    'так это справка! а мне нужны конкретные фонды',
+    'зациклился',
+    'покажи топ 3 фонда',
+  ]) {
+    const result = await ask(q);
+    expect(result.dialogue).toMatchObject({ awaiting: 'group', requestedCount: q.includes('3') ? 3 : 2 });
+    expect(result.reply.content.length).toBeLessThan(220);
+  }
+
+  const site = await import('../../src/browser/site-operation');
+  const { makeFund } = await import('../fixtures/fund');
+  const { GROUPS } = await import('../../src/domain/groups');
+  const read = vi
+    .spyOn(site, 'readSite')
+    .mockResolvedValueOnce(
+      [4, 3, 2, 1].map((id) => makeFund({ id, name: 'Фонд ' + id, group: GROUPS.mixed_moderate })),
+    );
+  try {
+    const result = await ask('6');
+    expect(result.preferences).toMatchObject({ group: 'mixed_moderate' });
+    expect(result.reply.funds?.map((f) => f.id)).toEqual([1, 2, 3]);
+    expect(result.reply.content).toContain('Фонд 1');
+    expect(result.reply.links).toContain(result.reply.funds?.[0].url);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+test.each([
+  ['100 тыщ', 100000, undefined],
+  ['100 тр', 100000, 'RUB'],
+  ['1 мульон', 1000000, undefined],
+  ['1,5 млн', 1500000, undefined],
+  ['100 к', 100000, undefined],
+] as const)('Разговорная сумма %s', async (question, amount, currency) => {
+  const c = greeting();
+  c.generator
+    .mockResolvedValueOnce(output({ intent: 'selection', amount: 1, currency: 'RUB' }))
+    .mockResolvedValueOnce(output({ text: '' }));
+  const result = await answerQuestion({
+    ...c,
+    question,
+    messages: [{ role: 'user', content: question }],
+    preferences: { goal: 'preserve', horizon_months: 36, horizon: 'long' },
+    dialogue: { ...emptyDialogue(), awaiting: 'amount' },
+  });
+  expect(result.preferences.amount).toBe(amount);
+  expect(result.preferences.currency).toBe(currency);
+  expect(result.dialogue.awaiting).toBe(currency ? 'risk' : 'currency');
+});
+
+test('Сумма с пробелом сохраняется вместе с целью и сроком', async () => {
+  const question = 'Подскажи какой выбрать, если у меня есть 100 к которые мне надо сохранить на 3 года';
+  const c = greeting();
+  c.generator
+    .mockResolvedValueOnce(output({ intent: 'selection', goal: 'preserve', horizon_months: 36 }))
+    .mockResolvedValueOnce(output({ text: '' }));
+  const result = await answerQuestion({ ...c, question, messages: [{ role: 'user', content: question }] });
+  expect(result.preferences).toMatchObject({ amount: 100000, goal: 'preserve', horizon_months: 36 });
+  expect(result.dialogue.awaiting).toBe('currency');
+  const { numericEvidence } = await import('../../src/dialogue/preferences');
+  expect(numericEvidence('100 к концу года', 'money').size).toBe(0);
+});
+
+test.each(['да', 'нет', '200 тр'])(
+  'Модель извлекает незнакомые выражения, подтверждение после восстановления — %s',
+  async (response) => {
+    const c = greeting();
+    const question = 'Полтора мульта хочу сберечь года на три';
+    c.generator.mockResolvedValueOnce(
+      output({ intent: 'selection', goal: 'preserve', amount: 1500000, horizon_months: 36 }),
+    );
+    const first = await answerQuestion({ ...c, question, messages: [{ role: 'user', content: question }] });
+    expect(c.generator.mock.calls[0][0].at(-1).content).not.toContain('availableFields');
+    expect(first.preferences).toEqual({ goal: 'preserve' });
+    expect(first.reply.content).toMatch(/1\s500\s000/);
+    expect(first.reply.content).toContain('36 мес.');
+    const { dialogue, preferences } = readDialogue(
+      JSON.parse(JSON.stringify({ dialogue: { ...first.dialogue, preferences: first.preferences } })),
+    );
+    expect(dialogue.proposal).toEqual({ amount: 1500000, horizon_months: 36 });
+    c.generator.mockResolvedValueOnce(output({ intent: 'chat' })).mockResolvedValueOnce(output({ text: '' }));
+    const second = await answerQuestion({
+      ...c,
+      dialogue,
+      preferences,
+      question: response,
+      messages: [first.reply, { role: 'user', content: response }],
+    });
+    if (response === '200 тр') expect(second.dialogue.proposal).toEqual({ horizon_months: 36 });
+    else expect(second.dialogue.proposal).toBeUndefined();
+    if (response === 'да') {
+      expect(second.preferences).toMatchObject({ amount: 1500000, horizon_months: 36, goal: 'preserve' });
+      expect(second.dialogue.awaiting).toBe('currency');
+    } else if (response === 'нет') expect(second.preferences).toEqual({ goal: 'preserve' });
+    else expect(second.preferences).toMatchObject({ amount: 200000, currency: 'RUB' });
+  },
+);
+
+test('Срок из примера не попадает в профиль, исправление срока сохраняет неподтверждённую сумму', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 100000, horizon_months: 24 }));
+  const first = await ask('у меня есть сотка тыщ руб');
+  expect(first.dialogue.proposal).toEqual({ amount: 100000 });
+  expect(first.reply.content).not.toContain('24');
+  expect(first.preferences).toMatchObject({ currency: 'RUB' });
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 500000, horizon_months: 60 }));
+  const second = await ask('срок 5 лет');
+  expect(second.dialogue.proposal).toEqual({ amount: 100000 });
+  expect(second.preferences).toMatchObject({ horizon_months: 60 });
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 100000, currency: 'RUB' }));
+  const third = await ask('сумма такая');
+  expect(third.preferences).toMatchObject({ amount: 100000, currency: 'RUB', horizon_months: 60 });
+  expect(third.dialogue.proposal).toBeUndefined();
+  expect(third.dialogue.awaiting).toBe('risk');
+});
+
+test('Одна реплика подтверждает сумму и задаёт срок, источник переживает перезапуск', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 100000, horizon_months: 24 }));
+  await ask('у меня есть сотка тыщ руб');
+  context.generator.mockResolvedValueOnce(
+    output({ intent: 'selection', confirm_field: 'amount', horizon_months: 60, amount: 42 }),
+  );
+  const changed = await ask('сумма верная, срок 5 лет');
+  expect(changed.preferences).toMatchObject({ goal: 'growth', amount: 100000, horizon_months: 60, currency: 'RUB' });
+  expect(changed.dialogue.sources).toMatchObject({
+    amount: 'у меня есть сотка тыщ руб',
+    horizon_months: 'сумма верная, срок 5 лет',
+  });
+  expect(changed.dialogue.awaiting).toBe('risk');
+});
+
+test('Короткие ответы на вопросы не переносят выдуманные условия из вывода модели', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  await ask('хочу потратить 100к куда их вложить?');
+  await ask('3 года');
+  context.generator.mockResolvedValueOnce(
+    output({ intent: 'selection', amount: 1, risk: 'no', currency: 'RUB', liquidity: 'anytime' }),
+  );
+  const currency = await ask('рубли');
+  expect(currency.dialogue.awaiting).toBe('risk');
+  expect(currency.reply.content).not.toContain('Не удалось');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', confirm_field: 'amount' }));
+  const risk = await ask('5%');
+  expect(risk.dialogue.awaiting).toBe('liquidity');
+  expect(risk.preferences).toMatchObject({ amount: 100000, currency: 'RUB', risk_loss_percent: 5 });
+});
+
+test('После двух одинаковых предположений запрашивается прямой ввод без потери профиля', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 100000 }));
+  await ask('сотка тысяч');
+  const repeat = await ask('что купить?');
+  expect(repeat.dialogue.retryConfirmation).toBe(true);
+  const retry = await ask('что купить?');
+  expect(retry.dialogue.proposal).toBeUndefined();
+  expect(retry.dialogue.awaiting).toBe('amount');
+  expect(retry.reply.content).toContain('цифрами');
+  expect((await ask('100к руб')).preferences).toMatchObject({ amount: 100000, currency: 'RUB', goal: 'growth' });
+});
+
+test('Явное ограничение по риску сохраняется даже при пропуске поля моделью', async () => {
+  const { ask, context } = session();
+  for (const q of ['растить', '100к руб', '3 года']) await ask(q);
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', count: 1 }));
+  const answer = await ask('готов потерпеть снижение до 5%');
+  expect(answer.dialogue.awaiting).toBe('liquidity');
+  expect(answer.dialogue.requestedCount).toBeUndefined();
+  expect(answer.preferences).toMatchObject({ risk_loss_percent: 5 });
+});
+
+test('После отступления короткое согласие требует нового вопроса о сумме', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', amount: 100000 }));
+  await ask('сотка тысяч');
+  context.generator.mockResolvedValueOnce(output({ intent: 'summary' }));
+  expect((await ask('напомни условия')).dialogue.suspended).toBe(true);
+  context.generator.mockResolvedValueOnce(output({ intent: 'confirm' }));
+  const resumed = await ask('да');
+  expect(resumed.preferences).not.toHaveProperty('amount');
+  expect(resumed.dialogue.proposal).toEqual({ amount: 100000 });
+  context.generator.mockResolvedValueOnce(output({ intent: 'chat' }));
+  expect((await ask('да')).preferences).toMatchObject({ amount: 100000 });
+});
+
+test('Контекст ответа определяет поле, множитель вычисляет движок', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  const reply = (fields: Record<string, unknown>) =>
+    context.generator.mockResolvedValueOnce(output({ intent: 'selection', ...fields }));
+  reply({ reply: 'quantity', value: 2, scale: 100000, unit: 'money', amount: 100000 });
+  const proposed = await ask('есть пару соток тыщ рублей');
+  expect(proposed.dialogue.proposal).toEqual({ amount: 200000 });
+  reply({ reply: 'accept', horizon_months: 12 });
+  expect((await ask('ага')).dialogue.awaiting).toBe('horizon');
+  reply({ reply: 'open_horizon', horizon_months: 24 });
+  expect((await ask('тратить не планирую')).preferences).not.toHaveProperty('horizon_months');
+  reply({ reply: 'quantity', unit: 'years', value: 5 });
+  expect((await ask('через лет 5')).dialogue.awaiting).toBe('risk');
+  reply({ reply: 'quantity', unit: 'percent', value: 5, amount: 5 });
+  expect((await ask('небольшое, процентов 5')).preferences).toMatchObject({
+    amount: 200000,
+    horizon_months: 60,
+    risk_loss_percent: 5,
+  });
+});
+
+test.each([
+  ['10 тр', { amount: 10000 }, { risk_loss_amount: 10000, risk_loss_currency: 'RUB' }],
+  ['небольшое, процентов 5', { risk_loss_percent: 5 }, { risk_loss_percent: 5 }],
+])('Короткий ответ о риске %s сохраняет бюджет', async (question, change, expected) => {
+  const { ask, context } = session();
+  for (const q of ['растить', '100к руб', '3 года']) await ask(q);
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', ...change }));
+  const result = await ask(question);
+  expect(result.preferences).toMatchObject({ amount: 100000, ...expected });
+  expect(result.dialogue.awaiting).toBe('liquidity');
+});
+
+test('Запрос сравнения прерывает анкету, значение ожидает единицы после перезапуска', async () => {
+  const { ask, context } = session();
+  for (const q of ['растить', '100к руб', '3 года']) await ask(q);
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'compare_examples', count: 2 }));
+  const comparison = await ask('хорошо а можешь мне топ 2 фонда сравнить?');
+  expect(comparison.dialogue.compareCount).toBe(2);
+  expect(comparison.reply.content).not.toContain('снижение');
+  expect((await ask('5')).dialogue.unitValue).toBe(5);
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'unit', unit: 'percent', value: 99 }));
+  expect((await ask('проценты')).preferences).toMatchObject({ amount: 100000, risk_loss_percent: 5 });
+});
+
+test('Повторная неудача оставляет вопрос открытым и позволяет вернуться к подбору', async () => {
+  const { ask } = session();
+  for (const q of ['растить', '100к руб', '3 года', '150%']) await ask(q);
+  const pause = await ask('150%');
+  expect(pause.reply.content).toContain('сравни два фонда');
+  expect(pause.preferences).not.toHaveProperty('risk_loss_percent');
+  expect((await ask('5%')).dialogue.awaiting).toBe('liquidity');
+});
+
+test('План покупки хранится отдельно от условий подбора и переживает смену задачи', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  await ask('100к руб');
+  const first = await ask('Есть 200 тысяч, хочу через пять лет купить машину. Что посоветуешь?');
+  expect(first.dialogue.work?.savings).toEqual({ initial: 200000, months: 60 });
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'savings', amount: 1500000 }));
+  const plan = await ask('Миллиона полтора. Могу откладывать по 15 тысяч.');
+  expect(plan.dialogue.work?.savings).toEqual({ initial: 200000, months: 60, target: 1500000, monthly: 15000 });
+  expect(plan.reply.content.replaceAll(' ', ' ')).toContain('не хватает 400 000 ₽');
+  expect(plan.preferences).toMatchObject({ amount: 100000, goal: 'growth' });
+  expect((await ask('а если 20 тысяч в месяц?')).dialogue.work?.savings?.monthly).toBe(20000);
+  expect((await ask('вернемся к подбору')).dialogue.awaiting).toBe('horizon');
+  expect((await ask('вернемся к расчету')).reply.content.replaceAll(' ', ' ')).toContain('не хватает 100 000 ₽');
+});
+test('Отказ не подменяет условие, настройки сохраняются локально', async () => {
+  const { ask } = session();
+  await ask('отвечай коротко');
+  await ask('растить');
+  const pause = await ask('не хочу отвечать');
+  expect(pause.dialogue.work?.deferred).toBe('declined');
+  expect(pause.preferences).not.toHaveProperty('amount');
+  const resume = await ask('вернемся к подбору');
+  expect(resume.dialogue.settings?.detail).toBe('brief');
+  expect(resume.dialogue.awaiting).toBe('amount');
+});
+
+test('Запрос меняет приоритет следующего вопроса без добавления выдуманного значения', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'ask_liquidity' }));
+  const result = await ask('Начнем с того, когда я смогу забрать деньги');
+  expect(result.dialogue.awaiting).toBe('liquidity');
+  expect(result.preferences).toEqual({ goal: 'growth' });
+  const changed = await ask('могу отложить');
+  expect(changed.preferences).toMatchObject({ goal: 'growth', liquidity: 'flexible' });
+  expect(changed.dialogue.awaiting).toBe('amount');
+});
+
+test('Исправление результата при ошибке маршрута не запускает вторую анкету', async () => {
+  const { ask, context } = session();
+  await ask('растить');
+  context.generator
+    .mockResolvedValueOnce(output({ intent: 'tools', reply: 'compare' }))
+    .mockResolvedValueOnce([{ intent: 'selection', generated_text: [{ content: '' }] }]);
+  const result = await ask('Какой из двух мне интереснее?');
+  expect(result.reply.content).toContain('Какие фонды сравнить');
+  expect(result.preferences).toEqual({ goal: 'growth' });
+  expect(result.dialogue.awaiting).toBe('amount');
+});
+
+test('Незнакомая формулировка риска требует подтверждения и не заменяет бюджет', async () => {
+  const { ask, context } = session();
+  for (const q of ['растить', '100к руб', '3 года']) await ask(q);
+  context.generator.mockResolvedValueOnce(
+    output({ intent: 'selection', reply: 'quantity', value: 5, unit: 'percent' }),
+  );
+  const first = await ask('одну двадцатую');
+  expect(first.dialogue.proposal).toEqual({ risk_loss_percent: 5 });
+  expect(first.preferences).not.toHaveProperty('risk_loss_percent');
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'accept' }));
+  const result = await ask('именно так');
+  expect(result.preferences).toMatchObject({ amount: 100000, risk_loss_percent: 5 });
+  expect(result.dialogue.sources?.risk_loss_percent).toBe('одну двадцатую');
+});
+test('Процент исправляет предположение без подтверждения старого числа', async () => {
+  const { ask, context } = session();
+  for (const q of ['растить', '100к руб', '3 года']) await ask(q);
+  context.generator.mockResolvedValueOnce(
+    output({ intent: 'selection', reply: 'quantity', value: 10, unit: 'percent' }),
+  );
+  await ask('одну десятую');
+  const fixed = await ask('5%');
+  expect(fixed.dialogue.proposal).toBeUndefined();
+  expect(fixed.preferences).toMatchObject({ risk_loss_percent: 5 });
+});
+test('Отложенный вопрос не возвращается сразу после изменения другого поля', async () => {
+  const { ask } = session();
+  await ask('растить');
+  await ask('не хочу отвечать');
+  const result = await ask('3 года');
+  expect(result.dialogue.awaiting).not.toBe('amount');
+  expect(result.preferences).not.toHaveProperty('amount');
+  expect(result.dialogue.work?.deferredField).toBe('amount');
+  expect((await ask('вернемся к подбору')).dialogue.awaiting).toBe('amount');
+});

@@ -8,9 +8,10 @@ import {
 } from './preferences';
 
 export type Turn =
-  | { kind: 'chat'; answer: string; intro?: boolean }
+  | { kind: 'chat'; answer: string; intro?: boolean; compareCount?: 2 | 3 }
+  | ({ kind: 'examples' } & import('../application/research-agent').Research)
   | { kind: 'units'; field: 'risk' | 'horizon'; value: number; answer: string }
-  | { kind: 'selection'; count?: number }
+  | { kind: 'selection'; count?: number; ask?: { field: Field | null; answer: string; retry?: boolean } }
   | { kind: 'route' };
 
 export function profileReply(

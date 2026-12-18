@@ -1,9 +1,9 @@
-import { emptyDialogue, readDialogue, isFundReference, historyKeys } from '../dialogue/state';
+import { recoverQuestion, emptyDialogue, readDialogue, isFundReference, historyKeys } from '../dialogue/state';
 import { isRecord } from '../validation';
 import type { ReviewGenerator, ToolGenerator, Conditional, ChatMessage } from '../application/context';
 import { ui } from './elements';
 import { answerQuestion } from '../application/answer-question';
-import { nextField, type Preferences } from '../dialogue/preferences';
+import { type Preferences } from '../dialogue/preferences';
 import type { ExtensionMessage, ModelState, RuntimeResponse, RuntimeResults } from '../runtime/state';
 import { CalculationError } from '../domain/calculations.ts';
 import { persistConversation, validPendingFundResearch } from '../dialogue/conversation.ts';
@@ -482,21 +482,15 @@ ui.form.addEventListener('submit', async (event) => {
         message,
       )
     ) {
-      message = /сотк[ауи]/iu.test(question)
-        ? 'Под «соткой» вы имеете в виду сто тысяч рублей или другую сумму?'
-        : /вклад|депозит/iu.test(question)
-          ? 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?'
-          : /сравн|дешев|хуже|лучше/iu.test(question)
-            ? 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?'
-            : (asked = nextStep(preferences)) || 'Что именно вы хотите узнать о фондах?';
-      if (asked)
-        dialogue = {
-          ...dialogue,
-          awaiting: nextField(preferences),
-          pending: asked,
-          intent: 'selection',
-          unitValue: undefined,
-        };
+      if (/вклад|депозит/iu.test(question))
+        message = 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?';
+      else if (/сравн|дешев|хуже|лучше/iu.test(question))
+        message = 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?';
+      else {
+        dialogue = recoverQuestion(dialogue, preferences);
+        asked = dialogue.pending;
+        message = asked || 'Что именно вы хотите узнать о фондах?';
+      }
     }
     hints.set(getHints(dialogue.list), { keep: true });
     messages.push({

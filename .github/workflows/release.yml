@@ -41,8 +41,7 @@ jobs:
           if ! git diff --quiet "$previous" HEAD -- extension docs/release-install.md docs/release-notices.md; then
             tag="${previous%.*}.$((${previous##*.} + 1))"
             sed -Ei 's/("version": ")[0-9.]+"/\1'"${tag#v}"'"/' extension/manifest.json
-            sed -Ei "s/v[0-9]+\.[0-9]+\.[0-9]+/$tag/g" site/index.html
-            git add extension/manifest.json site/index.html
+            git add extension/manifest.json
             git commit -m "Подготовить выпуск $tag"
             git tag "$tag"
             echo "new=true" >> "$GITHUB_OUTPUT"
@@ -51,7 +50,11 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           test "v$(bun -p 'require("./extension/manifest.json").version')" = "$tag"
-          grep -Fq "/releases/download/$tag/mayachok.zip" site/index.html
+          grep -Fq 'href="https://github.com/snorik/mayachok-chrome-extension/releases"' site/index.html
+          if grep -Fq '/releases/' site/index.html; then
+            echo "На лендинге нужна постоянная ссылка на раздел релизов."
+            exit 1
+          fi
 
       - name: Проверить расширение и архив
         if: steps.version.outputs.published != 'true'

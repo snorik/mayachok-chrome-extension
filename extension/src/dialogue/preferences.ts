@@ -183,7 +183,15 @@ export function standaloneHorizon(text: string, awaitingHorizon: boolean) {
 
 // Единица измерения после числа. Исходная цитата модели остаётся без изменений.
 function normalizeMoneyUnit(text: string) {
-  return text.replace(/(\d\s*)р(?=[\s.,!?;:]|$)/giu, '$1₽');
+  return (
+    text
+      .replace(/(\d)\s*т\.?\s*р\.?(?=[\s.,!?;:]|$)/giu, '$1 тыс ₽')
+      .replace(/(\d)\s*тыщ(?:а|и|у)?(?=[\s.,!?;:]|$)/giu, '$1 тыс')
+      .replace(/(\d)\s*(?:мульон|мильон|лям)(?:а|ов)?(?=[\s.,!?;:]|$)/giu, '$1 млн')
+      // «100 к которые…» — сумма, но «100 к концу года» содержит предлог.
+      .replace(/(\d)\s+к(?=\s+котор|\s*[,.!?;:]|\s*$)/giu, '$1 тыс')
+      .replace(/(\d\s*)р(?=[\s.,!?;:]|$)/giu, '$1₽')
+  );
 }
 
 export function numericEvidence(text: string, unit: 'all' | 'money' | 'percent' | 'months' = 'all') {
@@ -556,7 +564,7 @@ export const accessAnswers = [
 ];
 
 export const questions = {
-  group: 'В какой из перечисленных групп показать примеры? Можно написать название группы целиком.',
+  group: 'В какой группе показать примеры фондов? Напишите номер или полное название.',
   goal: GOAL_QUESTION,
   amount: 'Какую сумму вы хотите рассмотреть? Это нужно для проверки доступности и расходов.',
   horizon: HORIZON_QUESTION,
@@ -573,18 +581,27 @@ export function isField(value: unknown): value is Field {
 export function legacyField(text?: string | null) {
   return (Object.keys(questions) as Field[]).find((field) => questions[field] === text) ?? null;
 }
-export function nextField(state: Preferences): Field | null {
-  if (state.risk === 'no' || state.hard_loss_limit) return null;
-  if (!state.goal) return 'goal';
-  if (!state.amount) return 'amount';
-  if (!state.horizon || !state.horizon_months) return 'horizon';
-  if (!state.currency) return 'currency';
+// Условия, влияющие на вывод о соответствии. Ранжируем только незаполненные поля.
+// Приоритет можно менять без повторного сбора уже известных значений.
+export function missingFields(state: Preferences): Field[] {
+  if (state.risk === 'no' || state.hard_loss_limit) return [];
+  const missing: Field[] = [];
+  if (!state.goal) missing.push('goal');
+  if (!state.amount) missing.push('amount');
+  if (!state.horizon || !state.horizon_months) missing.push('horizon');
+  if (!state.currency) missing.push('currency');
   if (!state.risk || state.risk === 'unknown' || (state.risk_loss_percent == null && state.risk_loss_amount == null))
-    return 'risk';
-  if (state.risk_loss_amount != null && !state.risk_loss_currency) return 'risk_loss_currency';
-  if (!state.liquidity || state.liquidity === 'unknown') return 'liquidity';
-  if (state.goal === 'income' && (!state.income_mode || state.income_mode === 'unknown')) return 'income_mode';
-  return null;
+    missing.push('risk');
+  if (state.risk_loss_amount != null && !state.risk_loss_currency) missing.push('risk_loss_currency');
+  if (!state.liquidity || state.liquidity === 'unknown') missing.push('liquidity');
+  if (state.goal === 'income' && (!state.income_mode || state.income_mode === 'unknown')) missing.push('income_mode');
+  return missing;
+}
+export function nextField(state: Preferences, focus?: unknown): Field | null {
+  const missing = missingFields(state);
+  if (missing.includes('risk_loss_currency')) return 'risk_loss_currency';
+  if (isField(focus) && missing.includes(focus)) return focus;
+  return missing[0] ?? null;
 }
 export function nextStep(state: Preferences) {
   const field = nextField(state);

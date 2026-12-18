@@ -1,3 +1,4 @@
+import { Evidence } from '../../src/application/evidence';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { toolQuestion as answerQuestion } from '../fixtures/semantic';
 import { advance, emptyDialogue, restoreDialogue } from '../../src/dialogue/state';
@@ -200,4 +201,19 @@ test('Панель передаёт ограниченную схему лока
     'target',
     'evidence',
   ]);
+});
+
+test('Параллельные чтения используют один снимок только до конца реплики', async () => {
+  const request = { ensureSite: vi.fn(async () => {}), id: 1 };
+  const first = new Evidence();
+  await Promise.all([first.catalog(request), first.catalog(request), first.details(request), first.details(request)]);
+  expect(catalog).toHaveBeenCalledTimes(1);
+  expect(details).toHaveBeenCalledTimes(1);
+  const second = new Evidence();
+  await second.catalog(request);
+  await second.details(request);
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(details).toHaveBeenCalledTimes(2);
+  request.ensureSite.mockRejectedValueOnce(Error('Сменили вкладку'));
+  await expect(second.details(request)).rejects.toThrow('Сменили вкладку');
 });

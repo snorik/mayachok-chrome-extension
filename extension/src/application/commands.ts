@@ -1,0 +1,19 @@
+import type { QuestionContext } from './context';
+
+// Явные команды навигации и одно числовое поле открытого калькулятора.
+// Любая дополнительная фраза возвращает управление интерпретатору.
+export function command(c: QuestionContext) {
+  const input = c.question.trim().toLowerCase();
+  if (/^(?:вернись|верн[её]мся|назад) к подбору[.!]?$/u.test(input)) return { intent: 'selection', reply: 'resume' };
+  if (!c.dialogue?.work?.savings) return;
+  if (/^(?:вернись|верн[её]мся|назад) к расч[её]ту[.!]?$/u.test(input))
+    return { intent: 'selection', reply: 'savings' };
+  if (
+    c.dialogue.work.active === 'savings' &&
+    /^(?:ежемесячный взнос|взнос|цель|старт)\s+\d[\d .,]*\s*(?:тыс\.?|млн|тысяч[аи]?)?\s*(?:руб(?:лей|ля|ль)?|₽)[.!]?$/u.test(
+      input,
+    )
+  )
+    return { intent: 'selection', reply: 'savings' };
+  return undefined;
+}

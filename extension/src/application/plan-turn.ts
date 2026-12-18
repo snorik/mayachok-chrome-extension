@@ -1,9 +1,9 @@
+import { reduceProfile, type ProfileState } from '../dialogue/profile-reducer';
 import { tools } from '../tools/registry';
-import { questions, checkPreferenceEvidence, validPreferenceField, type Field } from '../dialogue/preferences';
+import { questions, type Field } from '../dialogue/preferences';
 import { dialoguePrompt } from '../dialogue/conversation';
 import { parseToolCalls } from '../dialogue/intent';
-import { readSite } from '../browser/site-operation';
-import { fetchCatalog } from '../browser/catalog';
+
 import { fundIdFromUrl } from '../browser/site-context';
 import { describeTool } from '../panel/answer-status';
 import { validateNamedComparison, validateOverlapCall } from '../tools/named-comparison-tool';
@@ -15,24 +15,30 @@ export type TurnContext = Pick<
   'preferences' | 'generator' | 'requireSite' | 'setWork' | 'question' | 'siteUrl' | 'suggestionFunds'
 > & {
   turn: Turn;
+  dialogue?: import('../dialogue/state').Dialogue;
+  settings?: import('../dialogue/workspace').Settings;
   awaiting: Field | null;
   requestedCount?: number;
   rejected: Set<number>;
   previousTurns: ChatMessage[];
 };
-export async function planTurn({
-  turn,
-  awaiting,
-  requestedCount,
-  preferences,
-  generator,
-  requireSite,
-  setWork,
-  question,
-  siteUrl,
-  suggestionFunds,
-  previousTurns,
-}: TurnContext) {
+export async function planTurn(
+  {
+    turn,
+    dialogue,
+    awaiting,
+    requestedCount,
+    preferences,
+    generator,
+    requireSite,
+    setWork,
+    question,
+    siteUrl,
+    suggestionFunds,
+    previousTurns,
+  }: TurnContext,
+  agent: import('./agent').Agent,
+) {
   const pendingQuestion = awaiting ? questions[awaiting] : null;
   const previousAssistant = previousTurns.filter((m) => m.role === 'assistant').at(-1);
   // Уточняющий вопрос сохраняет тему ещё на одну реплику.
@@ -51,7 +57,7 @@ export async function planTurn({
       text: '',
     };
   }
-  const readCatalog = () => readSite(fetchCatalog);
+
   let pageFund: Fund | null = null;
   const activeFundId = fundIdFromUrl(siteUrl);
   if (
@@ -60,7 +66,7 @@ export async function planTurn({
       /истори|в\s+прошлом|раньше\s+менял/iu.test(question))
   ) {
     setWork(describeTool('get_funds'));
-    const catalog = await readCatalog();
+    const catalog = await agent.evidence.readCatalog();
     pageFund = catalog.find((f) => f.id === activeFundId) || null;
   }
   const prompt = [
@@ -98,12 +104,17 @@ export async function planTurn({
   }
   const selection = result[0]?.intent === 'selection' || calls.some((call) => call?.name === 'update_preferences');
   if (result[0]?.intent === 'selection') calls = [];
-  for (const call of calls)
-    if (call?.name === 'update_preferences') {
-      if (Object.entries(call.params).some(([k, v]) => !validPreferenceField(k, v)))
-        throw new Error('Уточните запрос: значение вне допустимого диапазона.');
-      preferences = checkPreferenceEvidence(call.params, question, preferences, awaiting);
-    }
+  const updates = calls.flatMap((call) =>
+    call?.name === 'update_preferences'
+      ? [{ type: 'set' as const, patch: call.params, label: 'условия', evidence: question }]
+      : [],
+  );
+  let profile: ProfileState | undefined;
+  if (updates.length) {
+    profile = reduceProfile(preferences, dialogue, updates, question, awaiting);
+    if (profile.rejected.length) throw Error('Уточните запрос: не удалось проверить условия.');
+    preferences = profile.preferences;
+  }
   // Проверяем все явно названные объекты до выполнения первого шага.
   for (const call of calls) {
     if (call?.name === 'compare_named_funds') validateNamedComparison(call.params, question);
@@ -131,5 +142,15 @@ export async function planTurn({
         (call) => call?.name === 'update_preferences' && Object.hasOwn(call.params, 'holdings'),
       ),
     });
-  return { preferences, selection, calls: steps, previousAssistant, clarificationTopic, pendingQuestion, result, text };
+  return {
+    profile,
+    preferences,
+    selection,
+    calls: steps,
+    previousAssistant,
+    clarificationTopic,
+    pendingQuestion,
+    result,
+    text,
+  };
 }

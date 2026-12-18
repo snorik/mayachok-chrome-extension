@@ -1,7 +1,7 @@
 import { makeFund } from '../fixtures/fund';
 import { assert } from 'vitest';
 import { tools as schemas } from '../../src/tools/registry.ts';
-import panel from '../../src/application/model-answer.ts?raw';
+import { handlers } from '../../src/application/tool-handler';
 import planner from '../../src/application/plan-turn.ts?raw';
 import parser from '../../src/dialogue/intent.ts?raw';
 import { test, expect } from 'vitest';
@@ -21,7 +21,8 @@ test('панель, маршрутизатор, разбор, обработчи
   expect(names.toSorted()).toEqual(match[1].split('|').sort());
   for (const name of names) {
     expect(describeTool(name)).not.toBe(UNKNOWN_TOOL_LABEL);
-    expect(name === 'update_preferences' ? planner : panel).toContain("call?.name === '" + name + "'");
+    if (name === 'update_preferences') expect(planner).toContain("call?.name === 'update_preferences'");
+    else expect(handlers).toHaveProperty(name, expect.any(Function));
     expect(() => parseToolCall(serializeCall(name, { invented: 1 }))).toThrow();
   }
   const engine = {

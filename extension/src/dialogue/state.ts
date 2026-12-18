@@ -1,4 +1,14 @@
-import { isField, legacyField, type Field, validPreferences } from './preferences';
+import { restoreWorkspace, type Settings, type Work } from './workspace';
+import {
+  nextField,
+  questions,
+  isField,
+  legacyField,
+  type Field,
+  type Preferences,
+  validPreferenceField,
+  validPreferences,
+} from './preferences';
 import { isRecord } from '../validation';
 import type { FundReference } from '../domain/fund';
 
@@ -14,7 +24,46 @@ const actions = [
   'chat',
 ] as const;
 export type Action = (typeof actions)[number];
+export interface Proposal {
+  risk_loss_percent?: number;
+  risk_loss_amount?: number;
+  amount?: number;
+  horizon_months?: number;
+  currency?: string;
+}
+function isProposal(value: unknown): value is Proposal {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length > 0 &&
+    !(value.risk_loss_percent != null && value.risk_loss_amount != null) &&
+    Object.entries(value).every(
+      ([key, v]) =>
+        ['amount', 'horizon_months', 'currency', 'risk_loss_percent', 'risk_loss_amount'].includes(key) &&
+        validPreferenceField(key, v),
+    )
+  );
+}
+export type Sources = Partial<Record<keyof Preferences, string>>;
+function restoreSources(value: unknown, fields: unknown): Sources | undefined {
+  if (!isRecord(value) || !isRecord(fields)) return;
+  const entries = Object.entries(value).filter(
+    ([key, text]) =>
+      Object.hasOwn(fields, key) &&
+      validPreferenceField(key, fields[key]) &&
+      typeof text === 'string' &&
+      text.length <= 360,
+  );
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
 export interface Dialogue {
+  settings?: Settings;
+  work?: Work;
+  sources?: Sources;
+  pendingSources?: Sources;
+  proposal?: Proposal;
+  suspended?: boolean;
+  retryConfirmation?: boolean;
+  repeatedField?: boolean;
   version: 1;
   list: FundReference[];
   focus: FundReference | null;
@@ -24,6 +73,7 @@ export interface Dialogue {
   awaiting?: Field | null;
   requestedCount?: number;
   unitValue?: number;
+  compareCount?: 2 | 3;
   intent?: 'selection' | 'intro';
 }
 export function emptyDialogue(): Dialogue {
@@ -57,13 +107,25 @@ export function restoreDialogue(value: unknown): Dialogue {
     (pending !== null && typeof pending !== 'string')
   )
     return emptyDialogue();
+  const keepProposal = (pending || value.suspended === true) && isProposal(value.proposal);
+  const sources = restoreSources(value.sources, value.preferences);
+  const pendingSources = restoreSources(value.pendingSources, value.proposal);
   return {
+    ...restoreWorkspace(value),
+    ...(sources ? { sources } : {}),
+    ...(isField(value.awaiting) && value.repeatedField === true ? { repeatedField: true } : {}),
+    ...(keepProposal && value.retryConfirmation === true ? { retryConfirmation: true } : {}),
+    ...(keepProposal && pendingSources ? { pendingSources } : {}),
     version: 1,
     list: list.map(reference),
     focus: focus && reference(focus),
     excluded,
     last: last as Dialogue['last'],
     pending,
+    ...(keepProposal
+      ? { proposal: value.proposal as Proposal, ...(value.suspended === true ? { suspended: true } : {}) }
+      : {}),
+    ...(value.compareCount === 2 || value.compareCount === 3 ? { compareCount: value.compareCount } : {}),
     ...(typeof value.unitValue === 'number' && Number.isFinite(value.unitValue) && value.unitValue >= 0
       ? { unitValue: value.unitValue }
       : {}),
@@ -107,4 +169,78 @@ export const historyKeys = [
 export function readDialogue(stored: Record<string, unknown>) {
   const saved = isRecord(stored.dialogue) && stored.dialogue.version === 1 ? stored.dialogue : stored;
   return { saved, preferences: validPreferences(saved.preferences), dialogue: restoreDialogue(stored.dialogue) };
+}
+
+export function finishDialogue(
+  previous: Dialogue,
+  next: Dialogue,
+  step: {
+    turn: import('./turn').Turn;
+    work?: Work;
+    settings?: Settings;
+    profile?: import('./profile-reducer').ProfileState;
+    field: Field | null;
+    awaiting: Field | null;
+    selection: boolean;
+    displayed: boolean;
+    requestedCount?: number;
+  },
+): Dialogue {
+  const { turn, field, awaiting, selection, displayed, requestedCount, profile } = step;
+  const result = { ...next, awaiting: field };
+  const work = step.work ?? previous.work;
+  const settings = step.settings ?? previous.settings;
+  if (work && Object.keys(work).length) result.work = work;
+  if (settings && Object.keys(settings).length) result.settings = settings;
+  const sideTask =
+    turn.kind === 'examples' || (turn.kind === 'route' && work?.active === 'research' && !profile && !next.pending);
+  const continuing =
+    !selection &&
+    previous.intent === 'selection' &&
+    (sideTask || (next.last?.type === 'chat' && !next.pending && !displayed));
+  if (
+    turn.kind === 'selection' &&
+    field &&
+    field === awaiting &&
+    turn.ask &&
+    !turn.count &&
+    !profile?.changed &&
+    previous.unitValue == null
+  )
+    result.repeatedField = true;
+  if (continuing) {
+    result.awaiting = awaiting;
+    if (previous.unitValue != null) result.unitValue = previous.unitValue;
+  }
+  if (continuing && sideTask && previous.requestedCount) result.requestedCount = previous.requestedCount;
+  if (work?.deferredField === awaiting && work.paused) delete result.unitValue;
+  if (field && field === awaiting && profile?.rejected.length && previous.unitValue != null)
+    result.unitValue = previous.unitValue;
+  if (turn.kind === 'chat' && turn.compareCount) result.compareCount = turn.compareCount;
+  if (turn.kind === 'units') result.unitValue = turn.value;
+  if (turn.kind === 'chat' && turn.intro) result.intent = 'intro';
+  else if (selection || field || continuing) result.intent = 'selection';
+  if (result.intent === 'selection' && requestedCount && !displayed) result.requestedCount = requestedCount;
+  const sources = profile?.sources ?? previous.sources;
+  if (sources && Object.keys(sources).length) result.sources = sources;
+  if (profile && Object.keys(profile.proposal).length) {
+    if (turn.kind === 'selection' && turn.ask?.retry) result.retryConfirmation = true;
+    if (field) result.suspended = true;
+    result.proposal = profile.proposal;
+    result.pendingSources = profile.pendingSources;
+  }
+  if (!profile && previous.proposal && (!displayed || sideTask) && !selection) {
+    result.proposal = previous.proposal;
+    result.pendingSources = previous.pendingSources;
+    result.suspended = true;
+    result.requestedCount = previous.requestedCount;
+  }
+  return result;
+}
+
+export function recoverQuestion(previous: Dialogue, preferences: Preferences): Dialogue {
+  if (previous.proposal && !previous.suspended) return previous;
+  const awaiting = nextField(preferences);
+  if (!awaiting) return previous;
+  return { ...previous, awaiting, pending: questions[awaiting], intent: 'selection', unitValue: undefined };
 }

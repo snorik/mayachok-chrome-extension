@@ -1,52 +1,46 @@
-import { checkPlan, contextId, instruction, planScope, planTool } from '../dialogue/fund-plan';
-import { advance, emptyDialogue, type Action } from '../dialogue/state';
-import { checkPreferenceEvidence, numericEvidence } from '../dialogue/preferences.ts';
+import { reviewSearch } from './review-search';
+import { Agent } from './agent';
+import { research, comparisonReport, siteTools } from './research-agent';
+import { planContext } from './context-plan';
+import { finishDialogue, advance, emptyDialogue, type Action } from '../dialogue/state';
+import { numericEvidence } from '../dialogue/preferences.ts';
 import {
-  dialogueHelp,
   clarificationReply,
-  asksCardTopic,
   moneyMarketExample,
   wantsExample,
-  similarComparison,
-  dialoguePrompt,
   resolvePositions,
-  followupSize,
   isCombinedFundResearch,
   isAmbiguousFundOrdinal,
-  isFundPageTopicQuestion,
 } from '../dialogue/conversation.ts';
-import { parseAnonymousHoldings, describeAnonymousHoldings } from '../domain/anonymous-holdings.ts';
+import { describeAnonymousHoldings } from '../domain/anonymous-holdings.ts';
 import { studyAdvice, needsStudyFacts } from '../dialogue/study-advice.ts';
-import { describeGuidance } from '../domain/category-rules.ts';
 import { describeTool } from '../panel/answer-status.ts';
 import { readSite } from '../browser/site-operation.ts';
 import { describeComparison, describeComparisonRisk } from '../domain/comparison-result.ts';
-import { fundIdFromUrl } from '../browser/site-context.ts';
-import { fetchFundDetails } from '../browser/fund-details.ts';
+
 import { resolveDetailsFund, describeFundDetails, describeSimpleFundDetails } from '../tools/fund-details-tool.ts';
-import { fetchCatalog } from '../browser/catalog.ts';
-import { nextStep, GROUPS } from '../dialogue/intent.ts';
-import { similarFunds, alternativeQuery } from '../domain/comparison.ts';
-import { lowerFeeAlternatives, searchTopic, topicMatches, queryFunds, describeFund } from '../domain/fund-query.ts';
+import { GROUPS } from '../dialogue/intent.ts';
+import { similarFunds } from '../domain/comparison.ts';
+import { lowerFeeAlternatives, topicMatches, queryFunds, describeFund } from '../domain/fund-query.ts';
 import { fundLinks, fundSectionLinks } from '../panel/trusted-links.ts';
 import { calculateConditionalCall } from '../tools/conditional-tool.ts';
 import { validateHistoricalCall, validateHistoricalFund, describeHistoricalWindows } from '../tools/historical-tool.ts';
 import { validateHistoricalPeriod, describeHistoricalPeriod } from '../tools/historical-period-tool.ts';
-import { describeNamedComparison } from '../tools/named-comparison-tool.ts';
-import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfolio-overlap.ts';
+
 import type { Fund, FundReference } from '../domain/fund';
 import type { QuestionContext, Conditional } from './context';
 import { compareForPreferences } from './compare-funds';
 import { searchKnowledge } from '../tools/research';
-import { type Turn } from '../dialogue/turn';
-import { nextField, legacyField, questions, type Field } from '../dialogue/preferences';
-import { modelAnswer } from './model-answer';
-const readCatalog = () => readSite(fetchCatalog);
 
-export async function executeTurn(
-  {
+import { legacyField, questions, type Field } from '../dialogue/preferences';
+import { modelAnswer } from './model-answer';
+
+export async function executeTurn(context: QuestionContext, task: import('./task-manager').TaskDecision, agent: Agent) {
+  const { turn, objective } = task;
+  let profile = task.profile;
+  let {
     dialogue,
-    question,
+
     messages,
     preferences,
     suggestionFunds,
@@ -59,9 +53,7 @@ export async function executeTurn(
     generator,
     setWork,
     requireSite,
-  }: QuestionContext,
-  turn: Turn,
-) {
+  } = context;
   suggestionFunds = dialogue?.list ?? suggestionFunds;
   const previous = dialogue ?? {
     ...emptyDialogue(),
@@ -87,72 +79,18 @@ export async function executeTurn(
     .map((m) => [m.role, m.content.slice(0, 160)]);
   const last = previousTurns.at(-1);
   const awaiting = previous.awaiting === undefined ? legacyField(last?.asked ?? previous.pending) : previous.awaiting;
-  const help =
-    turn.kind === 'route' ? dialogueHelp(question, awaiting, preferences, previousTurns.at(-2)?.content) : null;
   const requestedCount = turn.kind === 'selection' && turn.count ? turn.count : previous.requestedCount;
   let field: Field | null = null;
   let selection = false;
-  const scope = planScope(question, previous);
-  question = scope.question;
-  const alternative = alternativeQuery(question);
-  const topic = searchTopic(question);
-  const contextualId = contextId(question, previous, siteUrl);
-  const rejected = new Set(previous.excluded);
   let excludedIds: number[] = [];
-  const explicit = /[a-z]{2,}/iu.test(question);
-  const dependentSearch =
-    /найд|подбер|покаж/iu.test(question) &&
-    /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question) &&
-    !similarComparison(question);
-  const needsPlan =
-    !dependentSearch &&
-    (!explicit || alternative !== null) &&
-    !researchFollowup &&
-    !conditional &&
-    !confirmed &&
-    (scope.contextual ||
-      topic ||
-      alternative !== null ||
-      asksCardTopic(question) ||
-      isFundPageTopicQuestion(question) ||
-      similarComparison(question) ||
-      isCombinedFundResearch(question));
-  let decision;
-  if (turn.kind === 'route' && !help && scope.blocked) decision = checkPlan('', question, previous, siteUrl);
-  else if (turn.kind === 'route' && !help && needsPlan) {
-    await requireSite();
-    setWork(describeTool('plan'));
-    const response = await generator(
-      [
-        { role: 'system', content: instruction },
-        {
-          role: 'user',
-          content: dialoguePrompt(previousTurns, question, {
-            conditions: preferences,
-            lastQuestion: previous.pending,
-            previousFundsCount: previous.list.length,
-            previousFunds: previous.list.slice(0, 3).map(({ name, ticker, isin }) => ({ name, ticker, isin })),
-            focus: previous.focus?.name,
-            lastAction: previous.last?.type,
-            pageId: fundIdFromUrl(siteUrl),
-          }),
-        },
-      ],
-      { tools: [planTool], max_new_tokens: 384, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } },
-    );
-    await requireSite();
-    decision = checkPlan(response[0]?.generated_text?.at(-1)?.content ?? '', question, previous, siteUrl);
-  }
-  const positions = decision?.ids ?? [];
-  const kind = decision?.kind;
-  const anonymous = parseAnonymousHoldings(question);
-
+  const { help, alternative, topic, contextualId, rejected, decision, positions, kind, anonymous, question } =
+    await planContext(context, turn, previous, awaiting);
   let searchDone = false;
   let pending: string | null = null;
   async function inspect(selected: FundReference[], overlap = false) {
     setWork(describeTool('get_fund_details'));
     const details = await readSite((context) =>
-      Promise.all(selected.map((f) => fetchFundDetails({ ...context, id: f.id }))),
+      Promise.all(selected.map((f) => agent.evidence.details({ ...context, id: f.id }))),
     );
     action = selected.length === 1 ? 'details' : overlap ? 'overlap' : 'compare';
     objects = selected.map((f) => f.id);
@@ -167,27 +105,31 @@ export async function executeTurn(
       return description;
     }
     setWork(describeTool(overlap ? 'compare_fund_holdings' : 'compare_named_funds'));
-    if (overlap)
-      return describeIssuerOverlap(disclosedIssuerOverlap(details)) + '\nНе является инвестиционной рекомендацией';
-    const comparison = describeNamedComparison(details);
-    fundDescriptions.push(...comparison.split('\n\n').slice(1, 1 + details.length));
-    return comparison;
+    const report = comparisonReport(details, overlap ? 'overlap' : 'compare', previous.settings ?? {});
+    fundDescriptions.push(...report.cards);
+    return report.body;
   }
   async function executePlan() {
-    const result = await modelAnswer({
-      turn,
-      awaiting,
-      requestedCount,
-      preferences,
-      generator,
-      requireSite,
-      setWork,
-      rejected,
-      question,
-      siteUrl: contextualId ? 'https://finmayak.com/funds/' + contextualId : null,
-      suggestionFunds: previous.focus ? [previous.focus] : suggestionFunds,
-      previousTurns,
-    });
+    const result = await modelAnswer(
+      {
+        turn,
+        dialogue: previous,
+        settings: previous.settings,
+        awaiting,
+        requestedCount,
+        preferences,
+        generator,
+        requireSite,
+        setWork,
+        rejected,
+        question,
+        siteUrl: contextualId ? 'https://finmayak.com/funds/' + contextualId : null,
+        suggestionFunds: previous.focus ? [previous.focus] : suggestionFunds,
+        previousTurns,
+      },
+      agent,
+    );
+    profile = result.profile ?? profile;
     ({
       field,
       selection,
@@ -206,12 +148,7 @@ export async function executeTurn(
     } = result);
   }
   const previousMessage = previousTurns.at(-1);
-  const amountConfirmed =
-    previousMessage?.role === 'assistant' &&
-    previousMessage.confirmAmount === true &&
-    /^(?:да|верно|точно|именно|всё верно|все верно)[!. ]*$/iu.test(question);
-  let confirmAmount = false,
-    offerExamples = false;
+  let offerExamples = false;
   const listIds = kind === 'list' ? previous.list.map((f) => f.id).filter((id) => !rejected.has(id)) : null;
   if (turn.kind === 'chat' || turn.kind === 'units') {
     answer = turn.answer;
@@ -220,11 +157,29 @@ export async function executeTurn(
       field = turn.field;
       selection = true;
     }
+  } else if (turn.kind === 'examples') {
+    const evidence = await research(turn, siteTools(requireSite, setWork, agent), rejected, agent);
+    transient = true;
+    nextSuggestions = evidence.funds;
+    const prefix = turn.group + '. Примеры по алфавиту, без ранжирования.';
+    if (evidence.details) {
+      action = turn.operation === 'overlap' ? 'overlap' : 'compare';
+      const report = comparisonReport(evidence.details, turn.operation, previous.settings ?? {});
+      answer = prefix + '\n\n' + report.body;
+      fundDescriptions = report.cards;
+      nextLinks.push(...evidence.details.flatMap(fundSectionLinks));
+    } else if (turn.operation === 'list' && nextSuggestions.length) {
+      answer = [prefix, ...nextSuggestions.map(describeFund), 'Не является инвестиционной рекомендацией'].join('\n\n');
+    } else answer = 'В этой группе недостаточно проверенных фондов. Укажите другую группу.';
   } else if (help) {
     if (help.pending) field = awaiting;
     ({ answer, pending } = help);
   } else if (turn.kind === 'selection') {
-    await executePlan();
+    if (turn.ask) {
+      selection = true;
+      field = turn.ask.field;
+      pending = answer = turn.ask.answer;
+    } else await executePlan();
   } else if (kind === 'search_knowledge') {
     setWork(describeTool('search_knowledge'));
     const report = await readSite((ctx) => searchKnowledge(ctx, question));
@@ -237,7 +192,7 @@ export async function executeTurn(
     if (!listIds.length) answer = 'В обсуждении не осталось списка фондов. Какие фонды найти?';
     else {
       setWork(describeTool('get_funds'));
-      nextSuggestions = resolvePositions(listIds, await readCatalog());
+      nextSuggestions = resolvePositions(listIds, await agent.evidence.readCatalog());
       transient = true;
       answer = [
         'Обновил данные по прежнему списку. Исключённые фонды не показываю.',
@@ -247,7 +202,7 @@ export async function executeTurn(
     }
   } else if (moneyMarketExample(question, previousMessage)) {
     setWork(describeTool('get_funds'));
-    const examples = (await readCatalog()).filter(
+    const examples = (await agent.evidence.readCatalog()).filter(
       (f) => !rejected.has(f.id) && [GROUPS.money_rub, GROUPS.money_cny].includes(f.group ?? ''),
     );
     nextSuggestions = queryFunds(examples, {}).funds.slice(0, 3);
@@ -263,22 +218,8 @@ export async function executeTurn(
     offerExamples = true;
     answer =
       'Например, у фондов денежного рынка можно сравнить валюту активов и расходы. Стоимость пая может снизиться, страхования вкладов нет. Это пример для знакомства. Показать фонды денежного рынка?';
-  } else if (amountConfirmed) {
-    // Подтверждение относится к единственной сумме в предыдущем вопросе.
-    preferences = checkPreferenceEvidence({ amount: 100000, currency: 'RUB' }, previousMessage.content, preferences);
-    field = nextField(preferences);
-    selection = true;
-    pending = nextStep(preferences);
-    answer = 'Рассмотрим 100 000 ₽. ' + (pending || describeGuidance(preferences).text);
-  } else if (
-    /(?<![а-яё])сотк[ауи](?![а-яё])/iu.test(question) &&
-    /лежит|есть|деньг|влож|пристро|накоп|свободн/iu.test(question) &&
-    !/[0-9]|земл|участ|доллар|евро|юан|фонд|процент|потер|риск/iu.test(question)
-  ) {
-    confirmAmount = true;
-    answer = 'Под «соткой» вы имеете в виду 100 тысяч рублей?';
   } else if (kind === 'exclude') {
-    const catalog = await readCatalog();
+    const catalog = await agent.evidence.readCatalog();
     const current = resolvePositions(
       previous.list.map((f) => f.id),
       catalog,
@@ -319,7 +260,7 @@ export async function executeTurn(
       answer += '\nОстались в списке: ' + nextSuggestions.map((f) => f.name).join(', ') + '.';
   } else if (kind === 'details' || kind === 'compare' || kind === 'overlap') {
     setWork(describeTool('get_funds'));
-    const catalog = await readCatalog();
+    const catalog = await agent.evidence.readCatalog();
     const selected = positions.every((id) => catalog.some((f) => f.id === id))
       ? resolvePositions(positions, catalog)
       : [];
@@ -340,7 +281,7 @@ export async function executeTurn(
   ) {
     setWork(describeTool('get_funds'));
     const cheaper = lowerFeeAlternatives(
-      (await readCatalog()).filter((f) => !rejected.has(f.id)),
+      (await agent.evidence.readCatalog()).filter((f) => !rejected.has(f.id)),
       suggestionFunds,
     );
     transient = true;
@@ -362,7 +303,7 @@ export async function executeTurn(
     setWork(describeTool('get_funds'));
     const matches = queryFunds(
       topicMatches(
-        (await readCatalog()).filter((f) => !rejected.has(f.id)),
+        (await agent.evidence.readCatalog()).filter((f) => !rejected.has(f.id)),
         topic,
       ),
     ).funds;
@@ -403,14 +344,14 @@ export async function executeTurn(
       transient = true;
       answer = await readSite(async (context) => {
         setWork(describeTool('get_funds'));
-        const catalog = await fetchCatalog(context);
+        const catalog = await agent.evidence.catalog(context);
         const fund = catalog.find((item) => item.id === id);
         if (!fund) return 'Фонд не найден в свежем каталоге. Уточните его название или тикер.';
         const params = { query: fund.ticker || fund.name, amount: amounts[0], months: periods[0] };
         validateHistoricalCall(params, question);
         validateHistoricalFund(fund, params.query, question, { contextFunds: [fund] });
         setWork(describeTool('get_fund_details'));
-        const details = await fetchFundDetails({ ...context, id });
+        const details = await agent.evidence.details({ ...context, id });
         setWork(describeTool('historical_windows'));
         action = 'calculate';
         nextSuggestions = [fund];
@@ -434,12 +375,12 @@ export async function executeTurn(
     transient = true;
     answer = await readSite(async (context) => {
       setWork(describeTool('get_funds'));
-      const catalog = await fetchCatalog(context);
+      const catalog = await agent.evidence.catalog(context);
       const resolution = resolveDetailsFund(catalog, params.query);
       if (!resolution.fund) return resolution.message;
       validateHistoricalFund(resolution.fund, params.query, evidence, { siteUrl, contextFunds: suggestionFunds });
       setWork(describeTool('get_fund_details'));
-      const details = await fetchFundDetails({ ...context, id: resolution.fund.id });
+      const details = await agent.evidence.details({ ...context, id: resolution.fund.id });
       setWork(describeTool('calculate_historical_period'));
       action = 'calculate';
       nextSuggestions = [resolution.fund];
@@ -462,7 +403,7 @@ export async function executeTurn(
       answer = 'Уточните, с каким фондом искать похожие: назовите один фонд или откройте его разбор.';
     else {
       setWork(describeTool('get_funds'));
-      const catalog = await readCatalog();
+      const catalog = await agent.evidence.readCatalog();
       const resolution =
         alternative && !/страниц|открыт|перв|втор|трет/iu.test(question)
           ? resolveDetailsFund(catalog, alternative)
@@ -486,7 +427,7 @@ export async function executeTurn(
         setWork(describeTool('get_fund_details'));
         const risks = await readSite(async (context) => {
           const results = await Promise.allSettled(
-            selected.map((fund) => fetchFundDetails({ ...context, id: fund.id })),
+            selected.map((fund) => agent.evidence.details({ ...context, id: fund.id })),
           );
           await context.ensureSite();
           return results.map((result, index) =>
@@ -545,7 +486,7 @@ export async function executeTurn(
     const needsFacts = needsStudyFacts(preferences);
     if (afterComparison && suggestionFunds.length >= 2 && suggestionFunds.length <= 3 && needsFacts) {
       setWork(describeTool('get_funds'));
-      const catalog = await readCatalog();
+      const catalog = await agent.evidence.readCatalog();
       candidates = suggestionFunds
         .map((fund) => catalog.find((item) => item.id === fund.id))
         .filter((f) => f !== undefined);
@@ -565,7 +506,7 @@ export async function executeTurn(
       )
         throw error;
       await requireSite();
-      if (awaiting && previous.intent === 'selection') {
+      if (!objective && awaiting && previous.intent === 'selection') {
         field = awaiting;
         selection = true;
         answer = pending = questions[field];
@@ -580,52 +521,25 @@ export async function executeTurn(
       }
     }
   }
-  if (
-    !pending &&
-    searchDone &&
-    nextSuggestions.length &&
-    !fundDescriptions.length &&
-    /сравн|отлич|сопостав|разниц|пересеч|состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question)
-  ) {
-    await requireSite();
-    setWork(describeTool('review'));
-    try {
-      const review = await generator([], {
-        review: {
-          question,
-          turns,
-          pending,
-          count: nextSuggestions.length,
-          available: nextSuggestions
-            .slice(0, 3)
-            .map((f) => ({ fee: Number.isFinite(f.actualFeePercent), annual: Number.isFinite(f.return1y) })),
-        },
-      });
-      await requireSite();
-      const count = followupSize(review.action, question, nextSuggestions.length);
-      if (!count && searchDone && /сравн|сопостав|отлич|разниц|пересеч/iu.test(question)) {
-        answer +=
-          nextSuggestions.length < 2
-            ? '\n\nДля сравнения нужен ещё один фонд. С каким сравнить?'
-            : '\n\nПока показал только результаты поиска. Какие из них сравнить?';
-      }
-      if (count) {
-        const selected = nextSuggestions.slice(0, count);
-        const displayed = nextSuggestions;
-        const extra = await inspect(selected, review.action === 'overlap');
-        nextSuggestions = displayed;
-        answer += '\n\n' + extra;
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith('Подготовка ответа остановлена')) throw error;
-      await requireSite();
-      if (searchDone)
-        answer += '\n\nНе удалось завершить дополнительную проверку. Результаты поиска сохранены в этом ответе.';
-    }
+  if (!pending && searchDone && nextSuggestions.length && !fundDescriptions.length) {
+    const displayed = nextSuggestions;
+    const extra = await reviewSearch({
+      agent,
+      question,
+      objective,
+      turns,
+      funds: displayed,
+      generator,
+      setWork,
+      requireSite,
+      inspect,
+    });
+    nextSuggestions = displayed;
+    if (extra) answer += '\n\n' + extra;
   }
   await requireSite();
   setWork(describeTool('prepare'));
-  if (confirmAmount || offerExamples || calculation.pending) pending = answer;
+  if (offerExamples || calculation.pending) pending = answer;
   if (pendingFundResearch && persistentContent) pending = persistentContent;
   action ??= pending
     ? 'clarify'
@@ -634,15 +548,17 @@ export async function executeTurn(
       : nextSuggestions.length
         ? 'search'
         : 'chat';
-  dialogue = advance(previous, action, nextSuggestions, excludedIds, pending, objects);
-  dialogue.awaiting = field;
-  if (!selection && previous.intent === 'selection' && action === 'chat' && !pending && !nextSuggestions.length)
-    dialogue.awaiting = awaiting;
-  if (turn.kind === 'units') dialogue.unitValue = turn.value;
-  if (turn.kind === 'chat' && turn.intro) dialogue.intent = 'intro';
-  else if (selection || field || (previous.intent === 'selection' && action === 'chat')) dialogue.intent = 'selection';
-  if (dialogue.intent === 'selection' && requestedCount && !nextSuggestions.length)
-    dialogue.requestedCount = requestedCount;
+  dialogue = finishDialogue(previous, advance(previous, action, nextSuggestions, excludedIds, pending, objects), {
+    turn,
+    work: task?.work,
+    settings: task?.settings,
+    field,
+    awaiting,
+    profile,
+    selection,
+    displayed: nextSuggestions.length > 0,
+    requestedCount,
+  });
   suggestionFunds = dialogue.list;
   const reply = {
     role: 'assistant' as const,
@@ -650,7 +566,6 @@ export async function executeTurn(
     verified: true,
     explainedTopic,
     offerExamples,
-    confirmAmount,
     asked: pending,
     excludedIds,
     transient,
