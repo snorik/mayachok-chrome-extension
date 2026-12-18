@@ -18,10 +18,10 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 <header class="wrap"><a class="brand" href="#top"><img src="logo.png" width="48" height="48" alt="">Маячок</a>
 <nav><a href="#how">Архитектура</a><a href="#install">Установка</a><a href="https://github.com/snorik/mayachok-chrome-extension">GitHub ↗</a></nav></header>
 <main id="top">
-<div class="hero wrap"><div><div class="label">Расширение для Chrome · v0.2.2</div>
+<div class="hero wrap"><div><div class="label">Расширение для Chrome · v0.2.3</div>
 <h1>Понять фонды<br><em>без спешки</em></h1>
 <p class="intro">Спросите Маячка о составе, расходах и рисках фонда прямо на ФинМаяке. Он сравнит показатели и покажет, где проверить каждую цифру.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.2/mayachok.zip">Скачать ZIP ↓</a><a href="#install">Как установить</a></div>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать ZIP ↓</a><a href="#install">Как установить</a></div>
 <small>Тестовая версия · 16,5 МБ<br>При первом запуске модель займёт ещё около 2,38 ГБ.</small></div>
 <svg class="art" viewBox="0 0 560 535" aria-hidden="true">
 <defs>
@@ -55,7 +55,7 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 <li><h3>Qwen выбирает действие</h3><p>WebLLM запускает Qwen3.5-4B через WebGPU. Для понятных запросов есть прямые маршруты. В остальных случаях модель выбирает из доступных инструментов. Расширение проверяет имя и аргументы вызова.</p></li>
 <li><h3>Инструменты проверяют данные</h3><p>Расширение запрашивает актуальные страницы ФинМаяка. Расчёты выполняет код. В ответе можно открыть источник, а при неоднозначном запросе Маячок попросит уточнение.</p></li></ol></div></section>
 <section class="wrap split install" id="install"><div><div class="label">Установка · предварительный выпуск</div><h2>Попробуйте<br>в Chrome</h2><p>Нужны Chrome 116 или новее, WebGPU с поддержкой <code>shader-f16</code> и интернет. При первом запуске Chrome загрузит модель с Hugging Face и сохранит её на устройстве.</p>
-<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.2/mayachok.zip">Скачать ZIP ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.2">Описание версии ↗</a></div></div>
+<div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases/download/v0.2.3/mayachok.zip">Скачать ZIP ↓</a><a href="https://github.com/snorik/mayachok-chrome-extension/releases/tag/v0.2.3">Описание версии ↗</a></div></div>
 <ol class="steps"><li><h3>Распакуйте архив</h3><p>Сохраните папку <code>mayachok</code> в постоянном месте. Внутри должен быть файл <code>manifest.json</code>.</p></li>
 <li><h3>Подключите расширение</h3><p>Введите <code>chrome://extensions/</code> в адресную строку. Включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку <code>mayachok</code>.</p></li>
 <li><h3>Откройте ФинМаяк</h3><p>Перейдите на <a href="https://finmayak.com/">finmayak.com</a>, нажмите значок Маячка в меню расширений и дождитесь готовности модели.</p></li></ol></section>
