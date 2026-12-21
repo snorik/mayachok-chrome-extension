@@ -863,3 +863,57 @@ figcaption {
     margin: 0.5em 0;
   }
 }
+#full svg {
+  display: block;
+}
+.engine,
+.algorithm {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  margin: 0;
+  align-items: baseline;
+}
+.engine {
+  margin-top: 1.4em;
+  gap: 0.3em 1em;
+  font-size: 0.88em;
+}
+.engine dt {
+  color: var(--sea);
+}
+.engine dd,
+.algorithm dd {
+  margin: 0;
+}
+.engine dd {
+  font-weight: 600;
+}
+.algorithm {
+  gap: 2em 2em;
+  font-size: 0.88em;
+}
+.algorithm dt {
+  color: var(--sea);
+  font: 1.45em/1.1 Georgia, serif;
+  position: relative;
+}
+.algorithm dt:not(:last-of-type)::after {
+  content: "↓";
+  position: absolute;
+  top: 1.39em;
+  left: 0;
+  font: 0.8em system-ui, sans-serif;
+}
+@media (max-aspect-ratio: 6/5) {
+  .algorithm {
+    grid-template-columns: 1fr;
+    gap: 0.25em;
+    font-size: 1em;
+  }
+  .algorithm dt:not(:first-child) {
+    margin-top: 0.65em;
+  }
+  .algorithm dt:not(:last-of-type)::after {
+    content: none;
+  }
+}
