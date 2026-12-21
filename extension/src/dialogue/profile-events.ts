@@ -1,5 +1,4 @@
 import {
-  checkPreferenceEvidence,
   currencyEvidence,
   hasLossEvidence,
   numericEvidence,
@@ -45,7 +44,8 @@ export function profileEvents({
     awaiting !== 'risk' &&
     awaiting !== 'risk_loss_currency' &&
     !hasLossEvidence(input) &&
-    !/готов|процент|%/u.test(input)
+    !numericEvidence(input, 'percent').size &&
+    !['low', 'moderate', 'high'].includes(String(data.risk))
   ) {
     delete data.risk;
     delete data.risk_loss_amount;
@@ -57,7 +57,6 @@ export function profileEvents({
   const set = (patch: PreferencePatch, label = 'условия', evidence?: string) =>
     events.push({ type: 'set', patch, label, evidence });
   const reject = (label: string) => events.push({ type: 'reject', label });
-  const statedBudget = /(?:^|\s)у меня есть\s+(\d[\d\s.,]*[а-яё₽.]+)/u.exec(input);
   // Числа берём из реплики даже при пропуске или ошибке масштаба в ответе модели.
   if (
     money.length === 1 &&
@@ -65,8 +64,7 @@ export function profileEvents({
     awaiting !== 'risk' &&
     !data.operation &&
     !data.risk_loss_amount &&
-    statedBudget &&
-    numericEvidence(statedBudget[1], 'money').has(money[0])
+    (data.amount != null || data.goal_quote != null || awaiting === 'amount')
   ) {
     data.amount = money[0];
     const currencies = currencyEvidence(input);
@@ -135,27 +133,16 @@ export function profileEvents({
   const apply = (label: string, patch: PreferencePatch) => set(patch, label, evidence);
   const { goal, liquidity, currency, amount, horizon_months, risk, risk_loss_amount, risk_loss_percent, operation } =
     data;
+  const quote = data.goal_quote;
+  const combined = amount != null || horizon_months != null || risk != null || money.length > 0 || input.endsWith('?');
   if (
     typeof goal === 'string' &&
     Object.hasOwn(goalOptions, goal) &&
-    /[а-яё]{3}/u.test(input) &&
-    !/(?:^|\s)не\s+(?:хочу|надо|нуж|раст|сохран|увелич|получ)/iu.test(input)
-  ) {
-    const patch = goal === 'income' ? { goal, income_mode: 'payouts' } : { goal };
-    if (
-      input.endsWith('?') ||
-      (goal === 'income' && awaiting !== 'goal' && !/выплат|поступлен|доход|дивиденд|рент/iu.test(input))
-    ) {
-      try {
-        checkPreferenceEvidence({ goal }, input, old);
-        set(patch);
-      } catch {
-        /* Вопрос не подтверждает смену цели. */
-      }
-    } else set(patch);
-  }
-  if (typeof liquidity === 'string' && validPreferenceField('liquidity', liquidity) && /[а-яё]{3}/u.test(input))
-    set({ liquidity });
+    (typeof quote === 'string' ? input.includes(quote.toLowerCase()) && !numericEvidence(quote).size : !combined)
+  )
+    set(goal === 'income' ? { goal, income_mode: 'payouts' } : { goal });
+  if (typeof liquidity === 'string' && validPreferenceField('liquidity', liquidity)) set({ liquidity });
+  if (typeof risk === 'string' && validPreferenceField('risk_preference', risk)) set({ risk_preference: risk });
   const lossMoney = risk_loss_amount != null;
   const moneyCurrency = currency != null && !lossMoney ? { currency: currency as string } : {};
   if (operation != null) {
@@ -183,10 +170,9 @@ export function profileEvents({
   } else if (moneyCurrency.currency)
     apply('валюту', awaiting === 'risk_loss_currency' ? { risk_loss_currency: moneyCurrency.currency } : moneyCurrency);
   if (horizon_months != null) apply('срок', { horizon_months: horizon_months as number });
-  if (risk != null || lossMoney || risk_loss_percent != null) {
+  if (risk === 'no' || lossMoney || risk_loss_percent != null) {
     if (
-      [risk, risk_loss_amount, risk_loss_percent].filter((v) => v != null).length !== 1 ||
-      (risk != null && risk !== 'no') ||
+      [risk === 'no' ? risk : null, risk_loss_amount, risk_loss_percent].filter((v) => v != null).length !== 1 ||
       (lossMoney && amount != null)
     )
       reject('допустимое снижение');

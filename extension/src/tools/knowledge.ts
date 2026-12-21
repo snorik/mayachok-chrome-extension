@@ -76,5 +76,5 @@ export function knowledgeReport(question: string, data: Record<string, unknown>)
   if (!scores[best])
     return { answer: 'В базе знаний нет точного совпадения. Попробуйте уточнить тему.\n' + base, links: [base] };
   const { title, text, url } = docs[best];
-  return { answer: title + '\n\n«' + text + '»\n\nИсточник: ' + url, links: [url] };
+  return { excerpt: text, answer: title + '\n\n«' + text + '»\n\nИсточник: ' + url, links: [url] };
 }

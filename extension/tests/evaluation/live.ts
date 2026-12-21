@@ -1,6 +1,6 @@
 // Исполняется только вручную в DevTools панели. История пользователя не читается и не изменяется.
 import { evaluate } from './run';
-import { smoke, variations, auditScenarios } from './scenarios';
+import { smoke, variations, auditScenarios, continuity } from './scenarios';
 import type { QuestionContext } from '../../src/application/context';
 import { isFinmayak } from '../../src/browser/site-context';
 
@@ -35,7 +35,7 @@ export async function run(
     return response.result;
   };
   const reports = [];
-  for (const scenario of [...smoke, ...variations(), ...auditScenarios].slice(start, start + count)) {
+  for (const scenario of [...smoke, ...variations(), ...auditScenarios, ...continuity].slice(start, start + count)) {
     await requireSite();
     reports.push(await evaluate(scenario, { generator, requireSite, siteUrl: tab.url ?? null }));
     progress?.(

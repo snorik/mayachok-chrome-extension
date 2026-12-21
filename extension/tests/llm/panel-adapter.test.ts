@@ -10,6 +10,16 @@ async function generatePanelCall(...args: Parameters<typeof generate>) {
   assert(Array.isArray(result));
   return result;
 }
+function profileDecision(params: Record<string, unknown>) {
+  return {
+    choose: async () => ['update_preferences'],
+    plan: async () => ({
+      calls: [{ action: 'conditions', name: 'extract_conditions', params }],
+      preferences: {},
+      clarifications: [],
+    }),
+  };
+}
 const tool = {
   type: 'function',
   function: {
@@ -26,11 +36,11 @@ test('обычный разговор возвращает текст модел
     (await generatePanelCall(engine(content), messages, { tools: [] }))[0].generated_text[0].content;
   expect(await answer('Всё хорошо, спасибо! Чем могу помочь?')).toBe('Всё хорошо, спасибо! Чем могу помочь?');
   expect(await answer('<think>черновик</think>Всё хорошо!')).toBe('Всё хорошо!');
-  expect(await answer('Доходность будет 20%.')).toContain('Спасибо, что спросили');
-  expect(await answer('Читайте https://example.com')).toContain('Спасибо, что спросили');
-  expect(await answer('Фонды всегда приносят доход.')).toContain('Спасибо, что спросили');
-  expect(await answer('Найду лучший вариант для вас.')).toContain('Спасибо, что спросили');
-  expect(await answer('Помогу с вашими фондами.')).toContain('Спасибо, что спросили');
+  await expect(answer('Доходность будет 20%.')).rejects.toThrow('проверку');
+  await expect(answer('Читайте https://example.com')).rejects.toThrow('проверку');
+  await expect(answer('Фонды всегда приносят доход.')).rejects.toThrow('проверку');
+  await expect(answer('Найду лучший вариант для вас.')).rejects.toThrow('проверку');
+  await expect(answer('Помогу с вашими фондами.')).rejects.toThrow('проверку');
 });
 test('обычная реплика без инструмента может получить разговорный ответ, финансовый вопрос не переходит в этот путь', async () => {
   let request: CompletionRequest | undefined;
@@ -92,11 +102,7 @@ test('точное исправление неоднозначного имею�
     unusedEngine,
     [{ role: 'user', content: message }],
     { tools: [update, tool] },
-    {
-      choose: async () => {
-        throw Error('Для точного исправления выбор не нужен');
-      },
-    },
+    profileDecision({ holdings: [{ query: 'SBMX', replace_query: 'фонд российских акций' }] }),
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
@@ -112,11 +118,7 @@ test('прямой ответ на вопрос о цели сохраняетс
     unusedEngine,
     [{ role: 'user', content: 'Хочу растить капитал' }],
     { tools: [update, tool] },
-    {
-      choose: async () => {
-        throw Error('Для явной цели выбор не нужен');
-      },
-    },
+    profileDecision({ goal: 'growth' }),
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
@@ -133,11 +135,7 @@ test('прямой ответ о возможности отложить вых�
     unusedEngine,
     [{ role: 'user', content: context }],
     { tools: [update, tool] },
-    {
-      choose: async () => {
-        throw Error('Для явного ответа выбор не нужен');
-      },
-    },
+    profileDecision({ liquidity: 'flexible' }),
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
@@ -155,6 +153,11 @@ test('прямое сравнение двух тикеров не теряет 
     { tools: [comparison, tool] },
     {
       choose: async () => ['compare_named_funds'],
+      request: async () => ({
+        kind: 'call',
+        name: 'compare_named_funds',
+        params: { first_query: 'LQDT', second_query: 'SBMX' },
+      }),
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -173,6 +176,8 @@ test('прямой запрос о фонде по тикеру не превр�
     { tools: [update, tool] },
     {
       choose: async () => ['get_fund_details'],
+      request: async () => ({ kind: 'call', name: 'get_fund_details', params: { query: 'LQDT' } }),
+      profileChooser: async () => ({ kind: 'call', params: { actions: ['details'] } }),
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -188,6 +193,7 @@ test('запрос списка денежного рынка с явной ва
     { tools: [list, tool] },
     {
       choose: async () => ['get_funds'],
+      request: async () => ({ kind: 'call', name: 'get_funds', params: { group: 'money_rub' } }),
     },
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
@@ -204,11 +210,7 @@ test('исправленный срок с числительным в роди�
     unusedEngine,
     [{ role: 'user', content: 'Нет, срок до трёх месяцев' }],
     { tools: [update, tool] },
-    {
-      choose: async () => {
-        throw Error('Для явного срока выбор не нужен');
-      },
-    },
+    profileDecision({ horizon_months: 3 }),
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
@@ -224,11 +226,7 @@ test('прямой отказ от убытка сохраняется как и
     unusedEngine,
     [{ role: 'user', content: 'Теперь не готов к убытку' }],
     { tools: [update, tool] },
-    {
-      choose: async () => {
-        throw Error('Для явного отказа выбор не нужен');
-      },
-    },
+    profileDecision({ risk: 'no' }),
   );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
@@ -308,7 +306,7 @@ test('условия собираются из проверенных этапо
   });
   expect(output[0].clarifications).toEqual(['goal']);
 });
-test('простые явные условия сохраняются при отказе модели; смешанный запрос не упрощается', async () => {
+test('при отказе модели условия не записываются; смешанный запрос не упрощается', async () => {
   const prefTool = {
     type: 'function',
     function: { name: 'update_preferences', parameters: { type: 'object', properties: {} } },
@@ -319,18 +317,14 @@ test('простые явные условия сохраняются при о�
       throw Error('Уточните условия: ни одно значение не удалось подтвердить.');
     },
   };
-  const result = await generatePanelCall(
-    unusedEngine,
-    [{ role: 'user', content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги.' }],
-    options,
-    dependencies,
-  );
-  expect(parseToolCall(result[0].generated_text[0].content).params).toEqual({
-    amount: 100000,
-    horizon_months: 3,
-    goal: 'preserve',
-    currency: 'RUB',
-  });
+  await expect(
+    generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content: 'Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги.' }],
+      options,
+      dependencies,
+    ),
+  ).rejects.toThrow('Уточните');
   await expect(
     generatePanelCall(
       unusedEngine,
@@ -409,7 +403,7 @@ test('исторический срок без дат направляется �
     [{ role: 'user', content: 'Как в прошлом менялись бы 100 тысяч рублей в LQDT за три месяца?' }],
     { tools: [historyTool, periodTool] },
     {
-      choose: async () => ['calculate_historical_period'],
+      choose: async () => ['historical_windows'],
       request: async (_engine, selected) => ({
         kind: 'call',
         name: selected.function.name,
@@ -433,7 +427,7 @@ test('поиск фонда без запроса выплат не превра
     [{ role: 'user', content: 'Найди фонды управляющей компании Ингосстрах.' }],
     { tools: [fundsTool, payoutsTool] },
     {
-      choose: async () => ['search_payout_terms'],
+      choose: async () => ['get_funds'],
       request: async (_engine, selected) => ({
         kind: 'call',
         name: selected.function.name,
@@ -504,12 +498,12 @@ test('после суммы и цели короткий срок ведёт к 
   const choose = async () => {
     throw Error('Обычный маршрут');
   };
-  const run = (question: string, lastQuestion: string | null = nextStep(conditions)) =>
+  const run = (question: string, lastQuestion: string | null = nextStep(conditions), months?: number) =>
     generatePanelCall(
       unusedEngine,
       [{ role: 'user', content: dialoguePrompt([], question, { conditions, lastQuestion }) }],
       options,
-      { choose },
+      months ? profileDecision({ horizon_months: months }) : { choose },
     );
   for (const [question, months] of [
     ['через пару лет', 24],
@@ -520,7 +514,7 @@ test('после суммы и цели короткий срок ведёт к 
     ['18 месяцев', 18],
   ] as const) {
     for (const last of [nextStep(conditions), '']) {
-      const result = await run(question, last);
+      const result = await run(question, last, months);
       const call = parseToolCall(result[0].generated_text[0].content);
       expect(call).toEqual({ name: 'update_preferences', params: { horizon_months: months } });
       assert(call.name === 'update_preferences');
@@ -531,7 +525,7 @@ test('после суммы и цели короткий срок ведёт к 
       expect(route.question).toContain('валюте');
     }
   }
-  await expect(run('не через пару лет')).rejects.toThrow('Через сколько');
+  await expect(run('не через пару лет')).rejects.toThrow('Обычный маршрут');
   for (const question of ['через пару лет или пять', 'через пару лет, в рублях', 'пару фондов']) {
     await expect(run(question)).rejects.toThrow('Обычный маршрут');
   }
@@ -539,9 +533,14 @@ test('после суммы и цели короткий срок ведёт к 
 });
 
 test('явная цель получать выплаты сохраняет и способ получения дохода', async () => {
-  const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: 'получать выплаты' }], {
-    tools: [update, tool],
-  });
+  const result = await generatePanelCall(
+    unusedEngine,
+    [{ role: 'user', content: 'получать выплаты' }],
+    {
+      tools: [update, tool],
+    },
+    profileDecision({ goal: 'income', income_mode: 'payouts' }),
+  );
   expect(parseToolCall(result[0].generated_text[0].content)).toEqual({
     name: 'update_preferences',
     params: { goal: 'income', income_mode: 'payouts' },
@@ -553,12 +552,25 @@ test('сумма, цель и повтор переживают сериализ
   const { dialoguePrompt } = await import('../../src/dialogue/conversation.ts');
   const { nextStep, checkPreferenceEvidence, validPreferences, HORIZON_QUESTION } =
     await import('../../src/dialogue/preferences.ts');
+  const patches = [
+    { amount: 10000, currency: 'RUB' },
+    { goal: 'preserve' },
+    { amount: 10000 },
+    { amount: 10000 },
+    { amount: 12500 },
+    { horizon_months: 8 },
+  ];
   let conditions = {};
   async function turn(question: string) {
     const content = dialoguePrompt([], question, { conditions, lastQuestion: nextStep(conditions) });
-    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content }], {
-      tools: [update, allocationTool, tool],
-    });
+    const result = await generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content }],
+      {
+        tools: [update, allocationTool, tool],
+      },
+      profileDecision(patches.shift()!),
+    );
     const call = parseToolCall(result[0].generated_text[0].content);
     assert(call.name === 'update_preferences');
     conditions = validPreferences(
@@ -590,7 +602,11 @@ test('условия с валютой, сроком и отдельным во�
       {
         tools: [update, educationTool],
       },
-      { choose: async () => ['update_preferences', 'explain_fund_term'] },
+      {
+        ...profileDecision({ amount: 30000, currency: 'RUB', goal: 'preserve', horizon_months: 12 }),
+        choose: async () => ['update_preferences', 'explain_fund_term'],
+        request: async () => ({ kind: 'call', name: 'explain_fund_term', params: { topic: 'fees' } }),
+      },
     );
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual(
       expect.arrayContaining([
@@ -659,7 +675,11 @@ test('вопрос о термине сочетается с любым пров
       {
         tools: [update, educationTool],
       },
-      { choose: async () => ['explain_fund_term', 'update_preferences'] },
+      {
+        ...profileDecision({ horizon_months: 9 }),
+        choose: async () => ['explain_fund_term', 'update_preferences'],
+        request: async () => ({ kind: 'call', name: 'explain_fund_term', params: { topic } }),
+      },
     );
     expect(parseToolCalls(result[0].generated_text[0].content)).toEqual([
       { name: 'explain_fund_term', params: { topic } },
@@ -671,13 +691,23 @@ test('вопрос о термине сочетается с любым пров
     expect(explicitTerm(text)).toBeNull();
 });
 
-test('S03 обе границы срока подтверждаются исходным сообщением до выбора модели', async () => {
+test('S03 обе границы срока проверяются по исходному сообщению после выбора модели', async () => {
   const { checkPreferenceEvidence, nextStep, investmentConditions } = await import('../../src/dialogue/preferences.ts');
   for (const [text, min, max] of [
     ['Есть 100 000 рублей на 2–3 месяца, хочу сохранить деньги', 2, 3],
     ['Хочу сохранить 10к руб на 2–3 года', 24, 36],
   ] as const) {
-    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content: text }], { tools: [update, tool] });
+    const result = await generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content: text }],
+      { tools: [update, tool] },
+      profileDecision({
+        amount: min === 2 ? 100000 : 10000,
+        currency: 'RUB',
+        goal: 'preserve',
+        horizon_months: max,
+      }),
+    );
     const call = parseToolCall(result[0].generated_text[0].content);
     assert(call.name === 'update_preferences');
     const state = checkPreferenceEvidence(call.params, text);
@@ -707,7 +737,12 @@ test('ответы о доступе проверяем в контексте п
   ] as const) {
     expect(nextStep(state)).toBeTruthy();
     const content = accessAnswers.find((option) => option.replies.includes(reply) || option.full === reply)!.full;
-    const result = await generatePanelCall(unusedEngine, [{ role: 'user', content }], { tools: [update, tool] });
+    const result = await generatePanelCall(
+      unusedEngine,
+      [{ role: 'user', content }],
+      { tools: [update, tool] },
+      profileDecision({ liquidity: value }),
+    );
     const call = parseToolCall(result[0].generated_text[0].content);
     assert(call.name === 'update_preferences');
     expect(checkPreferenceEvidence(call.params, content, state).liquidity).toBe(value);

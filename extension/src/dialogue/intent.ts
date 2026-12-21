@@ -1,3 +1,4 @@
+import { isLessonTopic } from '../tools/education-tool';
 import { GROUPS } from '../domain/groups.ts';
 import { preferenceProperties, decodePreference } from './preferences.ts';
 export { GROUPS } from '../domain/groups.ts';
@@ -136,8 +137,7 @@ export function parseToolCall(text: string): ToolCall {
       continue;
     }
     if (name === 'explain_fund_term') {
-      if (key !== 'topic' || !['pif', 'nav', 'unit', 'returns', 'risk', 'fees', 'payouts', 'rating'].includes(value))
-        throw new Error('Некорректные аргументы инструмента');
+      if (key !== 'topic' || !isLessonTopic(value)) throw new Error('Некорректные аргументы инструмента');
       params[key] = value;
       rest = rest.slice(match[0].length);
       continue;

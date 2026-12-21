@@ -64,11 +64,35 @@ export function selectionPolicy(profile: ProfileState, previous?: Dialogue, coun
   }
   const deferred = previous?.work?.deferredField;
   const missing = missingFields(preferences);
-  const preferred = focus ?? (rejected.length ? previous?.awaiting : undefined);
+  const preferred =
+    focus ??
+    (rejected.length
+      ? previous?.awaiting
+      : preferences.risk_preference && missing.includes('risk') && previous?.awaiting !== 'risk'
+        ? 'risk'
+        : previous?.awaiting === 'goal' && preferences.amount && missing.includes('horizon')
+          ? 'horizon'
+          : undefined);
   const first = nextField(preferences, preferred);
   const field =
     deferred && first === deferred && preferred !== deferred ? (missing.find((f) => f !== deferred) ?? first) : first;
   const ask = field && !preferences.holdings?.length ? { field, answer: questions[field] } : undefined;
+  if (ask?.field === 'risk' && preferences.risk_preference === 'low')
+    ask.answer =
+      'Вы предпочитаете небольшой риск. Какое временное снижение стоимости допустимо? Можно указать сумму, процент или сказать, что потери неприемлемы.';
+  if (count && ask && preferences.risk_preference && !preferences.goal)
+    return {
+      ...base,
+      turn: {
+        kind: 'selection',
+        count,
+        ask: {
+          field: 'goal',
+          answer:
+            'Чтобы обсудить соответствие фондов, уточните цель. Хотите сохранить деньги, получать выплаты или увеличить капитал? Для примеров без подбора можно назвать группу фондов.',
+        },
+      },
+    };
   if (ask && previous?.awaiting === field && previous.repeatedField && !profile.changed && !count) {
     return {
       ...base,

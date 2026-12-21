@@ -46,7 +46,7 @@ export function parseActions(text: unknown): string[] {
 
 const preferenceGroups: Record<string, string[]> = {
   conditions: ['goal', 'horizon', 'horizon_months', 'amount', 'currency', 'liquidity', 'income_mode', 'group'],
-  risk: ['risk', 'risk_loss_percent', 'risk_loss_amount', 'risk_loss_currency', 'hard_loss_limit'],
+  risk: ['risk', 'risk_preference', 'risk_loss_percent', 'risk_loss_amount', 'risk_loss_currency', 'hard_loss_limit'],
   holdings: ['holdings'],
 };
 

@@ -1,3 +1,5 @@
+import { generate, choiceSchema } from './language';
+import { isRecord } from '../validation';
 import { checkPlan, instruction, planTool } from '../dialogue/fund-plan';
 import { fundIdFromUrl } from '../browser/site-context';
 import { describeTool } from '../panel/answer-status';
@@ -76,7 +78,22 @@ export async function planContext(
       { tools: [planTool], max_new_tokens: 384, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } },
     );
     await requireSite();
-    decision = checkPlan(response[0]?.generated_text?.at(-1)?.content ?? '', question, previous, siteUrl);
+    const raw = response[0]?.generated_text?.at(-1)?.content ?? '';
+    decision = checkPlan(raw, question, previous, siteUrl);
+    if (
+      (decision.kind === 'compare' && decision.ids.length > 2) ||
+      (decision.kind === 'exclude' && previous.list.length && JSON.parse(raw).actions.length === 1)
+    ) {
+      const verification = await generate(
+        { generator, requireSite },
+        'dialogue_plan',
+        choiceSchema('verdict', ['deny', 'allow']),
+        'Проверь, что пользователь явно просит выполнить все действия плана именно над этими объектами. При отрицании, ошибке или сомнении deny.',
+        { question, plan: raw },
+      );
+      if (!isRecord(verification) || verification.verdict !== 'allow')
+        decision = { kind: 'clarify', ids: [], message: 'Уточните действие и названия фондов.' };
+    }
   }
   const positions = decision?.ids ?? [];
   const kind = decision?.kind;

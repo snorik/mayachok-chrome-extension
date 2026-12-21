@@ -35,6 +35,17 @@ export function finalize(c: QuestionContext, result: Result, decision?: TaskDeci
         reply.content;
   }
   const last = c.messages.at(-2);
+  if (
+    decision?.turn.kind === 'selection' &&
+    !dialogue.awaiting &&
+    (result.preferences.risk === 'no' || result.preferences.hard_loss_limit) &&
+    last?.role === 'assistant' &&
+    normalized(last.content) === normalized(reply.content)
+  ) {
+    reply.content =
+      'Подтвердить отсутствие потерь нельзя. Какую группу показать для знакомства без оценки личного соответствия?';
+    dialogue.pending = reply.asked = reply.content;
+  }
   if (!reply.content.trim()) reply.content = 'Не удалось получить ответ. Что нужно проверить?';
   if (
     !reply.transient &&

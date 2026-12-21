@@ -26,7 +26,7 @@ savings — накопить на покупку, цена цели, ежеме�
 «Есть 100 тыс, нужно 2 миллиона через год, вношу по 30 тысяч» → {"intent":"savings","reply":"savings","amount":100000,"target":2000000,"monthly":30000,"horizon_months":12}
 selection — подбор фонда, условия и ответы на вопросы подбора. reply=message. goal: growth увеличить капитал, preserve сберечь, income выплаты. amount бюджет, currency только явно названная, operation=half половина прежней суммы. risk=no потери неприемлемы, risk_loss_percent или risk_loss_amount допустимая потеря. liquidity anytime доступ в любой момент, by_date к дате, flexible могу ждать. Определи разговорные числа и опечатки.
 «Помогите подобрать фонд» → {"intent":"selection","reply":"message"}
-«Хочу сберечь сотку тысяч рублей на три года» → {"intent":"selection","reply":"message","goal":"preserve","amount":100000,"currency":"RUB","horizon_months":36}
+«Хочу сберечь сотку тысяч рублей на три года» → {"intent":"selection","reply":"message","goal":"preserve","goal_quote":"сберечь","amount":100000,"currency":"RUB","horizon_months":36}
 tools — справка, фонды, расчёты. reply: list показать, compare сравнить, overlap пересечение, details карточка, holdings состав, simplify проще, risk_question можно ли избежать риска, explain объяснить, calculate вычислить. Для сравнения без группы и названий compare_examples. count число фондов.
 summary/message напомнить условия, intro/message знакомство, chat/message беседа, clarify/message непонятно. confirm/accept согласие на предложенное сравнение, calculation/message продолжение условного расчёта, period/message тикер и даты.`;
 
@@ -34,9 +34,9 @@ export const confirmationTask =
   'Подтверждение proposal → selection/accept, отказ → selection/decline. Только для отдельного поля добавь confirm_field. При исправлении укажи новое значение. «Да» → {"intent":"selection","reply":"accept"}.';
 
 export function memory(c: QuestionContext) {
-  const previous = c.messages.slice(0, -1);
+  const previous = c.messages.at(-2);
   const d = c.dialogue;
-  const awaiting = d?.awaiting === undefined ? legacyField(previous.at(-1)?.asked ?? d?.pending) : d.awaiting;
+  const awaiting = d?.awaiting === undefined ? legacyField(previous?.asked ?? d?.pending) : d.awaiting;
   return {
     awaiting,
     missing: missingFields(c.preferences),
@@ -51,7 +51,9 @@ export function memory(c: QuestionContext) {
     confirm: c.confirmed || undefined,
     calculation: !!c.conditional || undefined,
     period: !!c.pendingBefore || undefined,
-    lastAnswer: d?.frame,
+    lastAnswer: previous?.explainedTopic ? { operation: 'explain', topic: previous?.explainedTopic } : d?.frame,
+    lastAction: d?.last?.type,
+    requestedCount: d?.requestedCount,
     comparison: d?.compared?.map((f) => f.ticker ?? f.name),
     lastQuestion: d?.pending?.slice(0, 200),
     previousList: d?.previousList?.map((f) => f.ticker ?? f.name),
@@ -64,11 +66,7 @@ export function memory(c: QuestionContext) {
 }
 
 export function recentTurns(c: QuestionContext) {
-  const turns = c.messages
-    .slice(0, -1)
-    .filter((m) => !m.transient && !m.funds?.length)
-    .slice(-2)
-    .map(({ role, content }) => ({ role, content: content.slice(0, 180) }));
+  const turns = c.messages.slice(-5, -1).map(({ role, content }) => ({ role, content: content.slice(0, 120) }));
   if (turns[0]?.role === 'assistant') turns.shift();
   return turns.at(-1)?.role === 'assistant' ? turns : [];
 }
@@ -83,6 +81,10 @@ export function profileSummary(p: Preferences) {
     p.amount && 'Сумма — ' + p.amount.toLocaleString('ru-RU') + unit + '.',
     p.horizon_months &&
       'Срок — ' + (p.horizon_min_months ? p.horizon_min_months + '–' : '') + p.horizon_months + ' мес.',
+    p.risk_preference &&
+      'Отношение к риску — ' +
+        { low: 'осторожное', moderate: 'умеренное', high: 'высокая готовность к риску' }[p.risk_preference] +
+        '.',
     p.risk === 'no' && 'Потери неприемлемы.',
     p.risk_loss_percent && 'Допустимое снижение — ' + p.risk_loss_percent + '%.',
     p.risk_loss_amount && 'Допустимое снижение — ' + p.risk_loss_amount + ' ' + (p.risk_loss_currency ?? '') + '.',

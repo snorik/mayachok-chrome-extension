@@ -165,3 +165,36 @@ export const auditScenarios: Scenario[] = [
     },
   },
 ];
+
+export const continuity: Scenario[] = [
+  {
+    name: 'Осторожность, отсутствующий список и объяснение',
+    questions: [
+      'Хочу вложить свободные деньги',
+      'У меня есть 300 тысяч рублей',
+      'Примерно на два года, сильно рисковать не хочу',
+      'Покажи три подходящих фонда',
+      'У какого из них меньше расходы?',
+      'Что такое фонд денежного рынка?',
+      'Объясни попроще',
+    ],
+    check(t) {
+      const p = t[6].preferences;
+      return (
+        p.amount === 300000 &&
+        p.currency === 'RUB' &&
+        !p.goal &&
+        p.horizon_months === 24 &&
+        p.risk_preference === 'low' &&
+        p.risk !== 'no' &&
+        !p.hard_loss_limit &&
+        t.every((r) => !r.reply.funds.length) &&
+        t[3].reply.content !== t[2].reply.content &&
+        t[4].reply.content.includes('Какие фонды') &&
+        t[5].reply.explainedTopic === 'money_market' &&
+        t[6].reply.explainedTopic === 'money_market' &&
+        t[5].reply.content !== t[6].reply.content
+      );
+    },
+  },
+];

@@ -4,6 +4,7 @@ import { GROUPS } from '../domain/groups.ts';
 const enums = {
   goal: ['preserve', 'income', 'growth', 'explore'],
   horizon: ['short', 'medium', 'long'],
+  risk_preference: ['low', 'moderate', 'high'],
   risk: ['accept', 'no', 'unknown'],
   group: Object.keys(GROUPS),
   currency: ['RUB', 'CNY', 'USD', 'EUR', 'OTHER'],
@@ -346,7 +347,9 @@ export function checkPreferenceEvidence(
   if (
     patch.risk === 'no' &&
     previous.risk !== 'no' &&
-    !/не готов|не хочу|никак.*убыт|без.*потерь|0\s*(%|процент)/i.test(text)
+    !/не готов.{0,15}(?:потер|убыт|сниж)|не хочу (?:терять|потерять)|никак.*убыт|без.*потерь|0\s*(%|процент)/i.test(
+      text,
+    )
   )
     throw new Error('Уточните, готовы ли вы обсуждать возможное снижение стоимости.');
   if (

@@ -67,9 +67,7 @@ export function contextualQuantity(
 ): ProfileEvent | undefined {
   // Некоторые версии модели заполняют только плоские поля ответа.
   // Приводим одно явно указанное значение к тому же контракту.
-  const short =
-    !/[?]|гарант|доход|комисси|расход|ставк|не готов|не хочу|не более|предел|влож|бюджет|сумма|капитал/u.test(input) &&
-    input.split(/\s+/u).length <= 6;
+  const short = !input.includes('?') && input.split(/\s+/u).length <= 6;
   if (field === 'risk' && short && partial == null) {
     const money = [...numericEvidence(input, 'money')];
     if (money.length === 1 && /^\d[\d\s.,]*[а-яё₽.]+[.!]?$/u.test(input))

@@ -3,24 +3,7 @@ import { isRecord } from '../validation';
 import type { Dialogue } from './state';
 import { referencedPositions } from './conversation';
 
-const page = /страниц|открыт[а-яё]*\s+(?:фонд|карточк)/iu;
-const ordinal = /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))(?![а-яё])/iu;
-const pronoun = /(?<![а-яё])(?:его|него)(?![а-яё])/iu;
-const two = /(?<![а-яё])об(?:а|оих|еих)(?![а-яё])/iu;
-const clarify = 'Какие два фонда сравнить?';
-const compare = /сравн|сопостав|отлич|разниц|хуже|лучше/iu;
-const remove = /исключ|убер|убрат|удал|отброс|не (?:хочу|подходит|нравится)/iu;
-const keep = /(?<![а-яё])остав|сохран|не (?:убир|убер|исключ|удал)/iu;
-const negated =
-  /(?<![а-яё])не\s+(?:(?:надо|нужно|стоит|хочу)\s+)?(?:сравн|сопостав|провер|разбир|разбер|показ|покаж|ищ|счита|рассчит|подбир|подбер)|без сравнен|сравн[а-яё]*\s+не (?:надо|нужно)/iu;
-const correction = /(?<![а-яё])не\s+((?:перв|втор|трет)[а-яё]*)\s*,?\s+а\s+((?:перв|втор|трет)[а-яё]*)/iu;
 const ambiguous = 'Какие фонды вы имеете в виду? Можно указать тикер или позицию в списке.';
-export function contextId(question: string, state: Dialogue, url: string | null) {
-  const active = fundIdFromUrl(url);
-  if (page.test(question)) return active;
-  return state.focus?.id ?? (state.list.length === 1 ? state.list[0].id : state.list.length ? null : active);
-}
-
 const kinds = [
   'details',
   'compare',
@@ -61,22 +44,14 @@ export const planTool = {
   },
 };
 export const instruction =
-  'План по последней реплике. До пяти действий. evidence дословно копируй из строки «Последнее сообщение» без пояснений. Для одного действия скопируй строку целиком, для нескольких выбери отдельные цитаты. Например, на «что во втором?» верни {"actions":[{"action":"details","target":"second","evidence":"что во втором?"}]}. Учитывай отрицания и исправления. Для исторических окон calculate. Для позиции first/second/third, текущего фонда или короткого вопроса focus, явно открытой страницы page, списка all, пары pair. Для поиска статей или справки search_knowledge с none, для поиска фондов по теме search и похожих по названию similar без позиции используй none. Для запроса похожих с последующим сравнением выбери similar. Вопрос о составе — details. При сомнении clarify.';
+  'План по последней реплике. До пяти действий. evidence дословно копируй из строки «Последнее сообщение» без пояснений. Для одного действия скопируй строку целиком, для нескольких выбери отдельные цитаты. Например, на «что во втором?» верни {"actions":[{"action":"details","target":"second","evidence":"что во втором?"}]}. При запрете действия верни clarify. Учитывай исправления. При сравнении перечисли всех участников отдельно. Для исторических окон calculate. Для позиции first/second/third, текущего фонда или короткого вопроса focus, явно открытой страницы page, списка all, пары pair. Для поиска статей или справки search_knowledge с none, для поиска фондов по теме search и похожих по названию similar без позиции используй none. Для запроса похожих с последующим сравнением выбери similar. Вопрос о составе — details. При сомнении clarify.';
 
 type Decision = { kind: string; ids: number[]; message?: string };
 export function checkPlan(raw: string, question: string, state: Dialogue, url: string | null): Decision {
-  question = question
-    .replace(correction, '$2')
-    .replace(
-      /(?<![а-яё])((?:перв|втор|трет)[а-яё]*)\s*[,—-]\s*(?:нет|точнее|вернее)\s*,?\s*((?:перв|втор|трет)[а-яё]*)/iu,
-      '$2',
-    );
   const ask = { kind: 'clarify', ids: [], message: ambiguous };
 
   const pair =
     state.last?.type === 'compare' && state.last.ids.length === 2 ? state.last.ids : state.list.map((f) => f.id);
-  if (negated.test(question)) return { ...ask, message: 'Что хотите узнать о фондах?' };
-  if (compare.test(question) && two.test(question) && pair.length !== 2) return { ...ask, message: clarify };
   try {
     const plan: unknown = JSON.parse(raw);
     if (
@@ -101,17 +76,9 @@ export function checkPlan(raw: string, question: string, state: Dialogue, url: s
         typeof target !== 'string'
       )
         return ask;
+      if (plan.actions.length === 1 && evidence.trim() !== question.trim()) return ask;
       if (action === 'search_knowledge')
         return target === 'none' && plan.actions.length === 1 ? { kind: action, ids: [] } : ask;
-      // Отрицание перед цитатой тоже относится к действию.
-      const clause = question.split(/[,;]|\s+а\s+/iu).find((part) => part.includes(evidence)) ?? question;
-      if (
-        action === 'exclude' &&
-        /(?<![а-яё])не\s+(?:(?:надо|нужно|стоит)\s+)?(?:уб|исключ|удал|отброс)/iu.test(clause)
-      )
-        return ask;
-      if (action === 'exclude' && (!remove.test(clause) || keep.test(clause) || !remove.test(evidence))) return ask;
-      if (action === 'keep' && (!keep.test(clause) || !keep.test(evidence))) return ask;
       if (action === 'search' && target !== 'none') return ask;
       if (action === 'cheaper' && target !== 'all') return ask;
       if (action === 'list' && target !== 'all') return ask;
@@ -123,22 +90,15 @@ export function checkPlan(raw: string, question: string, state: Dialogue, url: s
         if (!id || !referencedPositions(evidence.replace(/\d/g, ' '), state.list).includes(id)) return ask;
         ids = [id];
       } else if (target === 'page' || target === 'focus') {
-        if ((target === 'page') !== page.test(question) || (ordinal.test(question) && action !== 'compare')) return ask;
-        if (target === 'page' && !page.test(evidence)) return ask;
-        if (target === 'focus' && ordinal.test(question) && !state.focus) return ask;
-        const id = contextId(question, state, url);
+        const id = target === 'page' ? fundIdFromUrl(url) : (state.focus?.id ?? (list.length === 1 ? list[0] : null));
         if (!id) return ask;
         ids = [id];
       } else if (target === 'pair') {
-        if (pair.length !== 2 || pronoun.test(question) || !['compare', 'overlap'].includes(action)) return ask;
+        if (pair.length !== 2) return { ...ask, message: 'Какие два фонда сравнить?' };
+        if (!['compare', 'overlap'].includes(action)) return ask;
         ids = pair;
       } else if (target === 'all') {
-        if (
-          !['list', 'compare', 'overlap', 'cheaper'].includes(action) ||
-          pronoun.test(question) ||
-          (two.test(question) && list.length !== 2)
-        )
-          return ask;
+        if (!['list', 'compare', 'overlap', 'cheaper'].includes(action) || list.length === 0) return ask;
         ids = list;
       } else if (target !== 'none' || !['similar', 'search', 'clarify'].includes(action)) return ask;
       steps.push({ action, ids });
@@ -146,32 +106,21 @@ export function checkPlan(raw: string, question: string, state: Dialogue, url: s
     const active = steps.filter((s) => s.action !== 'keep');
     const kind = active[0]?.action;
     if (!kind || kind === 'clarify' || active.some((s) => s.action !== kind)) return ask;
-    let ids = [...new Set(active.flatMap((s) => s.ids))];
+    const ids = [...new Set(active.flatMap((s) => s.ids))];
     if (steps.some((s) => s.action === 'keep' && s.ids.some((id) => ids.includes(id)))) return ask;
     if (kind === 'similar' && ids.length > 1) return ask;
-    if (kind === 'compare' && two.test(question) && ids.length !== 2) return { ...ask, message: clarify };
-    if (kind === 'compare' && ordinal.test(question) && pronoun.test(question) && !state.focus) return ask;
-
-    if (ordinal.test(question)) {
-      const mentioned = referencedPositions(question.replace(/\d/g, ' '), state.list);
-      if (page.test(question) && mentioned.some((id) => id !== fundIdFromUrl(url))) return ask;
-      if (mentioned.some((id) => !steps.some((s) => s.ids.includes(id)))) return ask;
-      if (kind === 'compare' && mentioned.length === 1 && pronoun.test(question)) {
-        if (!state.focus || state.focus.id === mentioned[0]) return ask;
-        ids = [state.focus.id, mentioned[0]];
-      } else if (kind === 'compare' && mentioned.length === 1 && pair.length === 2 && pair.includes(mentioned[0]))
-        ids = pair;
-      else if (ids.some((id) => !mentioned.includes(id))) return ask;
-    }
+    if (
+      kind === 'compare' &&
+      ids.length === 1 &&
+      state.last?.type === 'compare' &&
+      pair.length === 2 &&
+      pair.includes(ids[0])
+    )
+      return { kind, ids: pair };
     if (['compare', 'overlap'].includes(kind) && ![2, 3].includes(ids.length)) return ask;
     if ((kind === 'details' || kind === 'calculate') && ids.length !== 1) return ask;
-    if (
-      kind === 'exclude' &&
-      ((!ordinal.test(question) && !state.focus) ||
-        !ids.length ||
-        ids.some((id) => !state.list.some((f) => f.id === id)))
-    )
-      return ask;
+    if (kind === 'exclude' && (!ids.length || ids.some((id) => !state.list.some((f) => f.id === id)))) return ask;
+    if (ids.some((id) => state.excluded.includes(id))) return ask;
     return { kind, ids };
   } catch {
     return ask;

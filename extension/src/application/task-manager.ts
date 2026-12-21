@@ -1,3 +1,4 @@
+import { isLessonTopic } from '../tools/education-tool';
 import { researchFields, resolveSubject } from '../dialogue/subject';
 import { resolveChoice, unitQuestion } from '../dialogue/choice';
 import type { QuestionContext } from './context';
@@ -82,6 +83,31 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     (!old?.pending || old.unitValue == null || old.work?.paused || old.proposal)
   )
     throw new InvalidInterpretation();
+  const previousTopic = c.messages.at(-2)?.explainedTopic;
+  if (
+    (data.intent === 'tools' || data.intent === 'lesson') &&
+    (data.reply === 'explain' || data.reply === 'simplify' || data.reply === 'example')
+  ) {
+    const topic = data.reply === 'simplify' || data.topic === 'previous' || !data.topic ? previousTopic : data.topic;
+    if (isLessonTopic(topic))
+      return {
+        intent: 'task',
+        preferences: c.preferences,
+        work,
+        settings,
+        turn: {
+          kind: 'lesson',
+          topic,
+          format:
+            data.reply === 'example'
+              ? 'example'
+              : data.reply === 'simplify' || settings.detail === 'brief'
+                ? 'simple'
+                : 'text',
+        },
+      };
+  }
+  if (data.intent === 'lesson') throw new InvalidInterpretation();
   const contextual = contextTask(c, data);
   if (contextual) return contextual;
   const respond = (answer: string): TaskDecision => ({
@@ -91,6 +117,20 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     preferences: c.preferences,
     turn: { kind: 'chat', answer },
   });
+  if (
+    data.intent === 'tools' &&
+    !old?.list.length &&
+    !c.suggestionFunds.length &&
+    !data.first_query &&
+    (data.reference === 'list' ||
+      data.reference === 'comparison' ||
+      (old?.intent === 'selection' &&
+        data.reply === 'compare' &&
+        data.group != null &&
+        !data.reference &&
+        !(typeof data.group_quote === 'string' && input.includes(data.group_quote.toLowerCase()))))
+  )
+    return respond('Я ещё не показывал фонды. Какие фонды сравнить? Укажите названия или группу.');
   if (data.experience === 'beginner' || data.experience === 'experienced') settings.experience = data.experience;
   if (data.detail === 'brief' || data.detail === 'full') settings.detail = data.detail;
   if (data.reply === 'settings')

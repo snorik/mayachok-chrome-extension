@@ -134,6 +134,7 @@ async function selection() {
       intent: 'selection',
       reply: 'message',
       goal: 'preserve',
+      goal_quote: 'сохранить',
       amount: 200000,
       currency: 'RUB',
       horizon_months: 24,
@@ -150,7 +151,12 @@ test.each(['Нет, я имел в виду 5 процентов.', 'Точне�
     expect((await ask('второе', { intent: 'selection', reply: 'unit', unit: 'money' })).dialogue.awaiting).toBe(
       'risk_loss_currency',
     );
-    const r = await ask(q);
+    const r = await ask(q, {
+      intent: 'selection',
+      reply: 'quantity',
+      unit: 'percent',
+      value: Number(q.match(/\d/)![0]),
+    });
     expect(r.preferences.risk_loss_percent).toBe(Number(q.match(/\d/)![0]));
     expect(r.preferences.risk_loss_amount).toBeUndefined();
     expect(r.preferences.amount).toBe(200000);
@@ -173,7 +179,14 @@ test('Встречный вопрос и исследование не отве�
 test('Модель выделяет цель в составной реплике', async () => {
   const { ask, generator } = session();
   generator.mockResolvedValueOnce(
-    output({ intent: 'selection', reply: 'message', goal: 'preserve', amount: 100000, currency: 'RUB' }),
+    output({
+      intent: 'selection',
+      reply: 'message',
+      goal: 'preserve',
+      goal_quote: 'сберечь',
+      amount: 100000,
+      currency: 'RUB',
+    }),
   );
   const q = 'У меня есть сто тысяч рублей, хочу сберечь их. Какие фонды посмотреть?';
   await ask(q);
@@ -225,6 +238,7 @@ test('Ложное поле модели не создаёт ошибку при
       intent: 'selection',
       reply: 'message',
       goal: 'preserve',
+      goal_quote: 'сберечь',
       amount: 120000,
       risk: 'no',
       currency: 'RUB',
@@ -254,7 +268,7 @@ test('Сводка показывает исправленное значени�
   const { ask } = await selection();
   await ask('7');
   await ask('второе', { intent: 'selection', reply: 'unit', unit: 'money' });
-  await ask('Ой, вернее 8%');
+  await ask('Ой, вернее 8%', { intent: 'selection', reply: 'quantity', value: 8, unit: 'percent' });
   const r = await ask('Повтори мои параметры', { intent: 'summary', reply: 'message' });
   expect(r.reply.content).toContain('8%');
   expect(r.dialogue.awaiting).toBe('liquidity');
@@ -461,4 +475,58 @@ test('Придуманная цитата не разрешает читать �
   const r = await ask('Сравни первый со вторым');
   expect(details).not.toHaveBeenCalled();
   expect(r.dialogue.list.map((f) => f.id)).toEqual([1, 2, 3]);
+});
+
+test('Семь реплик с восстановлением состояния, без выдуманной цели и списка', async () => {
+  const { ask, generator } = session();
+  const { continuity } = await import('./scenarios');
+  const [first, budget, term, show, fees, definition, simple] = continuity[0].questions;
+  await ask(first, { route: 'start' });
+  expect((await ask(budget, { route: 'budget' })).preferences).toEqual({ amount: 300000, currency: 'RUB' });
+  const profile = await ask(term, { route: 'cautious' });
+  expect(profile.preferences).toMatchObject({ horizon_months: 24, risk_preference: 'low' });
+  expect(profile.preferences.risk).toBeUndefined();
+  expect((await ask(show, { route: 'examples' })).reply.content).not.toEqual(profile.reply.content);
+  expect((await ask(fees, { route: 'compare_list' })).reply.content).toContain('Какие фонды');
+  generator
+    .mockResolvedValueOnce(output({ route: 'definition' }))
+    .mockResolvedValueOnce(output({ topic: 'money_market' }));
+  const lesson = await ask(definition);
+  expect(lesson.reply.explainedTopic).toBe('money_market');
+  expect((await ask(simple, { route: 'simpler' })).reply.content).not.toBe(lesson.reply.content);
+  expect(catalog).not.toHaveBeenCalled();
+  expect(details).not.toHaveBeenCalled();
+});
+test('Последнее объяснение важнее старого списка, объекты остаются доступны', async () => {
+  const { ask } = session();
+  await ask(pair, list);
+  const explanation = await ask('Расскажи о фондах денежного рынка', {
+    intent: 'lesson',
+    reply: 'explain',
+    topic: 'money_market',
+  });
+  const simple = await ask('Можно доступнее?', { reply: 'simplify', reference: 'list', metric: 'holdings' });
+  expect(simple.reply.explainedTopic).toBe('money_market');
+  expect(simple.reply.content).not.toEqual(explanation.reply.content);
+  expect(simple.dialogue.list).toHaveLength(2);
+  expect(details).not.toHaveBeenCalled();
+  expect((await ask('У какого расходы ниже?', { ...compareCosts, direction: 'min' })).dialogue.frame?.direction).toBe(
+    'min',
+  );
+});
+test('Цель, придуманная вместе с суммой, не записывается', async () => {
+  const { ask } = session();
+  const result = await ask('У меня есть 300 тысяч рублей', { intent: 'selection', goal: 'growth', amount: 300000 });
+  expect(result.preferences).toEqual({ amount: 300000, currency: 'RUB' });
+});
+test('Модель подтверждает смысл процента до замены денежного ограничения', async () => {
+  const { ask, generator } = await selection();
+  await ask('5');
+  await ask('второе', { intent: 'selection', reply: 'unit', unit: 'money' });
+  generator.mockResolvedValueOnce(output({ route: 'other' })).mockResolvedValueOnce(output({ meaning: 'other' }));
+  expect((await ask('А ставка 7%?')).preferences.risk_loss_amount).toBe(5);
+  generator.mockResolvedValueOnce(output({ route: 'other' })).mockResolvedValueOnce(output({ meaning: 'loss' }));
+  const answer = await ask('Поправлюсь, я про 7%');
+  expect(answer.preferences.risk_loss_percent).toBe(7);
+  expect(answer.preferences.risk_loss_amount).toBeUndefined();
 });

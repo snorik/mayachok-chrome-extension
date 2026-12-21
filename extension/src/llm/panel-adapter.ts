@@ -1,25 +1,13 @@
-import { profileReply } from '../dialogue/turn';
 import { complete } from './assistant.ts';
 import { conversationPrompt } from '../dialogue/conversation.ts';
 import { isRecord } from '../validation';
 import type { Engine, Review, Tool, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
-import { explicitTerm } from '../tools/education-tool.ts';
-import { expenseEvidence } from '../tools/expenses-tool.ts';
-import { chooseToolNames, relevantTools, normalizeToolSchema } from './tool-router.ts';
+
+import { chooseToolNames, normalizeToolSchema } from './tool-router.ts';
 import { InvalidToolResponse, requestStructuredCall } from './tool-adapter.ts';
 import { chooseActions, planVerifiedCalls } from './orchestration.ts';
-import {
-  isField,
-  legacyField,
-  nextField,
-  type Field,
-  standaloneHorizon,
-  investmentConditions,
-  HORIZON_QUESTION,
-  validPreferences,
-  checkPreferenceEvidence,
-} from '../dialogue/preferences.ts';
+import { validPreferences } from '../dialogue/preferences.ts';
 import { withoutThinking } from '../dialogue/intent.ts';
 const clarify = (message: string) => Object.assign(new Error(message), { code: 'CLARIFY' });
 // Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
@@ -48,32 +36,6 @@ async function checkedStep<T>(action: () => Promise<T>) {
       throw clarify(`Уточните запрос: ${error.message}`);
     throw error;
   }
-}
-
-function explicitArguments(name: string, text: string) {
-  switch (name) {
-    case 'compare_named_funds': {
-      const match = /^сравни(?:те)?\s+([A-Z]{2,6})\s+и\s+([A-Z]{2,6})[.!?]*$/iu.exec(text.trim());
-      if (match && match[1].toUpperCase() !== match[2].toUpperCase())
-        return { first_query: match[1].toUpperCase(), second_query: match[2].toUpperCase() };
-      break;
-    }
-    case 'get_fund_details': {
-      const match =
-        /^(?:объясни(?:те)?|разбери(?:те)?|расскажи(?:те)?\s+о)\s+(?:фонд(?:е)?\s+)?([A-Z]{2,6})[.!?]*$/iu.exec(
-          text.trim(),
-        );
-      if (match) return { query: match[1].toUpperCase() };
-      break;
-    }
-    case 'get_funds': {
-      const match = /^покажи(?:те)?\s+(?:все\s+)?фонды\s+денежного\s+рынка\s+в\s+(рублях|юанях)[.!?]*$/iu.exec(
-        text.trim(),
-      );
-      if (match) return { group: /^руб/iu.test(match[1]) ? 'money_rub' : 'money_cny' };
-    }
-  }
-  return null;
 }
 
 // Экспериментальный мост к текущему формату панели. Он не исполняет
@@ -143,20 +105,7 @@ export async function generatePanelCall(
         content,
       )
     ) {
-      const current = question.split('\nПоследнее сообщение: ').at(-1) ?? question;
-      const fallback = /как\s+(?:твои\s+)?дела|как\s+ты/iu.test(current)
-        ? 'Спасибо, что спросили! Я на связи и готов помочь. Как у вас дела?'
-        : /что\s+ты\s+умеешь/iu.test(current)
-          ? 'Могу объяснить термины, найти фонды на ФинМаяке, сравнить их и выполнить расчёт по вашим условиям. С чего начнём?'
-          : /кто\s+ты|расскажи\s+о\s+себе/iu.test(current)
-            ? 'Я Маячок, помощник ФинМаяка. Помогаю разобраться в фондах и обсудить варианты. Что вам интересно?'
-            : /спасибо|благодарю/iu.test(current)
-              ? 'Пожалуйста! Обращайтесь, если захочется что-то ещё обсудить.'
-              : /доброй\s+ночи|пока/iu.test(current)
-                ? 'До встречи! Буду здесь, когда захотите продолжить.'
-                : null;
-      if (!fallback) throw clarify('Уточните запрос: ответ не прошёл проверку.');
-      return [{ conversational: true, generated_text: [{ content: fallback }] }];
+      throw clarify('Уточните запрос: ответ не прошёл проверку.');
     }
     return [{ conversational: true, generated_text: [{ content }] }];
   }
@@ -165,9 +114,9 @@ export async function generatePanelCall(
   const markerAt = question.indexOf(marker);
   const userMessage = markerAt < 0 ? question : question.slice(markerAt + marker.length);
   let turns: unknown;
-  let interpreted = false;
+
   let awaitingExplanation = false;
-  let awaiting: Field | null = null;
+
   let previous: Preferences = {},
     lastQuestion = '';
   if (markerAt >= 0 && question.startsWith('Контекст: ')) {
@@ -175,61 +124,15 @@ export async function generatePanelCall(
       const context: unknown = JSON.parse(question.slice('Контекст: '.length, markerAt));
       if (!isRecord(context)) throw new Error('Некорректный контекст');
       previous = validPreferences(context.conditions);
-      interpreted = context.interpreted === true;
+
       turns = context.turns;
       awaitingExplanation = context.awaitingExplanation === true;
       if (typeof context.lastQuestion === 'string') lastQuestion = context.lastQuestion.slice(0, 300);
-      awaiting = isField(context.awaiting) ? context.awaiting : legacyField(lastQuestion);
     } catch {
       previous = {};
     }
   }
-  if (!interpreted && tools.length > 1 && tools.some((item) => item.function.name === 'update_preferences')) {
-    const patch = profileReply(
-      userMessage,
-      previous,
-      awaiting,
-      awaiting === 'horizon' || (!lastQuestion && nextField(previous) === 'horizon'),
-    );
-    if (patch) {
-      try {
-        checkPreferenceEvidence(patch, userMessage, previous);
-        return [{ generated_text: [{ content: serializeCall('update_preferences', patch) }] }];
-      } catch {
-        /* Свободная формулировка требует проверки моделью. */
-      }
-    }
-  }
-  const correction = /^\s*(.+?)\s*(?:—|–|-|это)\s*([A-Z]{2,6})\s*[.!?]*\s*$/u.exec(userMessage);
-  const priorHolding =
-    correction &&
-    previous.holdings?.find(
-      (holding) => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'),
-    );
-  if (
-    !interpreted &&
-    tools.length > 1 &&
-    priorHolding &&
-    tools.some((item) => item.function.name === 'update_preferences')
-  ) {
-    const patch = { holdings: [{ query: correction[2], replace_query: priorHolding.query }] };
-    try {
-      checkPreferenceEvidence(patch, userMessage, previous);
-      return [{ generated_text: [{ content: serializeCall('update_preferences', patch) }] }];
-    } catch {
-      /* Неоднозначное исправление остаётся обычному маршруту. */
-    }
-  }
-  // Короткий ответ относится только к ожидаемому сроку. Составные запросы остаются модели.
-  if (
-    awaiting === 'horizon' &&
-    /^\s*не\s+(?:через|на)\s+(?:\d+|[а-яё]+)\s+(?:лет|года?|месяц(?:а|ев)?)[.!\s]*$/iu.test(userMessage)
-  ) {
-    throw clarify(HORIZON_QUESTION);
-  }
-  const awaitingHorizon = awaiting === 'horizon' || (!lastQuestion && nextField(previous) === 'horizon');
-  const direct = (name: string, params = {}) => [{ generated_text: [{ content: serializeCall(name, params) }] }];
-  const candidates = interpreted ? tools : relevantTools(tools, userMessage);
+  const candidates = tools;
   let choice: string[];
   try {
     choice =
@@ -265,80 +168,13 @@ export async function generatePanelCall(
   )
     throw clarify('Уточните запрос: действия не удалось проверить.');
   if (choice.some((name) => !candidates.some((t) => t.function.name === name))) throw clarify('Уточните действие.');
-  if (choice.length === 2 && choice.includes('update_preferences') && choice.includes('explain_fund_term')) {
-    // Два независимых действия должны быть подтверждены каждое своей частью.
-    const parts = userMessage.split(/\s*(?:[,;]|\sи\s)\s*/iu);
-    if (parts.length === 2) {
-      for (const [i, part] of parts.entries()) {
-        const topic = explicitTerm(part);
-        if (!topic) continue;
-        const other = parts[1 - i];
-        const horizon = standaloneHorizon(other, awaitingHorizon);
-        const patch = horizon ? { horizon_months: horizon } : investmentConditions(other, previous);
-        if (!patch) continue;
-        const calls = [serializeCall('update_preferences', patch), serializeCall('explain_fund_term', { topic })];
-        return [{ generated_text: [{ content: (i ? calls : calls.reverse()).join('') }] }];
-      }
-    }
-  }
-  if (
-    choice.length === 1 &&
-    choice[0] === 'calculate_external_expenses' &&
-    /^(?:надбавка|скидка) \d+(?:[.,]\d+)?% (?:от|с базы) [\d ]+(?:[.,]\d+)?\s*(?:USD|CNY|EUR|RUB|₽)[.?!]?$/iu.test(
-      userMessage,
-    )
-  ) {
-    return direct('calculate_external_expenses', expenseEvidence(userMessage).expected);
-  }
-  // Только после выбора действия извлекаем однозначные аргументы без второй генерации.
-  if (choice.length === 1) {
-    const [name] = choice;
-    const topic = name === 'explain_fund_term' && explicitTerm(userMessage);
-    if (topic) return direct(name, { topic });
-    const params = explicitArguments(name, userMessage);
-    if (params) return direct(name, params);
-  }
-  progress(choice.length === 1 && choice[0] === 'explain_fund_term' ? 'topic' : 'arguments');
   const selected = [...choice];
-  if (
-    !interpreted &&
-    selected.includes('get_funds') &&
-    selected.includes('compare_named_funds') &&
-    /затем|потом|их сравни|сравни их/iu.test(userMessage)
-  )
-    selected.splice(selected.indexOf('compare_named_funds'), 1);
+  progress(choice.length === 1 && choice[0] === 'explain_fund_term' ? 'topic' : 'arguments');
 
   const calls = [],
     argumentsSeen: ToolArguments[] = [],
     clarifications = [];
-  if (
-    selected.length === 1 &&
-    !interpreted &&
-    selected[0] === 'search_payout_terms' &&
-    !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) &&
-    /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) &&
-    tools.some((tool) => tool.function.name === 'get_funds')
-  )
-    selected[0] = 'get_funds';
-  // Исторический расчёт гипотетической суммы не сообщает ни портфель,
-  // ни условия подбора. Не даём случайному выбору профиля отменить расчёт.
-  const historicalOnly = interpreted
-    ? selected.includes('historical_windows') || selected.includes('calculate_historical_period')
-    : /истори|в\s+прошлом|прошл[а-яё]*\s+(?:год|месяц|период)|как\s+менял/iu.test(userMessage) &&
-      !/у\s+меня|у\s+нас|в\s+портфел|(?:мой|мои|мо[её])\s+(?:фонд|вложени|портфел)|уже\s+(?:есть|держ|куп|влож)|держу|владею|вложил|купил|подбер|подбор|инвестир|готов[аы]?\s+к\s+(?:риск|убыт|снижени)/iu.test(
-        userMessage,
-      );
-  if (
-    !interpreted &&
-    historicalOnly &&
-    selected.includes('calculate_historical_period') &&
-    !/\b\d{4}-(?:0[1-9]|1[0-2])\b/u.test(userMessage) &&
-    tools.some((tool) => tool.function.name === 'historical_windows')
-  ) {
-    const index = selected.indexOf('calculate_historical_period');
-    if (selected.includes('historical_windows')) selected.splice(index, 1);
-    else selected[index] = 'historical_windows';
-  }
+  const historicalOnly = selected.includes('historical_windows') || selected.includes('calculate_historical_period');
   if (historicalOnly && selected.includes('historical_windows') && selected.length > 1) {
     const index = selected.indexOf('update_preferences');
     if (index >= 0) selected.splice(index, 1);
@@ -360,15 +196,7 @@ export async function generatePanelCall(
   }
   for (const name of selected) {
     if (name === 'update_preferences') {
-      let verified: Pick<Awaited<ReturnType<typeof plan>>, 'calls' | 'clarifications'>;
-      try {
-        verified = await checkedStep(() => plan({ engine, question: userMessage, previous, lastQuestion }));
-      } catch (error) {
-        if (!isClarification(error) || selected.length !== 1) throw error;
-        const patch = investmentConditions(userMessage, previous);
-        if (!patch) throw error;
-        verified = { calls: [{ action: 'conditions', name: 'update_preferences', params: patch }], clarifications: [] };
-      }
+      const verified = await checkedStep(() => plan({ engine, question: userMessage, previous, lastQuestion }));
       const patch: ToolArguments = {};
       for (const call of verified.calls) {
         if (['conditions', 'risk', 'holdings'].includes(call.action)) Object.assign(patch, call.params);

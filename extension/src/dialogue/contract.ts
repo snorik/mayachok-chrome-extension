@@ -1,3 +1,4 @@
+import { lessonTopics } from '../tools/education-tool';
 import { subjects } from './subject';
 import { GROUPS } from '../domain/groups';
 import type { Schema } from '../llm/types';
@@ -34,7 +35,9 @@ const fields = {
   horizon_months: number,
   risk_loss_percent: number,
   risk_loss_amount: number,
-  risk: label('no'),
+  risk: label('low', 'moderate', 'high', 'no'),
+  goal_quote: { type: 'string' },
+  topic: label(...lessonTopics, 'previous'),
   liquidity: label('anytime', 'by_date', 'flexible'),
   operation: label('half'),
   count: { type: 'integer' },
@@ -86,6 +89,7 @@ const branches = [
       'unit',
       'scale',
       'goal',
+      'goal_quote',
       'amount',
       'currency',
       'horizon_months',
@@ -138,6 +142,7 @@ const branches = [
       'count',
     ],
   ),
+  branch(['lesson'], ['explain', 'simplify', 'example'], ['topic']),
   branch(['settings'], ['settings'], ['detail', 'experience']),
   branch(['confirm'], ['accept', 'decline'], []),
   branch(['intro', 'summary', 'chat', 'clarify', 'calculation', 'period'], ['message'], []),
@@ -155,6 +160,14 @@ export function decodeMeaning(raw: unknown): Meaning {
   const allowed = branches.find((b) => b.intent.some((i) => i === raw.intent))?.schema.properties;
   if (!allowed) throw new InvalidInterpretation();
   for (const [key, value] of Object.entries(raw)) {
+    if (
+      raw.intent === 'tools' &&
+      key === 'group_quote' &&
+      typeof value === 'string' &&
+      value.trim() &&
+      value.length <= 150
+    )
+      continue;
     if (!Object.hasOwn(allowed, key)) throw new InvalidInterpretation();
     const field = allowed[key];
     if (

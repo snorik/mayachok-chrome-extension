@@ -1,5 +1,14 @@
 const BASE = 'https://finmayak.com';
 const lessons: Record<string, { match: RegExp; text: string; simple: string; example: string; path: string }> = {
+  money_market: {
+    match: /денежн[а-яё]* рын/iu,
+    text: 'Фонд денежного рынка размещает деньги на короткие сроки, например через сделки РЕПО. Его результат зависит от краткосрочных ставок и расходов. Цена пая может снизиться.',
+    simple:
+      'Деньги многих людей складывают вместе и дают в долг на короткое время. Пай — ваша доля. Можно получить меньше, чем вложили.',
+    example:
+      'Например, фонд на день передаёт деньги под залог ценных бумаг. Доход от сделки попадает в общий портфель. Убыток тоже возможен.',
+    path: '/learn/fondy-denezhnogo-rynka',
+  },
   pif: {
     example:
       'Фонд — это общее имущество участников. Например, несколько человек вложили деньги вместе, а управляющая компания на эти деньги купила акции разных компаний. Все эти акции вместе составляют имущество фонда. Пай показывает долю участника в нём.',
@@ -71,15 +80,26 @@ const lessons: Record<string, { match: RegExp; text: string; simple: string; exa
     path: '/learn/rejting',
   },
 };
+export const lessonTopics = [
+  'money_market',
+  'pif',
+  'unit',
+  'nav',
+  'fees',
+  'risk',
+  'returns',
+  'payouts',
+  'rating',
+] as const;
 export const educationTool = {
   type: 'function',
   function: {
     name: 'explain_fund_term',
     description:
-      'Объяснить понятие с учётом контекста. pif — фонд, nav — СЧА, unit — пай, returns — доходность, risk — риск потерь, fees — расходы, payouts — выплаты, rating — рейтинг.',
+      'Объяснить понятие с учётом контекста. money_market — фонд денежного рынка, pif — фонд, nav — СЧА, unit — пай, returns — доходность, risk — риск потерь, fees — расходы, payouts — выплаты, rating — рейтинг.',
     parameters: {
       type: 'object',
-      properties: { topic: { type: 'string', enum: Object.keys(lessons) } },
+      properties: { topic: { type: 'string', enum: [...lessonTopics] } },
       required: ['topic'],
       additionalProperties: false,
     },
@@ -90,6 +110,16 @@ export function isLessonTopic(topic: unknown): topic is string {
   return typeof topic === 'string' && Object.hasOwn(lessons, topic);
 }
 
+export function lessonAnswer(topic: string, format: 'simple' | 'example' | 'text') {
+  if (!isLessonTopic(topic)) throw Error('Уточните тему.');
+  const lesson = lessons[topic],
+    url = BASE + lesson.path;
+  return {
+    body: lesson[format],
+    answer: lesson[format] + '\nИсточник: ' + url + '\nНе является инвестиционной рекомендацией',
+    url,
+  };
+}
 export function requestsDefinition(question: string) {
   return (
     typeof question === 'string' &&
@@ -107,13 +137,13 @@ export function explainFundTerm(
 ) {
   const lesson =
     params && Object.keys(params).join(',') === 'topic' && isLessonTopic(params.topic) && lessons[params.topic];
-  const explicit = explicitTerm(question);
+  const explicit = contextual ? null : explicitTerm(question);
   if (
     !lesson ||
     !question.trim() ||
     /не\s+(?:объясняй|рассказывай|поясняй)/iu.test(question) ||
     (explicit && explicit !== params.topic) ||
-    (requestsDefinition(question) && !lesson.match.test(question)) ||
+    (!contextual && requestsDefinition(question) && !lesson.match.test(question)) ||
     (!contextual && !requestsDefinition(question))
   )
     throw new Error('Уточните, какой термин о фондах объяснить.');

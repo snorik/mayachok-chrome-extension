@@ -98,7 +98,9 @@ test('Исключение, исправление, закрытие, перес
     ]),
   ).toContain('Бета');
   expect(c.state.list.map((f) => f.id)).toEqual([1, 3]);
-  expect(await c.ask('Разбери не второй, а первый', [['details', 'first', 'Разбери первый']])).toContain('Альфа');
+  expect(await c.ask('Разбери не второй, а первый', [['details', 'first', 'Разбери не второй, а первый']])).toContain(
+    'Альфа',
+  );
   c.reopen();
   expect(await c.ask('Вернёмся ко второму', [['details', 'second']])).toContain('Вега');
   expect(c.state.focus?.id).toBe(3);
@@ -170,7 +172,7 @@ test('Расчёт и поиск похожих привязаны к предм
 test('Конфликт ссылок, запрет и подмена объекта в многошаговом плане', async () => {
   const c = chat();
   await c.ask('Сравни его с первым', [['compare', 'first']]);
-  await c.ask('Риски второго на открытой странице?', [['details', 'second']]);
+  await c.ask('Риски второго на открытой странице?', [['clarify', 'none']]);
   await c.ask('Убери второй, а первый оставь', [
     ['exclude', 'first', 'Убери второй'],
     ['keep', 'second', 'первый оставь'],

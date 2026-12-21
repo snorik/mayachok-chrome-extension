@@ -25,9 +25,6 @@ export function candidateQuestion(funds: FundReference[], links = true) {
       .join('\n\n')
   );
 }
-export function refersToFund(question: string) {
-  return /(?<![а-яё])(?:он|его|него|нему|ней|нём|нем|этот|этого|этому|этом|эта|эту|тот)(?![а-яё])/iu.test(question);
-}
 const normalize = (s: string) => s.replace(/№/gu, 'номер ').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
 export function resolveChoice(d: Dialogue | undefined, input: string, meaning: import('./contract').Meaning) {
   if (!d?.pending) return;

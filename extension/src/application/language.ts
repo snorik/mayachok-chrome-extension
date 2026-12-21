@@ -1,3 +1,5 @@
+import { lessonTopics } from '../tools/education-tool';
+import { numericEvidence } from '../dialogue/preferences';
 import { replyInstructions } from '../dialogue/context-reply';
 import type { QuestionContext } from './context';
 import type { Schema } from '../llm/types';
@@ -7,7 +9,13 @@ import { isRecord } from '../validation';
 import { describeTool } from '../panel/answer-status';
 
 import type { TaskDecision } from './task-manager';
-async function generate(c: QuestionContext, name: string, parameters: Schema, instruction: string, data: unknown) {
+export async function generate(
+  c: Pick<QuestionContext, 'generator' | 'requireSite'>,
+  name: string,
+  parameters: Schema,
+  instruction: string,
+  data: unknown,
+) {
   await c.requireSite();
   const tool = { function: { name, parameters } };
   const response = await c.generator(
@@ -87,9 +95,122 @@ export async function compose(c: QuestionContext, result: Result, intent: string
     reply.content = text + '\n\n' + reply.content;
   }
 }
+// Одинаковые схемы переиспользуются WebLLM. Не добавляем в enum текст сообщения.
+export function choiceSchema(key: string, values: string[]): Schema {
+  return {
+    type: 'object',
+    properties: { [key]: { type: 'string', enum: values } },
+    required: [key],
+    additionalProperties: false,
+  };
+}
+
+const routes = {
+  start: 'желание вложить деньги без цели и суммы',
+  budget: 'сообщена только сумма вложения',
+  cautious: 'желание небольшого риска без запрета потерь, возможно со сроком',
+  examples: 'запрос подходящих примеров без названия группы',
+  compare_list: 'сравнить показатели уже показанных фондов, например у кого из них меньше расходы или выше доходность',
+  definition: 'определение финансового термина',
+  simpler: 'упростить последнее объяснение',
+  other: 'любая другая задача, расчёт, ответ, уточнение или новое исследование',
+};
+async function classify(c: QuestionContext) {
+  const result = await generate(
+    c,
+    'interpret_turn',
+    choiceSchema('route', Object.keys(routes)),
+    'Выбери тип последней реплики по её смыслу. Не додумывай условия. При сомнении other. ' + JSON.stringify(routes),
+    { message: c.question },
+  );
+  if (!isRecord(result) || !('route' in result)) return result;
+  const selection = { intent: 'selection', reply: 'message' };
+  const d = c.dialogue;
+  if (d?.awaiting === 'risk_loss_currency' || d?.awaiting === 'risk') {
+    const values = [...numericEvidence(c.question, 'percent')];
+    if (
+      values.length === 1 &&
+      !numericEvidence(c.question, 'money').size &&
+      !numericEvidence(c.question, 'months').size
+    ) {
+      const choice = await generate(
+        c,
+        'interpret_turn',
+        choiceSchema('meaning', ['loss', 'other']),
+        'Ответ на вопрос о допустимом снижении. loss — назван или исправлен процент допустимой потери. other — отрицание, вопрос, ставка, доходность, иной смысл.',
+        c.question,
+      );
+      if (isRecord(choice) && choice.meaning === 'loss')
+        return { ...selection, reply: 'quantity', unit: 'percent', value: values[0] };
+      return { intent: 'clarify', reply: 'message' };
+    }
+  }
+  if (d?.unitValue != null && d.pending && !d.work?.paused && (d.awaiting === 'risk' || d.awaiting === 'horizon')) {
+    const choices = d.awaiting === 'risk' ? ['percent', 'money'] : ['months', 'years'];
+    const choice = await generate(
+      c,
+      'interpret_turn',
+      choiceSchema('unit', [...choices, 'other']),
+      'Определи единицу в ответе на вопрос. percent — проценты, money — денежная сумма, months — месяцы, years — годы. Для другой задачи или неопределённости other.',
+      { question: d.pending, answer: c.question },
+    );
+    if (isRecord(choice) && typeof choice.unit === 'string' && choices.includes(choice.unit))
+      return { ...selection, reply: 'unit', unit: choice.unit };
+  }
+  switch (result.route) {
+    case 'start':
+      if (!numericEvidence(c.question).size && !d?.work?.savings) return selection;
+      break;
+    case 'budget': {
+      const money = [...numericEvidence(c.question, 'money')];
+      if (money.length === 1 && !c.dialogue?.work?.savings && c.dialogue?.awaiting !== 'risk')
+        return { ...selection, amount: money[0] };
+      break;
+    }
+    case 'cautious': {
+      const months = [...numericEvidence(c.question, 'months')];
+      if (
+        months.length <= 1 &&
+        (months.length || !numericEvidence(c.question).size) &&
+        !numericEvidence(c.question, 'money').size &&
+        !numericEvidence(c.question, 'percent').size
+      )
+        return { ...selection, ...(months.length ? { horizon_months: months[0] } : {}), risk: 'low' };
+      break;
+    }
+    case 'examples': {
+      const count = [...numericEvidence(c.question)];
+      if (!c.dialogue?.list.length && c.dialogue?.intent === 'selection')
+        return { ...selection, reply: 'examples', ...(count.length === 1 ? { count: count[0] } : {}) };
+      break;
+    }
+    case 'compare_list':
+      if (!c.dialogue?.list.length && !c.suggestionFunds.length && !numericEvidence(c.question).size)
+        return { intent: 'tools', reply: 'compare', reference: 'list' };
+      break;
+    case 'simpler':
+      if (c.messages.at(-2)?.explainedTopic) return { intent: 'lesson', reply: 'simplify', topic: 'previous' };
+      break;
+    case 'definition': {
+      const term = await generate(
+        c,
+        'interpret_turn',
+        choiceSchema('topic', [...lessonTopics, 'other']),
+        'Выбери конкретный термин. money_market — фонды денежного рынка, pif — общий вопрос о ПИФ, unit — пай, nav — СЧА, fees — комиссии, risk — риск, returns — доходность, payouts — выплаты, rating — звёзды. Иначе other.',
+        c.question,
+      );
+      if (isRecord(term) && term.topic !== 'other') return { intent: 'lesson', reply: 'explain', topic: term.topic };
+      break;
+    }
+  }
+  return undefined;
+}
 export async function interpret(c: QuestionContext) {
   c.setWork(describeTool('route'));
   const context = memory(c);
+  const initial = await classify(c);
+  if (initial !== undefined && (!isRecord(initial) || (initial.intent !== 'tools' && initial.intent !== 'savings')))
+    return initial;
   const instructions = [task];
   if (context.work?.savings)
     instructions.push(
@@ -127,10 +248,82 @@ export async function interpret(c: QuestionContext) {
     instructions.push(
       'В продолжении сравнения определяй direction заново по message, даже если раньше направление было другим. Дешевле, меньше или ниже → min. Дороже, больше или выше → max. Если направления нет, пропусти поле.',
     );
-  const raw = await generate(c, 'interpret_turn', turnSchema, instructions.join('\n'), {
-    history: recentTurns(c),
-    ...context,
-  });
+  instructions.push(
+    'Для goal обязательно goal_quote — дословная цитата цели без суммы. Указана только сумма → selection/message с amount без goal. Осторожность → risk=low, средний риск moderate, высокий high. no только при полном запрете потерь.',
+    'Вопрос о понятии даже после списка → lesson/explain с topic. Фонд денежного рынка → money_market, ПИФ → pif, пай → unit. Просьба проще → lesson/simplify с topic=previous. Настройки только на будущее.',
+    '«Из них» всегда reference=list даже если список пуст. Никогда не придумывай группу.',
+  );
+  if (context.lastAnswer?.operation === 'explain')
+    instructions.push(
+      'Упрости последнее объяснение → {"intent":"lesson","reply":"simplify","topic":"previous"}. Для списка таких фондов используй группу из темы.',
+    );
+  const raw =
+    initial !== undefined
+      ? initial
+      : await generate(c, 'interpret_turn', turnSchema, instructions.join('\n'), {
+          history: recentTurns(c),
+          ...context,
+        });
+  if (isRecord(raw) && raw.intent === 'selection' && raw.risk === 'no') {
+    const check = await generate(
+      c,
+      'interpret_turn',
+      choiceSchema('risk', ['unknown', 'low', 'no']),
+      'Описано ли отношение к потере денег? no — явно отвергается даже минимальный убыток. low — осторожность или нежелание большого риска. unknown — вопрос, другая тема или нет данных.',
+      c.question,
+    );
+    if (!isRecord(check) || !['low', 'no'].includes(String(check.risk))) delete raw.risk;
+    else if (check.risk === 'low') raw.risk = 'low';
+  }
+  if (
+    context.work?.active === 'savings' &&
+    isRecord(raw) &&
+    raw.intent === 'savings' &&
+    !numericEvidence(c.question).size &&
+    (raw.reply === 'savings' || raw.reply === 'resume_savings')
+  ) {
+    const next = await generate(
+      c,
+      'interpret_turn',
+      choiceSchema('operation', ['summary', 'continue']),
+      'summary — пользователь просит напомнить, что он сообщил или что уже известно. continue — продолжает расчёт или сообщает условия.',
+      c.question,
+    );
+    if (isRecord(next) && next.operation === 'summary') return { intent: 'summary', reply: 'message' };
+  }
+  if (
+    isRecord(raw) &&
+    raw.intent === 'tools' &&
+    raw.reply === 'compare' &&
+    !context.list &&
+    context.topic === 'selection' &&
+    raw.group != null &&
+    !raw.first_query &&
+    !raw.reference &&
+    !raw.group_quote
+  ) {
+    const checked = await generate(
+      c,
+      'interpret_turn',
+      {
+        type: 'object',
+        properties: { source: { type: 'string', enum: ['previous', 'group', 'unknown'] }, quote: { type: 'string' } },
+        required: ['source', 'quote'],
+        additionalProperties: false,
+      },
+      'Какие объекты явно указаны? previous для ссылки на прошлые, group только для названной группы, unknown иначе. В quote скопируй дословное название группы или пустую строку.',
+      c.question,
+    );
+    if (
+      isRecord(checked) &&
+      checked.source === 'group' &&
+      typeof checked.quote === 'string' &&
+      checked.quote.trim() &&
+      c.question.includes(checked.quote)
+    )
+      raw.group_quote = checked.quote;
+    else return { intent: 'tools', reply: 'compare', reference: 'list' };
+  }
   if (
     !isRecord(raw) ||
     raw.intent !== 'tools' ||
@@ -178,6 +371,30 @@ export async function render(c: QuestionContext, plan: TaskDecision, result: Res
     (result.reply.transient && (result.reply.fundDescriptions.length || result.dialogue.detailsQuestion))
   )
     return;
+  if (
+    plan.turn.kind === 'selection' &&
+    result.dialogue.awaiting === 'risk' &&
+    result.preferences.risk_preference &&
+    !plan.rejected?.length &&
+    !result.dialogue.proposal
+  ) {
+    const phrasing = await generate(
+      c,
+      'compose_reply',
+      wording,
+      'Сформулируй один короткий вопрос о допустимом временном снижении стоимости, без цифр, выводов, примеров, советов или обещаний. Верни text.',
+      { preference: result.preferences.risk_preference, question: result.reply.asked },
+    );
+    if (
+      isRecord(phrasing) &&
+      typeof phrasing.text === 'string' &&
+      /^[А-ЯЁа-яё ,–—-]{18,115}\?$/u.test(phrasing.text) &&
+      /снижени|потер|убыт|просад/iu.test(phrasing.text) &&
+      !/гарант|доход|совет|купи|безопас|обеща|рекоменд|процентн|продаж/iu.test(phrasing.text)
+    ) {
+      result.dialogue.pending = result.reply.asked = result.reply.content = phrasing.text;
+    }
+  }
   if (['proposal', 'retry', 'compare', 'open_horizon', 'task'].includes(plan.intent)) return;
   // Перефразирование может подменить валюту будущих трат валютой активов фонда.
   const fixedQuestion = result.dialogue.awaiting && result.reply.asked === result.reply.content;

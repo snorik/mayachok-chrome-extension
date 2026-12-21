@@ -33,7 +33,7 @@ export function closedAnswer(
   const key = input.replace(/[.!]+$/u, '').trim();
   // Валюта убытка уточняет денежный предел. Явно названный процент
   // заменяет весь предел, в том числе при исправлении предыдущего ответа.
-  const corrected = lossPercentage(key, awaiting);
+  const corrected = lossPercentage(key, awaiting, raw);
   if (corrected) {
     set({ risk_loss_percent: [...numericEvidence(corrected, 'percent')][0] }, 'допустимое снижение', corrected);
     return selection();
@@ -43,10 +43,9 @@ export function closedAnswer(
     awaiting === 'risk' &&
     percentages.size === 1 &&
     hasLossEvidence(key) &&
-    /снижени|просад|убыт|потер[яию]|падени/u.test(key) &&
+    !key.includes('?') &&
     !money.length &&
-    !numericEvidence(key, 'months').size &&
-    !/[?]|доходност|расход|ставк|комисси|гарант|не более|предел/u.test(key)
+    !numericEvidence(key, 'months').size
   ) {
     set({ risk_loss_percent: [...percentages][0] }, 'допустимое снижение', key);
     return selection();
@@ -96,18 +95,12 @@ export function closedAnswer(
   return undefined;
 }
 
-export function lossPercentage(key: string, awaiting: Field | null) {
-  const corrected = key
-    .replace(/^(?:(?:ой|нет|простите|извините)[, ]+)+/u, '')
-    .replace(
-      /^(?:я )?(?:имела? в виду|точнее|вернее|поправка|ошиб(?:ся|лась)|не (?:деньги|сумма|рубли|\d+(?:[.,]\d+)?\s*%?),? а)[, :]+/u,
-      '',
-    );
-  if (
-    (awaiting === 'risk' || awaiting === 'risk_loss_currency') &&
-    /^\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)$/u.test(corrected)
-  ) {
-    return corrected;
+function lossPercentage(key: string, awaiting: Field | null, raw: Meaning) {
+  if (awaiting !== 'risk' && awaiting !== 'risk_loss_currency') return;
+  if (/^\d+(?:[.,]\d+)?\s*(?:%|процент(?:а|ов)?)$/u.test(key)) return key;
+  if (raw.reply === 'quantity' && raw.unit === 'percent' && typeof raw.value === 'number' && !key.includes('?')) {
+    const percentages = numericEvidence(key, 'percent');
+    if (percentages.size === 1 && percentages.has(raw.value)) return raw.value + '%';
   }
   return undefined;
 }

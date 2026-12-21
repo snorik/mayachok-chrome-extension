@@ -1,4 +1,3 @@
-import { refersToFund } from '../dialogue/choice';
 import { type Subject } from '../dialogue/subject';
 import { candidateQuestion } from '../dialogue/choice';
 import type { FundDetails } from '../browser/fund-details';
@@ -55,7 +54,12 @@ export function resolveMentionedFund(
       .replace(/ё/g, 'е')
       .trim();
   if (normalize(question).includes(normalize(query))) return resolveDetailsFund(catalog, query);
-  if (!refersToFund(question)) throw new Error('Уточните название фонда: оно не подтверждено сообщением.');
+  if (
+    (question.match(/(?<![A-Z0-9])[A-Z][A-Z0-9]{1,11}(?![A-Z0-9])/g) ?? []).some(
+      (id) => !['RUB', 'USD', 'CNY', 'EUR'].includes(id),
+    )
+  )
+    throw new Error('Уточните название фонда: оно не подтверждено сообщением.');
   const activeId = fundIdFromUrl(siteUrl);
   const ids = activeId
     ? [activeId]
