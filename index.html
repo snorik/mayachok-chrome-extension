@@ -16,17 +16,9 @@ section{padding:80px 0}.split{align-items:start}h2{font-size:clamp(39px,4.2vw,60
 @media(max-width:550px){nav{width:100%;justify-content:space-between;font-size:clamp(12px,3.6vw,14px);gap:6px}header{padding:14px 0}.steps li{padding-left:43px}h1{font-size:12vw}.label{font-size:11px}}
 
 h1{font-size:clamp(46px,5vw,68px)}
-.preview{position:relative;display:grid;align-items:end;max-width:550px;margin:auto}
-.preview>*{grid-area:1/1}
-.preview .art{max-width:none}
-.sample{position:relative;width:min(54%,305px);margin:0 0 -4% -4%;padding:18px;background:#eeebe5;border:1px solid #fff9;border-radius:16px;box-shadow:0 10px 32px #102f3633;font-size:15px;line-height:1.45;color:#26221e}
-.sample strong{display:flex;align-items:center;gap:8px;font-size:19px}
-.sample p{margin:12px 0}
-.sample .question{background:#faf8f1;border-radius:10px;padding:12px}
-.sample a{color:var(--red)}
-@media(max-width:1050px){h1{font-size:4.7vw}.sample{font-size:14px;padding:12px;margin:0 0 -4% -4%}}
-@media(max-width:850px){h1{font-size:min(10vw,62px)}.preview{width:100%}}
-@media(max-width:500px){.sample{width:94%;margin:-30% auto 0}.preview{display:block}.sample p{margin:8px 0}}
+.hero .art{max-width:550px;margin:auto}
+@media(max-width:1050px){h1{font-size:4.7vw}}
+@media(max-width:850px){h1{font-size:min(10vw,62px)}}
 </style>
 <header class="wrap"><a class="brand" href="#top"><img src="logo.png" width="48" height="48" alt="">Маячок</a>
 <nav><a href="#examples">Возможности</a><a href="#install">Установка</a><a href="https://github.com/snorik/mayachok-chrome-extension">GitHub ↗</a></nav></header>
@@ -36,7 +28,6 @@ h1{font-size:clamp(46px,5vw,68px)}
 <p class="intro">Маячок открывается в боковой панели Chrome на сайте ФинМаяка. Спросите, что входит в паевой фонд, сколько стоит управление и чем один фонд отличается от другого.</p>
 <div class="actions"><a class="button" href="https://github.com/snorik/mayachok-chrome-extension/releases">Все релизы на GitHub ↗</a><a href="#install">Как установить</a></div>
 <small>Тестовая версия · ZIP · Установка вручную<br>При первом запуске Chrome скачает ещё 2,4&nbsp;ГБ для работы модели.</small></div>
-<div class="preview">
 <svg class="art" viewBox="0 0 560 535" aria-hidden="true">
 <defs>
 <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#81b7bb"/><stop offset="1" stop-color="#f8e6c6"/></linearGradient>
@@ -60,12 +51,7 @@ h1{font-size:clamp(46px,5vw,68px)}
 <path stroke="#faf2d8" stroke-width="4" fill="none" d="M0 480l109-15 69-41 47-4m-114-64h93m-138 33h67m0-14h44m-108 37h39"/>
 <path filter="url(#grain)" opacity=".15" d="M0 0h560v535H0z"/>
 </svg>
-<div class="sample">
-<strong><img src="logo.png" width="36" height="36" alt="">Маячок</strong>
-<p class="question">Какие расходы у фонда «Ликвидность»?</p>
-<p>Фактические расходы фонда составили <b>0,28%&nbsp;в&nbsp;год</b> по данным на 1 октября 2026 года.</p>
-<a href="https://finmayak.com/funds/143">Карточка LQDT ↗</a>
-</div></div></div>
+</div>
 
 <section class="wrap split try" id="examples">
 <div><div class="label">Примеры диалогов</div>
