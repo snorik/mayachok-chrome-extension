@@ -119,15 +119,15 @@ test('длинные ряды показываются только по зап�
     },
   };
   const d = normalizeFundDetails(p, 143);
-  const ordinary = describeFundDetails(d, { question: 'Какие расходы?' });
+  const ordinary = describeFundDetails(d, { subjects: ['costs'] });
   assert.doesNotMatch(ordinary, /Цена пая: 2 ₽/);
   assert.doesNotMatch(ordinary, /Приток и отток средств пайщиков/);
   assert.doesNotMatch(ordinary, /Месячных наблюдений/);
   assert.match(ordinary, /Фактические расходы/);
-  assert.match(describeFundDetails(d, { question: 'Расходы и риски?' }), /Показатели риска недоступны/);
-  assert.match(describeFundDetails(d, { question: 'Покажи историю цены пая' }), /Цена пая: 2 ₽/);
-  assert.match(describeFundDetails(d, { question: 'Покажи приток средств' }), /Приток и отток средств пайщиков/);
-  assert.match(describeFundDetails(d, { question: 'История рейтинга' }), /История оценки:/);
+  assert.match(describeFundDetails(d, { subjects: ['costs', 'risk'] }), /Показатели риска недоступны/);
+  assert.match(describeFundDetails(d, { subjects: ['prices'] }), /Цена пая: 2 ₽/);
+  assert.match(describeFundDetails(d, { subjects: ['flows'] }), /Приток и отток средств пайщиков/);
+  assert.match(describeFundDetails(d, { subjects: ['rating_history'] }), /История оценки:/);
 });
 test('условия приобретения и погашения не выдаются за возможность выхода', () => {
   const d = normalizeFundDetails(
@@ -139,11 +139,11 @@ test('условия приобретения и погашения не выд�
     },
     143,
   );
-  const answer = describeFundDetails(d, { question: 'Если выйду через три месяца?' });
+  const answer = describeFundDetails(d, { subjects: ['costs'] });
   assert.match(answer, /Надбавка при приобретении пая: не предусмотрено/);
   assert.match(answer, /Скидка при погашении пая: не предусмотрено/);
   assert.match(answer, /не определяют сроки продажи/);
   assert.doesNotMatch(answer, /Выход: не предусмотрено/);
   d.limitFeePercent.value = 0.29;
-  assert.match(describeFundDetails(d, { question: 'Какие расходы?' }), /Предельные расходы: 0,29/);
+  assert.match(describeFundDetails(d, { subjects: ['costs'] }), /Предельные расходы: 0,29/);
 });

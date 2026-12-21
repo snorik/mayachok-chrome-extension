@@ -1,21 +1,14 @@
-import { checkPlan, contextId, instruction, planScope, planTool } from '../dialogue/fund-plan';
+import { checkPlan, instruction, planTool } from '../dialogue/fund-plan';
 import { fundIdFromUrl } from '../browser/site-context';
 import { describeTool } from '../panel/answer-status';
-import { alternativeQuery } from '../domain/comparison';
+
 import { searchTopic } from '../domain/fund-query';
 import { parseAnonymousHoldings } from '../domain/anonymous-holdings';
-import {
-  dialogueHelp,
-  dialoguePrompt,
-  similarComparison,
-  asksCardTopic,
-  isFundPageTopicQuestion,
-  isCombinedFundResearch,
-} from '../dialogue/conversation';
+import { capabilities, dialoguePrompt, riskHelp } from '../dialogue/conversation';
 import type { QuestionContext } from './context';
 import type { Turn } from '../dialogue/turn';
 import type { Dialogue } from '../dialogue/state';
-import type { Field } from '../dialogue/preferences';
+import { questions, type Field } from '../dialogue/preferences';
 
 export async function planContext(
   {
@@ -35,36 +28,33 @@ export async function planContext(
   awaiting: Field | null,
 ) {
   const previousTurns = messages.slice(0, -1);
+  const mode = turn.kind === 'route' ? turn.mode : undefined;
   const help =
-    turn.kind === 'route' ? dialogueHelp(question, awaiting, preferences, previousTurns.at(-2)?.content) : null;
-  const scope = planScope(question, previous);
-  question = scope.question;
-  const alternative = alternativeQuery(question);
-  const topic = searchTopic(question);
-  const contextualId = contextId(question, previous, siteUrl);
+    awaiting === 'risk' && (mode === 'risk_help' || mode === 'skip_risk')
+      ? riskHelp(preferences, mode === 'skip_risk')
+      : mode === 'help'
+        ? capabilities(awaiting ? questions[awaiting] : null)
+        : null;
+  const contextualId =
+    turn.kind === 'route' && turn.page
+      ? fundIdFromUrl(siteUrl)
+      : (previous.focus?.id ??
+        (previous.list.length === 1 ? previous.list[0].id : previous.list.length ? null : fundIdFromUrl(siteUrl)));
   const rejected = new Set(previous.excluded);
-
-  const explicit = /[a-z]{2,}/iu.test(question);
-  const dependentSearch =
-    /найд|подбер|покаж/iu.test(question) &&
-    /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question) &&
-    !similarComparison(question);
-  const needsPlan =
-    !dependentSearch &&
-    (!explicit || alternative !== null) &&
+  let decision;
+  if (turn.kind === 'route' && turn.page && ['details', 'holdings', 'simplify'].includes(mode ?? '')) {
+    decision =
+      contextualId && !rejected.has(contextualId)
+        ? { kind: 'details', ids: [contextualId] }
+        : { kind: 'clarify', ids: [], message: 'Откройте карточку фонда или укажите тикер.' };
+  }
+  if (
+    mode &&
+    ['plan', 'replace', 'alternative', 'combined'].includes(mode) &&
     !researchFollowup &&
     !conditional &&
-    !confirmed &&
-    (scope.contextual ||
-      topic ||
-      alternative !== null ||
-      asksCardTopic(question) ||
-      isFundPageTopicQuestion(question) ||
-      similarComparison(question) ||
-      isCombinedFundResearch(question));
-  let decision;
-  if (turn.kind === 'route' && !help && scope.blocked) decision = checkPlan('', question, previous, siteUrl);
-  else if (turn.kind === 'route' && !help && needsPlan) {
+    !confirmed
+  ) {
     await requireSite();
     setWork(describeTool('plan'));
     const response = await generator(
@@ -90,7 +80,15 @@ export async function planContext(
   }
   const positions = decision?.ids ?? [];
   const kind = decision?.kind;
-  const anonymous = parseAnonymousHoldings(question);
+  const anonymous = mode === 'anonymous' ? parseAnonymousHoldings(question) : null;
+  const topic = kind === 'search' ? searchTopic(question) : null;
+  const alternative =
+    kind === 'similar' &&
+    turn.kind === 'route' &&
+    turn.query &&
+    question.toLowerCase().includes(turn.query.toLowerCase())
+      ? turn.query
+      : null;
 
   return { help, alternative, topic, contextualId, rejected, decision, positions, kind, anonymous, question };
 }

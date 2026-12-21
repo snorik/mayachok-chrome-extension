@@ -28,6 +28,7 @@ export const smoke: Scenario[] = [
     ],
     check: (t) =>
       t[1].dialogue.work?.savings?.target === 1500000 &&
+      t[3].dialogue.last?.type === 'compare' &&
       t[3].reply.funds.length === 2 &&
       t[4].dialogue.work?.savings?.monthly === 20000 &&
       t[4].reply.content.replace(/\s/g, '').includes('нехватает100000₽'),
@@ -51,6 +52,36 @@ export const smoke: Scenario[] = [
     name: 'Проценты',
     questions: [...selection, 'небольшое, процентов 5'],
     check: (t) => correctProfile(t[7]) && t[7].preferences.risk_loss_percent === 5,
+  },
+  {
+    name: 'Расходы, опечатка и повторный вопрос',
+    questions: [
+      'Что такое фонд?',
+      'Покажи пару фондов денежного рынка',
+      'У кого из них коммисия пониже?',
+      'Так у кого ниже?',
+      'А где издержки больше?',
+      'Что внутри второго?',
+    ],
+    check(t) {
+      const pair = t[1].dialogue.list;
+      return (
+        t[0].reply.explainedTopic === 'pif' &&
+        pair.length === 2 &&
+        t
+          .slice(2, 5)
+          .every(
+            (step, i) =>
+              step.dialogue.last?.type === 'compare' &&
+              step.dialogue.frame?.topics[0] === 'costs' &&
+              step.dialogue.last.ids.join() === pair.map((f) => f.id).join() &&
+              step.dialogue.frame.direction === (i === 2 ? 'max' : 'min') &&
+              !step.dialogue.awaiting,
+          ) &&
+        t[5].dialogue.focus?.id === pair[1].id &&
+        t[5].dialogue.frame?.topics.includes('holdings') === true
+      );
+    },
   },
 ];
 export function* variations(): Generator<Scenario> {
@@ -85,3 +116,52 @@ export function* variations(): Generator<Scenario> {
             };
           }
 }
+
+// Дополнительные диалоги идут после матрицы, чтобы сохранить номера прежних сценариев.
+export const auditScenarios: Scenario[] = [
+  {
+    name: 'Пара с разными действиями',
+    questions: [
+      'Покажи три фонда денежного рынка в рублях',
+      'Второй оставь, а первый и третий сравни по расходам',
+      'А у кого из этой пары они выше?',
+    ],
+    check(t) {
+      const ids = t[0].dialogue.list.map((f) => f.id);
+      return (
+        ids.length === 3 &&
+        t
+          .slice(1)
+          .every(
+            ({ dialogue: d }) =>
+              d.last?.type === 'compare' &&
+              d.last.ids.join() === [ids[0], ids[2]].join() &&
+              d.frame?.topics[0] === 'costs',
+          ) &&
+        t[2].dialogue.frame?.direction === 'max'
+      );
+    },
+  },
+  {
+    name: 'Три суммы, поправка и сводка',
+    questions: [
+      'Рассчитай накопления на машину. Сейчас 200 тысяч рублей, через 5 лет нужно 1,5 млн рублей, откладываю 15 тысяч рублей в месяц',
+      'А если ежемесячно по 20 тысяч?',
+      'Напомни, что я тебе уже сказал',
+    ],
+    check(t) {
+      return (
+        t.every(({ dialogue, preferences }, i) => {
+          const plan = dialogue.work?.savings;
+          return (
+            plan?.initial === 200000 &&
+            plan.target === 1500000 &&
+            plan.months === 60 &&
+            plan.monthly === (i === 0 ? 15000 : 20000) &&
+            !Object.keys(preferences).length
+          );
+        }) && t[2].reply.content.includes('План накоплений')
+      );
+    },
+  },
+];

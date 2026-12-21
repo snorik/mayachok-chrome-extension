@@ -1,4 +1,4 @@
-import { selectedUnit } from './choice';
+import { matchesUnitPosition } from './choice';
 import {
   currencyEvidence,
   numericEvidence,
@@ -11,21 +11,6 @@ import type { Schema } from '../llm/types';
 
 const choice = (...values: string[]): Schema => ({ type: 'string', enum: values });
 export const replyFields = {
-  reply: choice(
-    'message',
-    'simplify',
-    'holdings',
-    'risk_question',
-    'accept',
-    'decline',
-    'quantity',
-    'unit',
-    'open_horizon',
-    'compare_examples',
-    'resume',
-    'defer',
-    'savings',
-  ),
   value: { type: 'number' } as Schema,
   unit: choice('years', 'months', 'percent', 'money'),
   scale: { type: 'integer' } as Schema,
@@ -39,7 +24,15 @@ export function replyInstructions(field: Field | null, proposal: boolean, partia
     rules.push(
       'Согласие со всем предложением, включая разговорное «ага», → reply=accept. Отказ → reply=decline. Исправление не является согласием.',
     );
-  if (partial) rules.push('Ответ только единицей → reply=unit и unit. Не повторяй число, его хранит приложение.');
+  if (partial)
+    return (
+      rules.join('\n') +
+      ' Выбор единицы → intent=selection, reply=unit. Не повторяй число. ' +
+      (field === 'risk'
+        ? 'Первое → unit=percent, второе → unit=money. «Проценты» → {"intent":"selection","reply":"unit","unit":"percent"}.'
+        : 'Первое → unit=months, второе → unit=years.') +
+      ' Несуществующий вариант → clarify/message.'
+    );
   if (field === 'horizon')
     rules.push(
       'Нет планов тратить или даты → reply=open_horizon. Примерный срок «лет через семь» → reply=quantity, value=7, unit=years. Единицы срока years или months.',
@@ -54,8 +47,13 @@ export function replyInstructions(field: Field | null, proposal: boolean, partia
   if (field === 'amount')
     rules.push('«Две сотни тысяч» → {"intent":"selection","reply":"quantity","value":2,"unit":"money","scale":100000}');
   if (field === 'risk')
-    rules.push('«Примерно процентов семь» → {"intent":"selection","reply":"quantity","value":7,"unit":"percent"}');
-  if (field === 'horizon') rules.push('«Не собираюсь расходовать» → {"intent":"selection","reply":"open_horizon"}');
+    rules.push(
+      '«Можем сравнить пару лучших фондов?» → {"intent":"tools","reply":"compare_examples","count":2}. «Примерно процентов семь» → {"intent":"selection","reply":"quantity","value":7,"unit":"percent"}',
+    );
+  if (field === 'horizon')
+    rules.push(
+      '«Не собираюсь расходовать» → {"intent":"selection","reply":"open_horizon"}. «Через лет шесть» → {"intent":"selection","reply":"quantity","value":6,"unit":"years"}',
+    );
   return rules.join('\n');
 }
 
@@ -83,23 +81,6 @@ export function contextualQuantity(
       numericEvidence(input).has(data.risk_loss_percent)
     )
       data = { reply: 'quantity', value: data.risk_loss_percent, unit: 'percent' };
-  }
-  let explicitChoice = false;
-  if (partial != null) {
-    const key = input.replace(/[.!]+$/u, '').trim();
-    const chosen = field === 'horizon' || field === 'risk' ? selectedUnit(field, key) : undefined;
-    explicitChoice = chosen != null;
-    const unit = /^(%|процент(?:а|ов|ы)?)$/u.test(key)
-      ? 'percent'
-      : /^(лет|года?)$/u.test(key)
-        ? 'years'
-        : /^месяц(?:а|ев)?$/u.test(key)
-          ? 'months'
-          : currencyEvidence(key).length === 1 && !numericEvidence(key).size
-            ? 'money'
-            : null;
-    if (chosen) data = { reply: 'unit', unit: chosen };
-    else if (unit) data = { reply: 'unit', unit };
   }
   const completing = data.reply === 'unit';
   if (!completing && data.reply !== 'quantity') return;
@@ -130,12 +111,10 @@ export function contextualQuantity(
       if (!numbers.size || !/процент|%/u.test(input)) return { type: 'propose', values: { risk_loss_percent: value } };
     }
   }
-  if (
-    completing
-      ? !explicitChoice && (!short || numbers.size > 0 || field === 'amount')
-      : numbers.size && !numbers.has(value) && !numericEvidence(input, 'money').has(value)
-  )
-    return reject;
+  if (completing) {
+    if (!short || field === 'amount') return reject;
+    if (numbers.size && (numbers.size !== 1 || !matchesUnitPosition(field, [...numbers][0], data.unit))) return reject;
+  } else if (numbers.size && !numbers.has(value) && !numericEvidence(input, 'money').has(value)) return reject;
   const set = (patch: PreferencePatch): ProfileEvent => ({ type: 'set', patch, label: reject.label });
   if (field === 'horizon') {
     if (data.unit !== 'years' && data.unit !== 'months') return reject;

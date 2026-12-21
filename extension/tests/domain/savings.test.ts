@@ -17,7 +17,7 @@ test('Повреждённые настройки и невозможные па
 test('Валюты и диапазоны нельзя молча конвертировать', () => {
   const work = { active: 'savings', savings: { initial: 100000 } } as const;
   for (const question of ['цель 500 евро', 'цель 200–300 тысяч', 'взнос -500 руб']) {
-    const response = savingsTask(question, {}, work, {}, {});
+    const response = savingsTask(question, { reply: 'savings' }, work, {});
     expect(response?.work.savings).toEqual({ initial: 100000 });
   }
 });

@@ -1,3 +1,5 @@
+import { expenseReport } from '../tools/expenses-tool';
+import type { AnswerFrame } from '../dialogue/subject';
 import { Agent, actionKey } from './agent';
 import { resolveDetailsFund } from '../tools/fund-details-tool';
 import { readSite } from '../browser/site-operation';
@@ -8,7 +10,13 @@ import { describeNamedComparison } from '../tools/named-comparison-tool';
 import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfolio-overlap';
 import type { Settings } from '../dialogue/workspace';
 
-export type Research = { group: string; count: 1 | 2 | 3; operation: 'list' | 'compare' | 'overlap' };
+export type Research = {
+  group: string;
+  count: 1 | 2 | 3;
+  operation: 'list' | 'compare' | 'overlap';
+  topics?: AnswerFrame['topics'];
+  direction?: AnswerFrame['direction'];
+};
 type Named = { queries: string[]; operation: 'compare' | 'overlap' };
 export function siteTools(ensure: Tools['ensure'], setWork: (label: string) => void, agent: Agent): Tools {
   return {
@@ -117,12 +125,19 @@ export async function research(
     },
   });
 }
-export function comparisonReport(details: FundDetails[], operation: Research['operation'], settings: Settings) {
+export function comparisonReport(
+  details: FundDetails[],
+  operation: Research['operation'],
+  settings: Settings,
+  request?: Pick<Research, 'topics' | 'direction'>,
+) {
   if (operation === 'overlap')
     return {
       body: describeIssuerOverlap(disclosedIssuerOverlap(details)) + '\n\nНе является инвестиционной рекомендацией',
       cards: [],
     };
+  if (request?.topics?.length === 1 && request.topics[0] === 'costs')
+    return { body: expenseReport(details, request.direction), cards: [] };
   const full = describeNamedComparison(details);
   if (settings.detail === 'full' || !details.every((d) => d.group && d.group === details[0].group))
     return { body: full, cards: full.split('\n\n').slice(1, 1 + details.length) };

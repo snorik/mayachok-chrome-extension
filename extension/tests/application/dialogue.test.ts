@@ -39,26 +39,34 @@ function chat() {
   let dialogue = advance(emptyDialogue(), 'search', funds, [], null);
   let messages: ChatMessage[] = [];
   const generator = vi.fn();
-  async function ask(question: string, steps: [string, string, string?][] = [], page = 1) {
+  async function ask(
+    question: string,
+    steps: [string, string, string?][] = [],
+    page = 1,
+    meaning: Record<string, unknown> = {},
+  ) {
     const actions = steps.map(([action, target, evidence = question]) => ({ action, target, evidence }));
     generator.mockResolvedValue([{ generated_text: [{ content: JSON.stringify({ actions }) }] }]);
     messages.push({ role: 'user', content: question });
-    const result = await answerQuestion({
-      question,
-      dialogue,
-      suggestionFunds: dialogue.list,
-      messages,
-      preferences: {},
-      siteUrl: funds[page - 1].url,
-      conditional: null,
-      confirmed: false,
-      pendingBefore: null,
-      pendingFundResearch: null,
-      researchFollowup: false,
-      generator,
-      setWork: vi.fn(),
-      requireSite: async () => {},
-    });
+    const result = await answerQuestion(
+      {
+        question,
+        dialogue,
+        suggestionFunds: dialogue.list,
+        messages,
+        preferences: {},
+        siteUrl: funds[page - 1].url,
+        conditional: null,
+        confirmed: false,
+        pendingBefore: null,
+        pendingFundResearch: null,
+        researchFollowup: false,
+        generator,
+        setWork: vi.fn(),
+        requireSite: async () => {},
+      },
+      { reply: steps.length ? 'plan' : 'message', ...meaning },
+    );
     dialogue = result.dialogue;
     messages.push(result.reply);
     return result.reply.content;
@@ -105,7 +113,7 @@ test('Короткие вопросы продолжают разбор посл
   await c.ask('Разбери второй', [['details', 'second']]);
   for (const q of ['Риски?', 'Какие у него риски?'])
     expect(await c.ask(q, [['details', 'focus']], 3)).toContain('Бета');
-  const text = await c.ask('Есть ли золото в составе этого фонда?', [['details', 'focus']]);
+  const text = await c.ask('Есть ли золото в составе этого фонда?', [['details', 'focus']], 1, { metric: 'gold' });
   expect(text).toMatch(/Бета[\s\S]*не доказывает[\s\S]*2025-03-31[\s\S]*61%/);
   expect(text).not.toContain('в названиях и метках');
   expect(await c.ask('А какие риски у фонда на открытой странице?', [['details', 'page']])).toContain('Альфа');
@@ -200,7 +208,7 @@ test('Панель передаёт ограниченную схему лока
   c.generator.mockImplementationOnce((messages, options) =>
     generatePanelCall({ chat: { completions: { create } } }, messages, options),
   );
-  expect(await c.ask('Разбери третий вариант из списка')).toContain('Вега');
+  expect(await c.ask('Разбери третий вариант из списка', [], 1, { reply: 'plan' })).toContain('Вега');
   expect(create).toHaveBeenCalledTimes(1);
   expect(JSON.parse(create.mock.calls[0][0].response_format.schema).properties.actions.items.required).toEqual([
     'action',
@@ -235,7 +243,9 @@ async function askExpenses() {
     { generated_text: [{ content: serializeCall('get_fund_details', { query: 'Ликвидность' }) }] },
   ]);
   const question = 'Какие расходы у фонда «Ликвидность»?';
-  expect(await c.ask(question)).toContain('Нашлось несколько фондов');
+  expect(await c.ask(question, [], 1, { reply: 'details', reference: 'new', metric: 'costs' })).toContain(
+    'Нашлось несколько фондов',
+  );
   expect(c.state.detailsQuestion).toBe(question);
   expect(splitFundLinks(c.reply.content, c.reply.links).flatMap((p) => (p.href ? [p.href] : []))).toEqual(
     candidates.map((f) => f.url),
@@ -256,7 +266,7 @@ test('Смена темы снимает выбор фонда', async () => {
 test('Исчезнувший кандидат не подменяется другим фондом', async () => {
   const { c, candidates } = await askExpenses();
   catalog.mockResolvedValue([candidates[0]]);
-  expect(await c.ask('LQDT')).toContain('изменились');
+  expect(await c.ask('LQDT', [], 1, { reply: 'details', reference: 'named' })).toContain('изменились');
   expect(details).not.toHaveBeenCalled();
 });
 test.each(['LQDT', 'второй вариант', 'последний', '2', 'RU0000000002', 'БПИФ «Ликвидность»'])(
@@ -266,9 +276,11 @@ test.each(['LQDT', 'второй вариант', 'последний', '2', 'RU
     c.reopen();
     catalog.mockResolvedValue([...candidates].reverse());
     c.generator.mockClear();
-    expect(await c.ask('вот этот')).toContain('LQDT');
+    expect(await c.ask('вот этот', [], 1, { reply: 'ambiguous' })).toContain('LQDT');
     expect(details).not.toHaveBeenCalled();
-    expect(await c.ask(choice)).toContain('Фактические расходы');
+    expect(await c.ask(choice, [], 1, { reply: 'details', reference: 'list', position: 2 })).toContain(
+      'Фактические расходы',
+    );
     expect(c.state.focus?.id).toBe(2);
     expect(c.state.detailsQuestion).toBeUndefined();
     expect(c.generator).not.toHaveBeenCalled();

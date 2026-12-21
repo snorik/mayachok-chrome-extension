@@ -8,6 +8,7 @@ import { describeTool } from '../panel/answer-status';
 type Review = Pick<QuestionContext, 'question' | 'generator' | 'requireSite' | 'setWork'> & {
   agent: Agent;
   objective?: Objective;
+  requested?: number;
   turns: string[][];
   funds: FundReference[];
   inspect: (funds: FundReference[], overlap: boolean) => Promise<string>;
@@ -17,6 +18,7 @@ export async function reviewSearch({
   agent,
   question,
   objective,
+  requested,
   turns,
   funds,
   generator,
@@ -24,10 +26,8 @@ export async function reviewSearch({
   requireSite,
   inspect,
 }: Review) {
-  const compare =
-    objective === 'compare' || objective === 'overlap' || /сравн|сопостав|отлич|разниц|пересеч/iu.test(question);
-  if (!compare && objective !== 'details' && !/состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question)) return;
-  if (/не\s+(?:надо\s+|нужно\s+)?(?:сравн|сопостав|разбир|провер)/iu.test(question)) return;
+  const compare = objective === 'compare' || objective === 'overlap';
+  if (!compare && objective !== 'details') return;
   let reviewed = false,
     count = 0,
     overlap = false,
@@ -60,12 +60,7 @@ export async function reviewSearch({
           },
         });
         overlap = review.action === 'overlap';
-        count = followupSize(review.action, question, funds.length);
-        if (!count && review.action === objective) {
-          if (objective === 'details' && funds.length === 1) count = 1;
-          if ((objective === 'compare' || objective === 'overlap') && [2, 3].includes(funds.length))
-            count = funds.length;
-        }
+        count = followupSize(review.action, objective, funds.length, requested);
         if (!count && compare)
           answer =
             funds.length < 2

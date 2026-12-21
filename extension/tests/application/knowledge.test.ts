@@ -33,21 +33,24 @@ function session() {
   async function ask(question: string, ...results: unknown[]) {
     responses.push(...results);
     messages.push({ role: 'user', content: question });
-    const result = await answerQuestion({
-      question,
-      messages,
-      preferences: {},
-      suggestionFunds: [],
-      siteUrl: 'https://finmayak.com/',
-      conditional: null,
-      confirmed: false,
-      pendingBefore: null,
-      pendingFundResearch: null,
-      researchFollowup: false,
-      generator: generator as import('../../src/application/context').QuestionContext['generator'],
-      requireSite: async () => {},
-      setWork: vi.fn(),
-    });
+    const result = await answerQuestion(
+      {
+        question,
+        messages,
+        preferences: {},
+        suggestionFunds: [],
+        siteUrl: 'https://finmayak.com/',
+        conditional: null,
+        confirmed: false,
+        pendingBefore: null,
+        pendingFundResearch: null,
+        researchFollowup: false,
+        generator: generator as import('../../src/application/context').QuestionContext['generator'],
+        requireSite: async () => {},
+        setWork: vi.fn(),
+      },
+      { reply: results[0] && typeof results[0] === 'object' && 'actions' in results[0] ? 'plan' : 'message' },
+    );
     expect(result.preferences).toEqual({});
     messages.push(result.reply);
     return result.reply;

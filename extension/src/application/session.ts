@@ -4,7 +4,6 @@ import { nextStep, type Preferences } from '../dialogue/preferences';
 import { isRecord } from '../validation';
 import { isLessonTopic } from '../tools/education-tool';
 import { CalculationError } from '../domain/calculations';
-import { doubtFallback } from '../domain/risk';
 import { answerQuestion } from './answer-question';
 import type { Conditional, ChatMessage, QuestionContext } from './context';
 
@@ -105,7 +104,7 @@ export async function answerSession(
   return { session: { ...next, messages: [...messages, reply] }, reply };
 }
 
-export function failedSession(session: Session, question: string, error: unknown): Session {
+export function failedSession(session: Session, error: unknown): Session {
   const { dialogue } = session;
   const known = [
     'Подготовка ответа остановлена',
@@ -135,26 +134,17 @@ export function failedSession(session: Session, question: string, error: unknown
   let message =
     error instanceof CalculationError
       ? error.message
-      : ((error instanceof Error ? error.message : undefined)?.startsWith('Уточните')
-          ? doubtFallback(question)
-          : null) ||
-        (error instanceof Error && known.some((prefix) => error.message.startsWith(prefix))
-          ? error.message
-          : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.');
+      : error instanceof Error && known.some((prefix) => error.message.startsWith(prefix))
+        ? error.message
+        : 'Не удалось обработать запрос на устройстве. Перезагрузите панель и повторите попытку или откройте каталог напрямую.';
   let asked: string | null = null;
   if (
     /^Уточните запрос:|^Уточните условия: (?:не удалось подтвердить значения|ни одно значение не удалось подтвердить)/u.test(
       message,
     )
   ) {
-    if (/вклад|депозит/iu.test(question))
-      message = 'Что для вас важнее во вкладе — возможность забрать деньги к сроку или отсутствие риска потери?';
-    else if (/сравн|дешев|хуже|лучше/iu.test(question))
-      message = 'Какие фонды сравнить и что для вас важнее — расходы, состав или риск?';
-    else {
-      asked = dialogue.pending;
-      message = asked || 'Что именно вы хотите узнать о фондах?';
-    }
+    asked = dialogue.pending;
+    message = asked || 'Что именно вы хотите узнать о фондах?';
   }
 
   return {

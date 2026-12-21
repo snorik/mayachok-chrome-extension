@@ -1,7 +1,6 @@
 import {
   checkPreferenceEvidence,
   currencyEvidence,
-  hasGoalEvidence,
   hasLossEvidence,
   numericEvidence,
   validPreferenceField,
@@ -16,20 +15,6 @@ export const goalOptions = {
   income: 'получать регулярные выплаты',
   growth: 'увеличить капитал',
 };
-// Отдельная утвердительная часть сообщения остаётся основанием даже
-// перед вопросом. Несколько конкурирующих целей требуют уточнения.
-export function explicitGoal(input: string) {
-  const goals = new Set<string>();
-  for (const clause of input.split(/[.!;]|,(?!\d)/u)) {
-    if (
-      /[?]|(?:^|\s)(?:не|если|или|можно|ли)\s/u.test(clause) ||
-      !/(?:хочу|моя цель|для меня важно|нужно|планирую)/u.test(clause)
-    )
-      continue;
-    for (const goal of Object.keys(goalOptions)) if (hasGoalEvidence(goal, clause)) goals.add(goal);
-  }
-  return goals.size === 1 ? [...goals][0] : undefined;
-}
 function supportsHalf(input: string) {
   return /половин|вдвое меньше|50\s*%/iu.test(input) && !/не\s+половин/iu.test(input);
 }
@@ -66,8 +51,7 @@ export function profileEvents({
     delete data.risk_loss_amount;
     delete data.risk_loss_percent;
   }
-  const statedGoal = explicitGoal(input);
-  if (statedGoal) data.goal = statedGoal;
+
   const money = [...numericEvidence(input, 'money')];
   const events: ProfileEvent[] = [];
   const set = (patch: PreferencePatch, label = 'условия', evidence?: string) =>
@@ -222,7 +206,6 @@ export function profileEvents({
   const count =
     typeof data.count === 'number' &&
     [1, 2, 3].includes(data.count) &&
-    /фонд|пример|вариант|покаж|топ|предлож|пар[уы]|тройк/u.test(input) &&
     (!numericEvidence(input).size || numericEvidence(input).has(data.count))
       ? data.count
       : undefined;

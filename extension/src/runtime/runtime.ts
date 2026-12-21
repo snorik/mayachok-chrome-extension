@@ -65,10 +65,17 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, respond
     respond({ result: stopGeneration('Подготовка ответа остановлена. Повторите запуск модели.') });
     return;
   }
-  if (failed) {
+  // После аварии WASM повторный load в том же Worker может снова получить Aborted().
+  const restart =
+    state.phase === 'error' && state.error === 'resources' && message.action === 'prepare' && message.retry;
+  if (failed || restart) {
     if ((message.action === 'prepare' && message.retry) || message.action === 'clear') {
       worker.terminate();
+      clearGeneration();
+      for (const complete of pending.values()) complete({ error: 'Модель перезапущена. Повторите запрос.' });
+      pending.clear();
       startWorker();
+      state = { phase: 'starting' };
     } else {
       respond({ error: 'Модель недоступна. Повторите подготовку.' });
       return;

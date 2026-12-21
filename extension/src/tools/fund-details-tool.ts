@@ -1,5 +1,5 @@
 import { refersToFund } from '../dialogue/choice';
-import { topicsOf, type Subject } from '../dialogue/subject';
+import { type Subject } from '../dialogue/subject';
 import { candidateQuestion } from '../dialogue/choice';
 import type { FundDetails } from '../browser/fund-details';
 import type { Fund, FundReference } from '../domain/fund';
@@ -150,7 +150,7 @@ export function describeSimpleFundDetails(d: FundDetails, topics: Subject[] = []
       rating:
         'Звёзды помогают сопоставлять фонды внутри одной группы и одного дивизиона. Они не предсказывают будущую доходность.',
     };
-    if (topic !== 'holdings' && topic !== 'costs')
+    if (topic === 'risk' || topic === 'payout' || topic === 'returns' || topic === 'rating')
       return [d.name, simple[topic], d.url, 'Не является инвестиционной рекомендацией'].join('\n\n');
   }
   if (topics.length) return describeFundDetails(d, { subjects: topics });
@@ -164,10 +164,7 @@ export function describeSimpleFundDetails(d: FundDetails, topics: Subject[] = []
 }
 
 // Ответ собирается из проверенных полей без свободных чисел и ссылок модели.
-export function describeFundDetails(
-  d: FundDetails,
-  { question = '', subjects = topicsOf(question) }: { question?: string; subjects?: Subject[] } = {},
-) {
+export function describeFundDetails(d: FundDetails, { subjects = [] }: { subjects?: Subject[] } = {}) {
   const text = (v: unknown) =>
     v == null
       ? 'нет данных'
@@ -192,19 +189,13 @@ export function describeFundDetails(
   const pct = (v: number | boolean | null) =>
     typeof v !== 'number' ? 'нет данных' : `${(v * 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
   const section = (name: string) => fundSectionLinks(d).find((url) => url.endsWith(`#${name}`)) || d.url;
-  const showPrices =
-    /(?:истори|динамик|ряд)[\s\S]{0,40}(?:цен|стоимост[ьи]\s+па)|(?:цен|стоимост[ьи]\s+па)[\s\S]{0,40}(?:истори|динамик|ряд)/iu.test(
-      question,
-    );
-  const showFlows = /приток|отток|поток[аиов]*\s+(?:денег|средств|пайщиков)/iu.test(question);
-  const showRatings =
-    /(?:истори|динамик)[\s\S]{0,40}(?:рейтинг|зв[её]зд)|(?:рейтинг|зв[её]зд)[\s\S]{0,40}(?:истори|динамик)/iu.test(
-      question,
-    );
+  const showPrices = subjects.includes('prices');
+  const showFlows = subjects.includes('flows');
+  const showRatings = subjects.includes('rating_history');
   const topics = Object.fromEntries(subjects.map((key) => [key, true]));
   if (Object.values(topics).some(Boolean) && !showPrices && !showFlows && !showRatings) {
     const focused = [d.name];
-    if (topics.holdings && /золот/iu.test(question)) {
+    if (topics.gold) {
       const matches = d.holdings.positions.filter((p) => /золот|gold/iu.test(p.name ?? ''));
       focused.push(
         matches.length
@@ -212,7 +203,7 @@ export function describeFundDetails(
           : 'В названиях раскрытых позиций золото не найдено. Это не доказывает его отсутствие в фонде.',
       );
     }
-    if (topics.holdings)
+    if (topics.holdings || topics.gold)
       focused.push(
         `Состав на ${d.holdings.asOf || 'неизвестную дату'}; раскрыто: ${d.holdings.coveragePercent == null ? 'неизвестно' : `${d.holdings.coveragePercent}%`}. ${d.holdings.positions.length ? d.holdings.positions.map((p) => `${p.name || 'Название не раскрыто'}: ${p.weightPercent == null ? 'доля неизвестна' : `${p.weightPercent}%`}`).join('; ') : 'Позиции не раскрыты.'} Источник: ${section('holdings')}`,
       );

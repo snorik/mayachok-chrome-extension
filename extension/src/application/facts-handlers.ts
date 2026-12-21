@@ -30,7 +30,12 @@ export async function handleCompareNamedFunds(
   const result = await runResearch({ operation, queries }, siteTools(requireSite, setWork, agent), rejected, agent);
   if (!result.details) return { answer: result.message ?? 'Уточните названия фондов.', transient: true };
   setWork(describeTool(call.name));
-  const report = comparisonReport(result.details, operation, context.settings ?? {});
+  const report = comparisonReport(
+    result.details,
+    operation,
+    context.settings ?? {},
+    context.turn.kind === 'route' ? context.turn : undefined,
+  );
   return {
     answer: report.body,
     transient: true,
@@ -153,7 +158,7 @@ export async function handleGetFundDetails(
   { context, agent }: Input,
   call: ByName['get_fund_details'],
 ): Promise<Observation> {
-  const { setWork, question, siteUrl, suggestionFunds } = context;
+  const { setWork, question, siteUrl, suggestionFunds, turn: inputTurn } = context;
   setWork(describeTool('get_funds'));
   return readSite(async (context) => {
     const catalog = await agent.evidence.catalog(context);
@@ -174,9 +179,10 @@ export async function handleGetFundDetails(
     }
     setWork(describeTool('get_fund_details'));
     const details = await agent.evidence.details({ ...context, id: resolution.fund.id });
-    const description = /^\s*объясни(?:те)?\s+[A-Z]{2,6}\s*[.!?]*\s*$/iu.test(question)
-      ? describeSimpleFundDetails(details)
-      : describeFundDetails(details, { question });
+    const route = inputTurn.kind === 'route' ? inputTurn : undefined;
+    const description = route?.simple
+      ? describeSimpleFundDetails(details, route.topics)
+      : describeFundDetails(details, { subjects: route?.topics });
     return {
       answer: description,
       transient: true,

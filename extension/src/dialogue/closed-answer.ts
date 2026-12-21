@@ -1,14 +1,7 @@
 import { unitQuestion } from '../dialogue/choice';
 import { InvalidInterpretation, type Meaning } from './contract';
 import { contextualQuantity } from './context-reply';
-import {
-  numericEvidence,
-  accessAnswers,
-  currencyEvidence,
-  hasLossEvidence,
-  type Field,
-  type PreferencePatch,
-} from './preferences';
+import { numericEvidence, currencyEvidence, hasLossEvidence, type Field, type PreferencePatch } from './preferences';
 import type { Proposal } from './state';
 import type { ProfileEvent } from './profile-reducer';
 import type { Turn } from './turn';
@@ -65,13 +58,6 @@ export function closedAnswer(
     const [currency] = currencyEvidence(key);
     if (currency) {
       set(awaiting === 'risk_loss_currency' ? { risk_loss_currency: currency } : { currency }, 'валюту', key);
-      return selection();
-    }
-  }
-  if (awaiting === 'liquidity') {
-    const access = accessAnswers.find((option) => option.full === key || option.replies.includes(key));
-    if (access) {
-      set({ liquidity: access.value });
       return selection();
     }
   }

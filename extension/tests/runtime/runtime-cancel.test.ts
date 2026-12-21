@@ -18,7 +18,9 @@ test('остановка генерации освобождает worker и р�
   class FakeWorker {
     last?: { action: string; id: number };
     terminated = false;
-    onmessage?: (event: { data: { id: number; result: { phase: string } } }) => void;
+    onmessage?: (event: {
+      data: { id: number; result: { phase: string } } | { state: { phase: string; error: string } };
+    }) => void;
     constructor() {
       workers.push(this);
     }
@@ -61,4 +63,11 @@ test('остановка генерации освобождает worker и р�
   assert.match((await slow).error ?? '', /превышено время ожидания/);
   assert.equal(workers[1].terminated, true);
   assert.deepEqual((await send('state')).result, { phase: 'error', error: 'interrupted' });
+
+  workers[2].onmessage?.({ data: { state: { phase: 'error', error: 'resources' } } });
+  const restart = send('prepare', { retry: true });
+  assert.equal(workers[2].terminated, true);
+  assert.ok(workers[3].last && workers[3].onmessage);
+  workers[3].onmessage({ data: { id: workers[3].last.id, result: { phase: 'starting' } } });
+  assert.deepEqual((await restart).result, { phase: 'starting' });
 });

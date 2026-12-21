@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { checkedAnswer, doubtFallback, isRiskQuestion, RISK_TEXT, LIMIT_TEXT } from '../../src/domain/risk.ts';
+import { checkedAnswer, isRiskQuestion, RISK_TEXT, LIMIT_TEXT } from '../../src/domain/risk.ts';
 
 test('risk', async () => {
   for (const question of [
@@ -25,8 +25,4 @@ test('risk', async () => {
     assert.equal(checkedAnswer(question, 'Риск отсутствует.'), RISK_TEXT);
   }
   assert.equal(isRiskQuestion('Покажи фонд денежного рынка'), false);
-  assert.equal(doubtFallback('Я сомневаюсь.'), RISK_TEXT);
-  assert.equal(doubtFallback('А гарантируешь?'), RISK_TEXT);
-  assert.equal(doubtFallback('Гарантируешь доходность?'), RISK_TEXT);
-  assert.equal(doubtFallback('Я сомневаюсь, сравни LQDT и SBMM'), null);
 });

@@ -4,7 +4,7 @@ import { routeCategories, describeGuidance } from '../domain/category-rules.ts';
 import { describeTool } from '../panel/answer-status.ts';
 import { readSite } from '../browser/site-operation.ts';
 import { resolveDetailsFund } from '../tools/fund-details-tool.ts';
-import { nextStep, GROUPS } from '../dialogue/intent.ts';
+import { GROUPS } from '../dialogue/intent.ts';
 import { compareFunds } from '../domain/comparison.ts';
 import { approximateNames, queryFunds, describeFund, checkFundQueryEvidence } from '../domain/fund-query.ts';
 import { holdingAllocation } from '../domain/calculations.ts';
@@ -13,91 +13,78 @@ import { disclosedIssuerOverlap, describeIssuerOverlap } from '../domain/portfol
 import type { Fund, FundReference } from '../domain/fund';
 import type { Input, ByName, Observation } from './tool-handler';
 
-export async function handleGetFunds({ context, plan, agent }: Input, call: ByName['get_funds']): Promise<Observation> {
+export async function handleGetFunds({ context, agent }: Input, call: ByName['get_funds']): Promise<Observation> {
   const { setWork, rejected, question } = context;
-  const { preferences } = plan;
+
   let answer: string | undefined;
   let transient = false;
   let nextSuggestions: FundReference[] = [];
   let searchDone = false;
-  let pending: string | null = null;
-  let field: Field | null = null;
-  if (
-    !Object.keys(call.params).length &&
-    /куда\s+(?:мне\s+)?(?:влож|инвест)|как\s+(?:мне\s+)?(?:влож|инвест)/iu.test(question)
-  ) {
-    {
-      field = nextField(preferences);
-      answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
-    }
+  const broadMoney =
+    !call.params.group_name &&
+    ['money_rub', 'money_cny'].includes(call.params.group ?? '') &&
+    /денежн[а-яё]*\s+рын/iu.test(question) &&
+    !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
+  const evidenceParams = broadMoney
+    ? Object.fromEntries(Object.entries(call.params).filter(([key]) => key !== 'group'))
+    : call.params;
+  checkFundQueryEvidence(evidenceParams, question);
+  setWork(describeTool('get_funds'));
+  const catalog = await agent.evidence.readCatalog();
+  transient = true;
+  const group = call.params.group ? GROUPS[call.params.group] : call.params.group_name || null;
+  const eligible = catalog.filter((f) => !rejected.has(f.id));
+  const searchCatalog = broadMoney
+    ? eligible.filter((fund) => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group ?? ''))
+    : eligible;
+  const result = queryFunds(searchCatalog, {
+    group: broadMoney ? null : group,
+    query: call.params.query,
+    sort: call.params.sort,
+  });
+  if (!result.funds.length) {
+    const close =
+      call.params.query && !call.params.sort
+        ? approximateNames(
+            searchCatalog.filter((f) => broadMoney || !group || f.group === group),
+            call.params.query,
+          )
+        : [];
+    nextSuggestions = close.slice(0, 3);
+    answer = close.length
+      ? [
+          'Точного совпадения нет. Вы имели в виду один из этих фондов?',
+          ...nextSuggestions.map((f) => f.name + '\n' + f.url),
+        ].join('\n\n')
+      : 'По этим условиям совпадений в каталоге нет. Какой критерий можно изменить?';
   } else {
-    const broadMoney =
-      !call.params.group_name &&
-      ['money_rub', 'money_cny'].includes(call.params.group ?? '') &&
-      /денежн[а-яё]*\s+рын/iu.test(question) &&
-      !/руб|₽|юан|\b(?:RUB|CNY)\b/iu.test(question);
-    const evidenceParams = broadMoney
-      ? Object.fromEntries(Object.entries(call.params).filter(([key]) => key !== 'group'))
-      : call.params;
-    checkFundQueryEvidence(evidenceParams, question);
-    setWork(describeTool('get_funds'));
-    const catalog = await agent.evidence.readCatalog();
-    transient = true;
-    const group = call.params.group ? GROUPS[call.params.group] : call.params.group_name || null;
-    const eligible = catalog.filter((f) => !rejected.has(f.id));
-    const searchCatalog = broadMoney
-      ? eligible.filter((fund) => [GROUPS.money_rub, GROUPS.money_cny].includes(fund.group ?? ''))
-      : eligible;
-    const result = queryFunds(searchCatalog, {
-      group: broadMoney ? null : group,
-      query: call.params.query,
-      sort: call.params.sort,
-    });
-    if (!result.funds.length) {
-      const close =
-        call.params.query && !call.params.sort
-          ? approximateNames(
-              searchCatalog.filter((f) => broadMoney || !group || f.group === group),
-              call.params.query,
-            )
-          : [];
-      nextSuggestions = close.slice(0, 3);
-      answer = close.length
-        ? [
-            'Точного совпадения нет. Вы имели в виду один из этих фондов?',
-            ...nextSuggestions.map((f) => f.name + '\n' + f.url),
-          ].join('\n\n')
-        : 'По этим условиям совпадений в каталоге нет. Какой критерий можно изменить?';
-    } else {
-      const sortLabels: Record<string, string> = {
-        return_1y_desc: 'доходность за год',
-        return_2y_desc: 'доходность за два года',
-        return_3y_desc: 'доходность за три года',
-        return_4y_desc: 'доходность за четыре года',
-        fee_asc: 'фактические расходы',
-        nav_desc: 'СЧА',
-      };
-      const basis =
-        result.sort === 'name'
-          ? 'Порядок по названию, это не рейтинг.'
-          : `Сортировка: ${sortLabels[result.sort]}; учтены ${result.funds.length} из ${result.matched} найденных фондов${result.asOf ? ` с одинаковой датой доходности ${result.asOf}` : ' с доступным показателем'}. Сортировка не означает прогноз или рекомендацию.`;
-      const count = result.funds.length;
-      const displayed = /(?<![а-яё])(?:все|весь)(?![а-яё])|полный\s+список/iu.test(question)
-        ? result.funds
-        : result.funds.slice(0, 3);
-      const noun = { zero: 'фондов', two: 'фонда', one: 'фонд', few: 'фонда', many: 'фондов', other: 'фонда' }[
-        new Intl.PluralRules('ru').select(count)
-      ];
-      const intro = `Актуальный каталог ФинМаяка${broadMoney ? ', фонды денежного рынка в разных валютах' : group ? `, группа: ${group}` : ''}. Найдено ${count} ${noun}.${displayed.length < count ? ` Для начала показываю ${displayed.length}; остальные можно изучить в каталоге.` : ''} ${basis} Прошлая доходность не гарантирует будущую, стоимость пая может снижаться. Даты СЧА и расходов не подтверждены.\nНе является инвестиционной рекомендацией`;
-      answer = [intro, ...displayed.map(describeFund)].join('\n\n');
-      nextSuggestions = displayed;
-      searchDone = true;
-    }
+    const sortLabels: Record<string, string> = {
+      return_1y_desc: 'доходность за год',
+      return_2y_desc: 'доходность за два года',
+      return_3y_desc: 'доходность за три года',
+      return_4y_desc: 'доходность за четыре года',
+      fee_asc: 'фактические расходы',
+      nav_desc: 'СЧА',
+    };
+    const basis =
+      result.sort === 'name'
+        ? 'Порядок по названию, это не рейтинг.'
+        : `Сортировка: ${sortLabels[result.sort]}; учтены ${result.funds.length} из ${result.matched} найденных фондов${result.asOf ? ` с одинаковой датой доходности ${result.asOf}` : ' с доступным показателем'}. Сортировка не означает прогноз или рекомендацию.`;
+    const count = result.funds.length;
+    const displayed =
+      context.turn.kind === 'route' && context.turn.mode === 'all_funds' ? result.funds : result.funds.slice(0, 3);
+    const noun = { zero: 'фондов', two: 'фонда', one: 'фонд', few: 'фонда', many: 'фондов', other: 'фонда' }[
+      new Intl.PluralRules('ru').select(count)
+    ];
+    const intro = `Актуальный каталог ФинМаяка${broadMoney ? ', фонды денежного рынка в разных валютах' : group ? `, группа: ${group}` : ''}. Найдено ${count} ${noun}.${displayed.length < count ? ` Для начала показываю ${displayed.length}; остальные можно изучить в каталоге.` : ''} ${basis} Прошлая доходность не гарантирует будущую, стоимость пая может снижаться. Даты СЧА и расходов не подтверждены.\nНе является инвестиционной рекомендацией`;
+    answer = [intro, ...displayed.map(describeFund)].join('\n\n');
+    nextSuggestions = displayed;
+    searchDone = true;
   }
-  return { answer, transient, nextSuggestions, searchDone, pending, field };
+  return { answer, transient, nextSuggestions, searchDone };
 }
 export async function handleGuidance({ context, plan, agent }: Input, call: ByName['guidance']): Promise<Observation> {
-  const { awaiting, requestedCount, setWork, requireSite, rejected, question } = context;
+  const { awaiting, requestedCount, setWork, requireSite, rejected } = context;
   const { preferences, calls } = plan;
   let awaitingConfirmation = false;
   let answer: string | undefined;
@@ -150,12 +137,9 @@ export async function handleGuidance({ context, plan, agent }: Input, call: ByNa
       pending = questions.group;
       const menu = route.groups.map((name, i) => `${i + 1}. ${name}`).join('\n');
       answer =
-        awaiting === 'group' && /зациклил|конкретные фонды/iu.test(question)
-          ? (/зациклил/iu.test(question) ? 'Извините за повтор. ' : 'Чтобы показать названия фондов, нужна группа. ') +
-            `Пришлите одну цифру из списка выше. Например, «1» означает «${route.groups[0]}».`
-          : awaiting === 'group'
-            ? `Покажу конкретные фонды по алфавиту. Общего топа нет. Выберите номер группы из списка выше (1–${route.groups.length}).`
-            : `Убыток может превысить допустимый для вас уровень. Доступ к деньгам в нужный срок не гарантирован.\n\n${menu}\n\n${pending}`;
+        awaiting === 'group'
+          ? `Покажу конкретные фонды по алфавиту. Общего топа нет. Выберите номер группы из списка выше (1–${route.groups.length}).`
+          : `Убыток может превысить допустимый для вас уровень. Доступ к деньгам в нужный срок не гарантирован.\n\n${menu}\n\n${pending}`;
     } else if (guidance.funds.length && !preferences.holdings?.length) {
       answer = [
         'Примеры по алфавиту, не рейтинг. Убыток может превысить допустимый уровень. Проверьте расходы и условия выхода.',

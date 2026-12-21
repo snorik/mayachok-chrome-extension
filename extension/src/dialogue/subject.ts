@@ -1,130 +1,159 @@
 import type { FundReference } from '../domain/fund';
 import type { Dialogue } from './state';
 import { isRecord } from '../validation';
-import { position, refersToFund } from './choice';
-import { planScope } from './fund-plan';
 import type { Meaning } from './contract';
 
-const subjects = {
-  holdings:
-    /состав|внутри|вложен[а-яё]*\s+фонд|во\s+что.{0,30}(?:влож|вклад|инвестир)|куда.{0,25}(?:вклад|инвестир)|держит|портфел[ье]/iu,
-  costs: /расход|комис+и|издерж|надбав|скидк|услови[яй]\s+(?:вход|выход)|(?:вход|выход)[аи]?\s+из\s+фонд|выйд/iu,
-  payout: /выплат/iu,
-  risk: /риск|просад|убыт|волатильност/iu,
-  rating: /рейтинг|зв[её]зд/iu,
-  returns: /доходност|прошл[а-яё]*\s+результат/iu,
-};
-export type Subject = keyof typeof subjects;
-export function topicsOf(text: string) {
-  const keys = Object.keys(subjects) as Subject[];
-  const exact = keys.filter((key) => subjects[key].test(text));
-  if (exact.length) return exact;
-  // Допускаем одну перестановку соседних букв только для названия темы.
-  // Тикеры, параметры и позиции всегда остаются дословными.
-  const possible = new Set<Subject>();
-  for (const [word] of text.matchAll(/[а-яё]{5,24}/giu)) {
-    for (let i = 1; i < word.length; i++) {
-      const variant = word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1);
-      for (const key of keys) if (subjects[key].test(variant)) possible.add(key);
-    }
-  }
-  return possible.size === 1 ? [...possible] : [];
+export const subjects = [
+  'holdings',
+  'costs',
+  'payout',
+  'risk',
+  'rating',
+  'returns',
+  'prices',
+  'flows',
+  'rating_history',
+  'gold',
+] as const;
+export type Subject = (typeof subjects)[number];
+function isSubject(value: unknown): value is Subject {
+  return subjects.some((key) => key === value);
 }
-export type AnswerFrame = { operation: 'details' | 'compare' | 'overlap'; topics: Subject[] };
+export type AnswerFrame = {
+  operation: 'details' | 'compare' | 'overlap';
+  topics: Subject[];
+  direction?: 'min' | 'max';
+};
 export function restoreFrame(value: unknown): AnswerFrame | undefined {
   if (!isRecord(value)) return;
-  const { operation, topics } = value;
+  const { operation, topics, direction } = value;
   if (operation !== 'details' && operation !== 'compare' && operation !== 'overlap') return;
-  if (
-    !Array.isArray(topics) ||
-    topics.length > Object.keys(subjects).length ||
-    !topics.every((k) => typeof k === 'string' && Object.hasOwn(subjects, k))
-  )
-    return;
-  return { operation, topics };
+  if (!Array.isArray(topics) || topics.length > subjects.length || !topics.every(isSubject)) return;
+  return { operation, topics, ...(direction === 'min' || direction === 'max' ? { direction } : {}) };
 }
 export type ReadTurn = { kind: 'inspect'; funds: FundReference[]; simple: boolean; frame: AnswerFrame };
 type Resolution =
   | ReadTurn
-  | { kind: 'chat'; answer: string }
-  | { kind: 'fundChoice'; question: string; frame?: AnswerFrame };
+  | { kind: 'chat'; answer: string; clarifyComparison?: boolean }
+  | { kind: 'fundChoice'; question: string; frame: AnswerFrame };
 
-// Привязка только к объектам, которые видел пользователь. Модель может подсказать
-// смысл вопроса, но не идентификатор, порядок списка или финансовое значение.
-export function resolveSubject(d: Dialogue, text: string, meaning?: Meaning): Resolution | undefined {
-  const scope = planScope(text, d);
-  const q = scope.question.toLowerCase().replace(/ё/g, 'е').trim();
-  if (
-    scope.blocked ||
-    /[a-z\d«»"]|страниц|открыт|исключ|убер|оставь|похож|аналог|найд|подбер|другие|истори|срок|месяц|год|рассчит|посчитай|что такое|что значит|как устроен|почему|хочу|готов|денежного рынка/iu.test(
-      q,
-    ) ||
-    /(?:^|\s)не\s/u.test(q)
-  )
-    return;
-  const simple =
-    /простыми|попроще|проще|покороче|короче|без термин|по-человечески/u.test(q) || meaning?.reply === 'simplify';
-  const topics = topicsOf(q);
-  if (meaning?.reply === 'holdings' && !topics.length) topics.push('holdings');
-  const previous = /предыдущ|прошл(?:ый|ого|ому)/u.test(q);
-  const singular = refersToFund(q);
-  const both = /(?<![а-я])об(?:а|оих|оим|оими)(?![а-я])/u.test(q);
-  const plural = both || /(?<![а-я])(?:они|них|ними|их|эти|этих|них-то|всех)(?![а-я])/u.test(q);
-  const compare = /сравн|сопостав|разниц|отлич|меньше|ниже|выше|больше|дешев|дороже|у кого/u.test(q);
-  const overlap = /пересе[чк]|общи[ех] эмитент/u.test(q);
-  const list = previous && /спис/u.test(q) ? d.previousList : d.list;
-  const positions = [
-    ...new Set(
-      (q.match(/[а-я]+/gu) ?? []).flatMap((word) => {
-        const i = position(word, list?.length ?? 0, false);
-        return i != null && i >= 0 ? [i] : [];
-      }),
-    ),
+export function researchFields(m: Meaning, previous?: AnswerFrame) {
+  const simple = m.reply === 'simplify';
+  const inherit = m.metric === 'inherit' || m.reply === 'clarify_result' || simple;
+  const topics = [
+    ...new Set([m.metric, m.secondary_metric, m.reply === 'holdings' ? 'holdings' : undefined].filter(isSubject)),
   ];
-  const single =
-    previous && !/спис/u.test(q) ? d.previousFocus : (d.focus ?? (d.list.length === 1 ? d.list[0] : undefined));
-  const hasTarget = positions.length || singular || plural || previous;
-  const short = q.split(/\s+/u).length <= 4;
-  if (!d.list.length && !d.focus) return;
-  if (!hasTarget && !simple && !(topics.length && short && d.focus) && !(compare && topics.includes('costs'))) return;
-  if (!hasTarget && /фонд[а-я]*\s+[а-я]+$/u.test(q)) return;
-  if (
-    !simple &&
-    !topics.length &&
-    !compare &&
-    !overlap &&
-    !positions.length &&
-    !previous &&
-    !(short && hasTarget && d.frame)
-  )
-    return;
-  if (!topics.length && !simple && !compare && !overlap && !short && !previous) return;
-  if (simple && !d.frame && !topics.length) return;
-  if (compare && /отлич|разниц|хуже|лучше/u.test(q) && positions.length === 1) return;
-  const ask = { kind: 'chat' as const, answer: 'Какие фонды вы имеете в виду? Укажите тикеры или позиции в списке.' };
-  const pair = d.compared ?? list;
-  const group = plural || compare || overlap || (simple && d.frame?.operation !== 'details' && !hasTarget);
-  if (both && pair?.length !== 2) return { ...ask, answer: 'Какие два фонда сравнить?' };
-  if (positions.some((i) => !list?.[i]) || (!list && previous && /спис/u.test(q))) return ask;
-  let funds = positions.map((i) => list![i]);
-  if (singular && compare && !funds.length) return ask;
-  if (singular && funds.length && compare) {
-    if (!single || funds.some((f) => f.id === single.id)) return ask;
-    funds = [single, ...funds];
-  } else if (!funds.length) {
-    if (group) funds = (both ? pair : list) ?? [];
-    else if (single) funds = [single];
-    else if (!previous && d.list.length > 1)
-      return { kind: 'fundChoice', question: text, frame: { operation: 'details', topics } };
+  if (!topics.length && inherit && previous) topics.push(...previous.topics);
+  const direction =
+    m.direction === 'min' || m.direction === 'max' ? m.direction : inherit ? previous?.direction : undefined;
+  return { simple, topics, ...(direction ? { direction } : {}) };
+}
+
+// Имена в ответе модели должны быть дословными цитатами. Для сопоставления
+// с уже показанными названиями допускаем различия в типографике.
+function namedFunds(d: Dialogue, m: Meaning, text: string) {
+  const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
+  const tokens = (s: string) => ' ' + (normalize(s).match(/[а-яa-z0-9]+/gu) ?? []).join(' ') + ' ';
+  const found: FundReference[] = [];
+  for (const name of [m.first_query, m.second_query, m.third_query]) {
+    if (name === undefined) continue;
+    if (typeof name !== 'string' || !normalize(text).includes(normalize(name)) || !tokens(name).trim()) return;
+    const matches = d.list.filter(
+      (f) =>
+        tokens(f.name).includes(tokens(name)) ||
+        [f.ticker, f.isin].some((id) => id && normalize(id) === normalize(name)),
+    );
+    if (matches.length !== 1 || found.some((f) => f.id === matches[0].id)) return;
+    found.push(matches[0]);
   }
-  if (!funds.length || funds.length > 3 || (group && funds.length < 2) || funds.some((f) => d.excluded.includes(f.id)))
-    return ask;
-  const operation =
-    funds.length === 1 ? 'details' : overlap || (simple && d.frame?.operation === 'overlap') ? 'overlap' : 'compare';
-  return {
-    kind: 'inspect',
-    funds,
-    simple,
-    frame: { operation, topics: topics.length ? topics : ((!compare && !overlap ? d.frame?.topics : undefined) ?? []) },
+  return found;
+}
+
+export function resolveSubject(d: Dialogue, text: string, m: Meaning): Resolution | undefined {
+  const comparable =
+    d.frame?.operation === 'compare' && d.compared && (d.last?.type === 'compare' || d.last?.type === 'clarify');
+  const { simple, topics, direction } = researchFields(m, d.frame);
+  // В сравнении явно перечисленные значения ограничивают множество объектов.
+  // Не расширяем его до всего списка даже при ошибке в reference.
+  const quoted = Array.from(text.matchAll(/«([^»]+)»|"([^"]+)"/gu), (match) => match[1] ?? match[2]);
+  const explicit = m.first_query || (quoted.length && (m.reply === 'compare' || m.reply === 'clarify_result'));
+  const ref =
+    explicit && m.reference !== 'new'
+      ? 'named'
+      : (m.reference ??
+        (m.reply === 'clarify_result'
+          ? 'comparison'
+          : simple && d.frame?.operation !== 'details'
+            ? 'comparison'
+            : simple || m.reply === 'holdings'
+              ? 'focus'
+              : undefined));
+  if (!ref || ref === 'new' || ref === 'page') return;
+  const ask = {
+    kind: 'chat' as const,
+    answer: 'Какие фонды вы имеете в виду? Укажите тикеры или позиции в списке.',
+    clarifyComparison: !!comparable,
   };
+  const frame: AnswerFrame = { operation: 'details', topics, ...(direction ? { direction } : {}) };
+  const list = ref === 'previous_list' ? d.previousList : d.list;
+  let funds: FundReference[] | undefined;
+  switch (ref) {
+    case 'named': {
+      if (quoted.length > 3) return ask;
+      const [first_query, second_query, third_query] = quoted;
+      funds = namedFunds(d, quoted.length ? { ...m, first_query, second_query, third_query } : m, text);
+      break;
+    }
+    case 'comparison':
+      funds = comparable || (simple && d.frame?.operation === 'overlap') ? d.compared : undefined;
+      break;
+    case 'list':
+    case 'previous_list':
+      funds = list;
+      break;
+    case 'previous_focus':
+      funds = d.previousFocus ? [d.previousFocus] : undefined;
+      break;
+    case 'focus': {
+      const focus = d.focus ?? (d.list.length === 1 ? d.list[0] : undefined);
+      if (!focus && d.list.length > 1) return { kind: 'fundChoice', question: text, frame };
+      if (focus) funds = [focus];
+      break;
+    }
+  }
+  if (m.position !== undefined && list && (ref === 'list' || ref === 'previous_list')) {
+    funds = [];
+    for (const n of [m.position, m.second_position]) {
+      if (n === undefined) continue;
+      if (typeof n !== 'number') return ask;
+      const fund = list[n === -1 ? list.length - 1 : n - 1];
+      if (!fund) return ask;
+      funds.push(fund);
+    }
+  }
+  if (
+    !funds?.length ||
+    funds.length > 3 ||
+    new Set(funds.map((f) => f.id)).size !== funds.length ||
+    funds.some((f) => d.excluded.includes(f.id))
+  )
+    return ask;
+  const tickers = text.match(/(?<![A-Za-z0-9])[A-Z][A-Z0-9]{1,11}(?![A-Za-z0-9])/g) ?? [];
+  if (
+    tickers.some(
+      (id) =>
+        !['RUB', 'CNY', 'EUR', 'USD', 'ISIN'].includes(id) && !funds.some((f) => f.ticker === id || f.isin === id),
+    )
+  )
+    return ask;
+  if ((m.objective === 'compare' || m.objective === 'overlap' || m.reply === 'clarify_result') && funds.length < 2)
+    return ask;
+  if (m.count === 2 && funds.length !== 2) return { ...ask, answer: 'Какие два фонда сравнить?' };
+  if (m.count !== undefined && m.count !== funds.length) return ask;
+  if (funds.length > 1) {
+    frame.operation = m.objective === 'overlap' || (simple && d.frame?.operation === 'overlap') ? 'overlap' : 'compare';
+    if ((direction || m.reply === 'clarify_result') && topics.length !== 1)
+      return { ...ask, answer: 'Какой показатель сравнить у этих фондов — расходы, доходность или риск?' };
+  }
+  return { kind: 'inspect', funds, simple, frame };
 }

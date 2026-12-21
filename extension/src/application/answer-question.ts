@@ -1,5 +1,5 @@
 import { Agent } from './agent';
-import { contextTask, chooseTask, type TaskDecision } from './task-manager';
+import { chooseTask, type TaskDecision } from './task-manager';
 import { finalize, checkOutcome, repairQuestion } from './quality';
 import type { QuestionContext } from './context';
 import { executeTurn } from './execute-turn';
@@ -39,10 +39,7 @@ async function dispatch(c: QuestionContext, plan: TaskDecision, agent: Agent) {
       dialogue: c.dialogue && plan.settings ? { ...c.dialogue, settings: plan.settings } : c.dialogue,
       preferences: plan.preferences,
       conditional: plan.intent === 'calculation' && isConditionalFollowup(c.question) ? c.conditional : null,
-      confirmed:
-        plan.intent === 'confirm' &&
-        c.confirmed &&
-        /^(да|верно|правильно|подтверждаю|согласен|согласна)[.!\s]*$/iu.test(c.question),
+      confirmed: plan.intent === 'confirm' && c.confirmed,
       researchFollowup: plan.intent === 'period' && !!c.pendingBefore,
       pendingFundResearch: null,
     },
@@ -58,7 +55,7 @@ export async function answerQuestion(c: QuestionContext) {
   let stage: Stage | undefined = 'interpret';
   let plan: TaskDecision;
   let result: Result;
-  let local = false;
+
   return agent.run<Stage, Result>('turn', {
     limit: 6,
     key: (name) => name,
@@ -66,17 +63,9 @@ export async function answerQuestion(c: QuestionContext) {
     async execute(name) {
       switch (name) {
         case 'interpret': {
-          const contextual = contextTask(c);
-          if (contextual) {
-            local = true;
-            plan = contextual;
-            stage = 'execute';
-            break;
-          }
-          const input = await interpret(c);
-          local = input.local;
+          const raw = await interpret(c);
           try {
-            plan = chooseTask(input.raw, c);
+            plan = chooseTask(raw, c);
             stage = 'execute';
           } catch (error) {
             if (!(error instanceof InvalidInterpretation)) throw error;
@@ -93,7 +82,7 @@ export async function answerQuestion(c: QuestionContext) {
           stage = 'review';
           break;
         case 'review':
-          stage = checkOutcome(c, plan, result);
+          stage = checkOutcome(plan, result);
           break;
         case 'repair':
           // Нельзя снова выполнять неподтверждённое действие или повторять финансовый расчёт.
@@ -106,7 +95,7 @@ export async function answerQuestion(c: QuestionContext) {
           stage = undefined;
           break;
         case 'render':
-          await render(c, plan, result, local);
+          await render(c, plan, result);
           stage = undefined;
           break;
       }

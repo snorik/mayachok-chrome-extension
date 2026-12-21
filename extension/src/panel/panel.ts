@@ -352,7 +352,7 @@ ui.form.addEventListener('submit', async (event) => {
     endWork();
     hints.set(getHints(session.dialogue.list, true));
   } catch (error) {
-    session = failedSession(session, question, error);
+    session = failedSession(session, error);
     hints.set(getHints(session.dialogue.list), { keep: true });
     await save();
     render();

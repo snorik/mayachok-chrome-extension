@@ -1,73 +1,174 @@
+import { subjects } from './subject';
+import { GROUPS } from '../domain/groups';
 import type { Schema } from '../llm/types';
 import { isRecord } from '../validation';
 import { replyFields } from './context-reply';
 import { goalOptions } from './profile-events';
 export const objectives = ['list', 'compare', 'explain', 'details', 'calculate', 'overlap'] as const;
 const priorities = ['goal', 'amount', 'currency', 'horizon', 'risk', 'liquidity'] as const;
-const intents = [
-  'intro',
-  'chat',
-  'selection',
-  'tools',
-  'clarify',
-  'confirm',
-  'calculation',
-  'period',
-  'summary',
-] as const;
 const label = (...values: string[]): Schema => ({ type: 'string', enum: values });
 
 // WebLLM кеширует скомпилированные грамматики. Числа из диалога не должны
 // создавать новую грамматику на каждом ходу.
 const number: Schema = { type: 'number' };
-export const turnSchema: Schema = {
-  type: 'object',
-  properties: {
-    intent: label(...intents),
-    ...replyFields,
-    reply: label(...(replyFields.reply.enum as string[]), ...objectives, ...priorities.map((key) => 'ask_' + key)),
-    target: number,
-    monthly: number,
-    goal: label(...Object.keys(goalOptions)),
-    amount: number,
-    currency: label('RUB', 'CNY', 'USD', 'EUR'),
-    horizon_months: number,
-    risk_loss_percent: number,
-    risk_loss_amount: number,
-    risk: label('no'),
-    liquidity: label('anytime', 'by_date', 'flexible'),
-    operation: label('half'),
-    count: { type: 'integer' },
-  },
-  required: ['intent', 'reply'],
-  additionalProperties: false,
-};
+const fields = {
+  ...replyFields,
+  confirm_field: label('amount', 'horizon_months', 'currency'),
+  reference: label('new', 'page', 'focus', 'previous_focus', 'list', 'previous_list', 'comparison', 'named'),
+  metric: label(...subjects, 'inherit'),
+  secondary_metric: label(...subjects),
+  direction: label('min', 'max'),
+  group: label(...Object.keys(GROUPS)),
+  position: { type: 'integer' },
+  second_position: { type: 'integer' },
+  first_query: { type: 'string' },
+  second_query: { type: 'string' },
+  third_query: { type: 'string' },
+  experience: label('beginner', 'experienced'),
+  detail: label('brief', 'full'),
+  amount: number,
+  target: number,
+  monthly: number,
+  goal: label(...Object.keys(goalOptions)),
+  currency: label('RUB', 'CNY', 'USD', 'EUR'),
+  horizon_months: number,
+  risk_loss_percent: number,
+  risk_loss_amount: number,
+  risk: label('no'),
+  liquidity: label('anytime', 'by_date', 'flexible'),
+  operation: label('half'),
+  count: { type: 'integer' },
+} satisfies Record<string, Schema>;
 
-export const confirmationSchema: Schema = {
-  ...turnSchema,
-  properties: { ...turnSchema.properties, confirm_field: label('amount', 'horizon_months', 'currency') },
-};
-
+// После выбора задачи принимаем только её действия и поля.
+function branch<T extends string>(intent: T[], replies: string[], keys: (keyof typeof fields)[]) {
+  const schema: Schema = {
+    type: 'object',
+    properties: {
+      intent: label(...intent),
+      reply: label(...replies),
+      ...Object.fromEntries(keys.map((key) => [key, fields[key]])),
+    },
+    required: ['intent', 'reply'],
+    additionalProperties: false,
+  };
+  return { intent, schema };
+}
+const branches = [
+  branch(
+    ['savings'],
+    ['savings', 'start_savings', 'resume_savings', 'forget_savings'],
+    ['amount', 'target', 'monthly', 'horizon_months', 'currency'],
+  ),
+  branch(
+    ['selection'],
+    [
+      'message',
+      'accept',
+      'decline',
+      'quantity',
+      'unit',
+      'open_horizon',
+      'compare_examples',
+      'resume',
+      'defer',
+      'unknown',
+      'example',
+      'examples',
+      'show_examples',
+      'risk_help',
+      'skip_risk',
+      ...priorities.map((key) => 'ask_' + key),
+    ],
+    [
+      'confirm_field',
+      'value',
+      'unit',
+      'scale',
+      'goal',
+      'amount',
+      'currency',
+      'horizon_months',
+      'risk_loss_percent',
+      'risk_loss_amount',
+      'risk',
+      'liquidity',
+      'operation',
+      'count',
+      'group',
+    ],
+  ),
+  branch(
+    ['tools'],
+    [
+      'message',
+      ...objectives,
+      'simplify',
+      'holdings',
+      'risk_question',
+      'clarify_result',
+      'compare_examples',
+      'example',
+      'ambiguous',
+      'all_funds',
+      'early_exit',
+      'supplement',
+      'anonymous',
+      'show_examples',
+      'plan',
+      'help',
+      'risk_help',
+      'skip_risk',
+      'replace',
+      'alternative',
+      'study',
+      'combined',
+    ],
+    [
+      'reference',
+      'metric',
+      'secondary_metric',
+      'direction',
+      'group',
+      'position',
+      'second_position',
+      'first_query',
+      'second_query',
+      'third_query',
+      'count',
+    ],
+  ),
+  branch(['settings'], ['settings'], ['detail', 'experience']),
+  branch(['confirm'], ['accept', 'decline'], []),
+  branch(['intro', 'summary', 'chat', 'clarify', 'calculation', 'period'], ['message'], []),
+];
+export const turnSchema: Schema = { anyOf: branches.map((b) => b.schema) };
 export class InvalidInterpretation extends Error {}
 export type Objective = (typeof objectives)[number];
-export type Meaning = Record<string, unknown> & { intent: (typeof intents)[number]; objective?: Objective };
+export type Meaning = Record<string, unknown> & {
+  intent: (typeof branches)[number]['intent'][number];
+  objective?: Objective;
+};
 export function decodeMeaning(raw: unknown): Meaning {
-  if (!isRecord(raw) || !Object.hasOwn(raw, 'intent')) throw new InvalidInterpretation();
+  if (!isRecord(raw) || !Object.hasOwn(raw, 'intent') || !Object.hasOwn(raw, 'reply'))
+    throw new InvalidInterpretation();
+  const allowed = branches.find((b) => b.intent.some((i) => i === raw.intent))?.schema.properties;
+  if (!allowed) throw new InvalidInterpretation();
   for (const [key, value] of Object.entries(raw)) {
-    const fields = confirmationSchema.properties!;
-    if (!Object.hasOwn(fields, key)) throw new InvalidInterpretation();
-    const field = fields[key];
+    if (!Object.hasOwn(allowed, key)) throw new InvalidInterpretation();
+    const field = allowed[key];
     if (
       field.enum
         ? !field.enum.includes(value)
-        : typeof value !== 'number' ||
-          !Number.isFinite(value) ||
-          (field.type === 'integer' && !Number.isSafeInteger(value))
+        : field.type === 'string'
+          ? typeof value !== 'string' || !value.trim() || value.length > 150
+          : typeof value !== 'number' ||
+            !Number.isFinite(value) ||
+            (field.type === 'integer' && !Number.isSafeInteger(value))
     )
       throw new InvalidInterpretation();
   }
   const meaning = raw as Meaning;
-  if (typeof raw.reply !== 'string') return meaning;
   const objective = objectives.find((name) => name === raw.reply);
   const focus = priorities.find((name) => 'ask_' + name === raw.reply);
   return { ...meaning, objective, focus };

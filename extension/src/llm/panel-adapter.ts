@@ -206,7 +206,12 @@ export async function generatePanelCall(
     previous.holdings?.find(
       (holding) => holding.query.toLocaleLowerCase('ru') === correction[1].trim().toLocaleLowerCase('ru'),
     );
-  if (tools.length > 1 && priorHolding && tools.some((item) => item.function.name === 'update_preferences')) {
+  if (
+    !interpreted &&
+    tools.length > 1 &&
+    priorHolding &&
+    tools.some((item) => item.function.name === 'update_preferences')
+  ) {
     const patch = { holdings: [{ query: correction[2], replace_query: priorHolding.query }] };
     try {
       checkPreferenceEvidence(patch, userMessage, previous);
@@ -224,7 +229,7 @@ export async function generatePanelCall(
   }
   const awaitingHorizon = awaiting === 'horizon' || (!lastQuestion && nextField(previous) === 'horizon');
   const direct = (name: string, params = {}) => [{ generated_text: [{ content: serializeCall(name, params) }] }];
-  const candidates = relevantTools(tools, userMessage);
+  const candidates = interpreted ? tools : relevantTools(tools, userMessage);
   let choice: string[];
   try {
     choice =
@@ -296,6 +301,7 @@ export async function generatePanelCall(
   progress(choice.length === 1 && choice[0] === 'explain_fund_term' ? 'topic' : 'arguments');
   const selected = [...choice];
   if (
+    !interpreted &&
     selected.includes('get_funds') &&
     selected.includes('compare_named_funds') &&
     /затем|потом|их сравни|сравни их/iu.test(userMessage)
@@ -307,6 +313,7 @@ export async function generatePanelCall(
     clarifications = [];
   if (
     selected.length === 1 &&
+    !interpreted &&
     selected[0] === 'search_payout_terms' &&
     !/выплат|периодическ[а-яё]*\s+доход/iu.test(userMessage) &&
     /найди|найти|покажи|показать|перечисли|список/iu.test(userMessage) &&
@@ -315,12 +322,14 @@ export async function generatePanelCall(
     selected[0] = 'get_funds';
   // Исторический расчёт гипотетической суммы не сообщает ни портфель,
   // ни условия подбора. Не даём случайному выбору профиля отменить расчёт.
-  const historicalOnly =
-    /истори|в\s+прошлом|прошл[а-яё]*\s+(?:год|месяц|период)|как\s+менял/iu.test(userMessage) &&
-    !/у\s+меня|у\s+нас|в\s+портфел|(?:мой|мои|мо[её])\s+(?:фонд|вложени|портфел)|уже\s+(?:есть|держ|куп|влож)|держу|владею|вложил|купил|подбер|подбор|инвестир|готов[аы]?\s+к\s+(?:риск|убыт|снижени)/iu.test(
-      userMessage,
-    );
+  const historicalOnly = interpreted
+    ? selected.includes('historical_windows') || selected.includes('calculate_historical_period')
+    : /истори|в\s+прошлом|прошл[а-яё]*\s+(?:год|месяц|период)|как\s+менял/iu.test(userMessage) &&
+      !/у\s+меня|у\s+нас|в\s+портфел|(?:мой|мои|мо[её])\s+(?:фонд|вложени|портфел)|уже\s+(?:есть|держ|куп|влож)|держу|владею|вложил|купил|подбер|подбор|инвестир|готов[аы]?\s+к\s+(?:риск|убыт|снижени)/iu.test(
+        userMessage,
+      );
   if (
+    !interpreted &&
     historicalOnly &&
     selected.includes('calculate_historical_period') &&
     !/\b\d{4}-(?:0[1-9]|1[0-2])\b/u.test(userMessage) &&

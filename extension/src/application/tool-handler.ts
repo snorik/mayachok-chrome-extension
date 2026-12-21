@@ -13,13 +13,12 @@ import { tools } from '../tools/registry.ts';
 import { cashFlow, allocation } from '../tools/local-tools.ts';
 import { research } from '../tools/research.ts';
 
-import { nextField, type Field } from '../dialogue/preferences.ts';
+import { type Field } from '../dialogue/preferences.ts';
 
 import { describeTool, UNKNOWN_TOOL_ANSWER } from '../panel/answer-status.ts';
 import { readSite } from '../browser/site-operation.ts';
 
-import { isRiskQuestion, checkedAnswer, LIMIT_TEXT } from '../domain/risk.ts';
-import { calledName, nextStep, withoutThinking } from '../dialogue/intent.ts';
+import { calledName, withoutThinking } from '../dialogue/intent.ts';
 
 import { calculateConditionalCall } from '../tools/conditional-tool.ts';
 
@@ -119,29 +118,22 @@ async function handleCalculateConditional({ context: { question } }: Input, call
   }
 }
 async function unresolved({ context, plan }: Input): Promise<Observation> {
-  const { setWork, question } = context;
-  const { preferences, result, text } = plan;
-  let answer: string | undefined;
-  let pending: string | null = null;
-  let field: Field | null = null;
+  const { setWork } = context;
+  const { result, text } = plan;
+  let answer: string;
   const name = calledName(text);
   if (name && !tools.some((t) => t.function.name === name)) {
     // Неизвестный инструмент не выполняется: нейтральный статус без его имени и проверенный ответ.
     setWork(describeTool(name));
     answer = UNKNOWN_TOOL_ANSWER;
-  } else if (isRiskQuestion(question)) answer = checkedAnswer(question, text);
-  else if (/(?<![а-яё])сча(?![а-яё])/iu.test(question))
-    answer =
-      'СЧА — стоимость чистых активов всего фонда, а стоимость пая — одной доли. Большая СЧА сама по себе не доказывает более высокую доходность или меньший риск. Источник: https://finmayak.com/learn';
-  else if (/влож|инвест|фонд|доход|руб|деньг|капитал|накоплен/i.test(question)) {
-    field = nextField(preferences);
-    answer = pending = nextStep(preferences) || 'Какие фонды вы хотите изучить?';
   } else {
     const conversational = result?.[0]?.conversational === true && withoutThinking(text)?.trim();
     answer =
-      conversational && conversational.length <= 2000 && !/[<>]/.test(conversational) ? conversational : LIMIT_TEXT;
+      conversational && conversational.length <= 2000 && !/[<>]/.test(conversational)
+        ? conversational
+        : 'Что именно проверить? Можно указать фонд и интересующий показатель.';
   }
-  return { answer, pending, field };
+  return { answer };
 }
 export const handlers: Handlers = {
   cash_flow: handleCashFlow,

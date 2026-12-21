@@ -689,7 +689,7 @@ test('S03 обе границы срока подтверждаются исхо
 });
 
 test('ответы о доступе проверяем в контексте последнего вопроса', async () => {
-  const { contextualReply } = await import('../../src/dialogue/conversation.ts');
+  const { accessAnswers } = await import('../../src/dialogue/preferences.ts');
   const { checkPreferenceEvidence, nextStep } = await import('../../src/dialogue/preferences.ts');
   const state = {
     goal: 'preserve',
@@ -705,16 +705,12 @@ test('ответы о доступе проверяем в контексте п
     ['в любой момент', 'anytime'],
     ['могу отложить', 'flexible'],
   ] as const) {
-    const content = contextualReply(
-      reply,
-      { role: 'assistant', content: nextStep(state) ?? '', asked: nextStep(state) ?? undefined },
-      state,
-    );
+    expect(nextStep(state)).toBeTruthy();
+    const content = accessAnswers.find((option) => option.replies.includes(reply) || option.full === reply)!.full;
     const result = await generatePanelCall(unusedEngine, [{ role: 'user', content }], { tools: [update, tool] });
     const call = parseToolCall(result[0].generated_text[0].content);
     assert(call.name === 'update_preferences');
     expect(checkPreferenceEvidence(call.params, content, state).liquidity).toBe(value);
-    expect(contextualReply(reply, null, state)).toBe(reply);
   }
 });
 

@@ -78,7 +78,10 @@ export function calculateExpensesCall(params: Record<string, unknown>, question:
 }
 
 // Сравниваем только один показатель на общую дату. Неизвестное значение не равно нулю.
-export function expenseReport(cards: import('../browser/fund-details').FundDetails[]) {
+export function expenseReport(
+  cards: import('../browser/fund-details').FundDetails[],
+  direction: 'min' | 'max' = 'min',
+) {
   const rows = cards.map(({ name, url, actualFeePercent: { value, asOf } }) => ({ name, url, value, asOf }));
   const values = rows.flatMap((r) => (r.value != null && Number.isFinite(r.value) ? [r.value] : []));
   const aligned = values.length === rows.length && rows.every((r) => r.asOf && r.asOf === rows[0].asOf);
@@ -87,9 +90,9 @@ export function expenseReport(cards: import('../browser/fund-details').FundDetai
     ? 'Нельзя сопоставить фактические расходы на одну дату.'
     : min === Math.max(...values)
       ? 'Фактические расходы одинаковы.'
-      : 'Минимальные фактические расходы у ' +
+      : (direction === 'min' ? 'Минимальные фактические расходы у ' : 'Максимальные фактические расходы у ') +
         rows
-          .filter((r) => r.value === min)
+          .filter((r) => r.value === (direction === 'min' ? min : Math.max(...values)))
           .map((r) => r.name)
           .join(', ') +
         '.';

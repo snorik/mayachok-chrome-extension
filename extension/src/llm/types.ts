@@ -17,6 +17,7 @@ export interface Engine {
   };
 }
 export interface Schema {
+  anyOf?: Schema[];
   type?: string | string[];
   description?: string;
   properties?: Record<string, Schema>;

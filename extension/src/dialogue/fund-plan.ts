@@ -1,12 +1,10 @@
 import { fundIdFromUrl } from '../browser/site-context';
 import { isRecord } from '../validation';
 import type { Dialogue } from './state';
-import { referencedPositions, similarComparison, isCombinedFundResearch } from './conversation';
+import { referencedPositions } from './conversation';
 
 const page = /страниц|открыт[а-яё]*\s+(?:фонд|карточк)/iu;
 const ordinal = /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))(?![а-яё])/iu;
-const history = /истори|в прошлом|раньше менял/iu;
-const similar = /похож|аналог|альтернатив|чем заменить|сходн/iu;
 const pronoun = /(?<![а-яё])(?:его|него)(?![а-яё])/iu;
 const two = /(?<![а-яё])об(?:а|оих|еих)(?![а-яё])/iu;
 const clarify = 'Какие два фонда сравнить?';
@@ -65,37 +63,16 @@ export const planTool = {
 export const instruction =
   'План по последней реплике. До пяти действий. evidence дословно копируй из строки «Последнее сообщение» без пояснений. Для одного действия скопируй строку целиком, для нескольких выбери отдельные цитаты. Например, на «что во втором?» верни {"actions":[{"action":"details","target":"second","evidence":"что во втором?"}]}. Учитывай отрицания и исправления. Для исторических окон calculate. Для позиции first/second/third, текущего фонда или короткого вопроса focus, явно открытой страницы page, списка all, пары pair. Для поиска статей или справки search_knowledge с none, для поиска фондов по теме search и похожих по названию similar без позиции используй none. Для запроса похожих с последующим сравнением выбери similar. Вопрос о составе — details. При сомнении clarify.';
 
-export function planScope(q: string, state: Dialogue) {
-  const question = q
+type Decision = { kind: string; ids: number[]; message?: string };
+export function checkPlan(raw: string, question: string, state: Dialogue, url: string | null): Decision {
+  question = question
     .replace(correction, '$2')
     .replace(
       /(?<![а-яё])((?:перв|втор|трет)[а-яё]*)\s*[,—-]\s*(?:нет|точнее|вернее)\s*,?\s*((?:перв|втор|трет)[а-яё]*)/iu,
       '$2',
     );
-  const named = /(?<![a-z])(?:[a-z]{2,6})(?![a-z])/iu.test(question);
-  const blocked =
-    negated.test(question) ||
-    (named && (page.test(question) || ordinal.test(question) || /(?<![а-яё])не\s+[a-z]/iu.test(question)));
-  const positional = ordinal.test(question) && !/месяц|год|квартал|очеред|раз\s/iu.test(question);
-  const pair = two.test(question) && compare.test(question);
-  const contextual =
-    (history.test(question) &&
-      /\d/.test(question) &&
-      !/условн|ставк|годовых|пополн|процент|%/iu.test(question) &&
-      !/\d{4}-\d{2}/.test(question)) ||
-    positional ||
-    similar.test(question) ||
-    pair ||
-    page.test(question) ||
-    /состав|у него|у этого|объясни(?:те)? этот фонд|этого фонда|у неё|по нему|в нём/iu.test(question) ||
-    (state.list.length > 0 &&
-      /подешевле|дешевле|дешёвле|спис[ок]|пересеч|сравн|сопостав|убер|исключ|(?<![а-яё])остав/iu.test(question));
-  return { question, blocked, contextual };
-}
-type Decision = { kind: string; ids: number[]; message?: string };
-export function checkPlan(raw: string, question: string, state: Dialogue, url: string | null): Decision {
   const ask = { kind: 'clarify', ids: [], message: ambiguous };
-  const dependent = similarComparison(question) || isCombinedFundResearch(question);
+
   const pair =
     state.last?.type === 'compare' && state.last.ids.length === 2 ? state.last.ids : state.list.map((f) => f.id);
   if (negated.test(question)) return { ...ask, message: 'Что хотите узнать о фондах?' };
@@ -133,31 +110,9 @@ export function checkPlan(raw: string, question: string, state: Dialogue, url: s
         /(?<![а-яё])не\s+(?:(?:надо|нужно|стоит)\s+)?(?:уб|исключ|удал|отброс)/iu.test(clause)
       )
         return ask;
-      if (action === 'list' && (!/спис[ок]/iu.test(evidence) || !/верн|покаж|повтор/iu.test(evidence))) return ask;
-      if (action === 'similar' && !similar.test(evidence)) return ask;
-      if (action === 'calculate' && (!history.test(question) || !/\d/.test(question))) return ask;
-      if (
-        action === 'details' &&
-        (similar.test(question) ||
-          (history.test(question) && /\d/.test(question)) ||
-          (/найд|подбер|ищи/iu.test(question) && !/состав|внутри/iu.test(question)))
-      )
-        return ask;
       if (action === 'exclude' && (!remove.test(clause) || keep.test(clause) || !remove.test(evidence))) return ask;
       if (action === 'keep' && (!keep.test(clause) || !keep.test(evidence))) return ask;
-      if (
-        action === 'compare' &&
-        (!compare.test(question) || remove.test(question) || keep.test(question) || similar.test(question))
-      )
-        return ask;
-      if (action === 'overlap' && !/пересеч|совпад|общи[ех]/iu.test(question)) return ask;
-      if (
-        action === 'details' &&
-        (remove.test(question) || keep.test(question) || compare.test(question) || /пересеч/iu.test(question))
-      )
-        return ask;
-      if (action === 'search' && (/состав|внутри/iu.test(question) || target !== 'none')) return ask;
-      if (action === 'overlap' && (remove.test(question) || keep.test(question))) return ask;
+      if (action === 'search' && target !== 'none') return ask;
       if (action === 'cheaper' && target !== 'all') return ask;
       if (action === 'list' && target !== 'all') return ask;
       const list = state.list.map((f) => f.id);
@@ -196,7 +151,7 @@ export function checkPlan(raw: string, question: string, state: Dialogue, url: s
     if (kind === 'similar' && ids.length > 1) return ask;
     if (kind === 'compare' && two.test(question) && ids.length !== 2) return { ...ask, message: clarify };
     if (kind === 'compare' && ordinal.test(question) && pronoun.test(question) && !state.focus) return ask;
-    if (dependent && kind !== 'similar') return ask;
+
     if (ordinal.test(question)) {
       const mentioned = referencedPositions(question.replace(/\d/g, ' '), state.list);
       if (page.test(question) && mentioned.some((id) => id !== fundIdFromUrl(url))) return ask;

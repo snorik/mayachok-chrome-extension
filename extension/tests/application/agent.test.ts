@@ -84,3 +84,15 @@ test('Совпавшие решения интерпретатора и ревь
   expect(result).toBe('Различия по расходам');
   expect(inspect).toHaveBeenCalledWith(funds, false);
 });
+
+test('Действия модели ограничены выбранной задачей', () => {
+  for (const raw of [
+    { intent: 'selection' },
+    { intent: 'summary', reply: 'message', amount: 123 },
+    { intent: 'chat', reply: 'forget_savings' },
+    { intent: 'savings', reply: 'savings', goal: 'growth' },
+    { intent: 'tools', reply: 'compare', amount: 123 },
+    { intent: 'selection', reply: 'message', monthly: 10000 },
+  ])
+    expect(() => decodeMeaning(raw)).toThrow(InvalidInterpretation);
+});

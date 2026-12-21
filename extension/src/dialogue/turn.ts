@@ -9,7 +9,7 @@ import {
 
 export type Turn =
   | import('./subject').ReadTurn
-  | { kind: 'chat'; answer: string; intro?: boolean; compareCount?: 2 | 3 }
+  | { kind: 'chat'; answer: string; intro?: boolean; clarifyComparison?: boolean; compareCount?: 2 | 3 }
   | ({ kind: 'examples' } & import('../application/research-agent').Research)
   | { kind: 'units'; field: 'risk' | 'horizon'; value: number; answer: string }
   | { kind: 'selection'; count?: number; ask?: { field: Field | null; answer: string; retry?: boolean } }
@@ -19,7 +19,16 @@ export type Turn =
       fund?: import('../domain/fund').FundReference;
       question: string;
     }
-  | { kind: 'route' };
+  | {
+      kind: 'route';
+      mode?: string;
+      count?: number;
+      query?: string;
+      page?: boolean;
+      topics?: import('./subject').Subject[];
+      simple?: boolean;
+      direction?: 'min' | 'max';
+    };
 
 export function profileReply(
   text: string,

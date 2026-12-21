@@ -1,11 +1,10 @@
-import { explicitGoal } from '../dialogue/profile-events';
-import { resolveSubject } from '../dialogue/subject';
+import { researchFields, resolveSubject } from '../dialogue/subject';
 import { resolveChoice, unitQuestion } from '../dialogue/choice';
 import type { QuestionContext } from './context';
-import { decodeMeaning, type Meaning, type Objective } from '../dialogue/contract';
+import { InvalidInterpretation, decodeMeaning, type Meaning, type Objective } from '../dialogue/contract';
 import { savingsTask } from '../dialogue/savings-task';
-import { GROUPS } from '../domain/groups';
-import { numericEvidence, missingFields } from '../dialogue/preferences';
+import { isGroupKey, GROUPS } from '../domain/groups';
+import { missingFields } from '../dialogue/preferences';
 import type { Decision } from '../dialogue/policy';
 import type { Settings, Work } from '../dialogue/workspace';
 import { profileSummary, resolveMeaning } from '../dialogue/semantic';
@@ -13,21 +12,11 @@ import { reduceProfile } from '../dialogue/profile-reducer';
 import { selectionPolicy } from '../dialogue/policy';
 
 export type TaskDecision = Decision & { objective?: Objective; settings?: Settings; work?: Work };
-export function contextTask(c: QuestionContext, meaning?: Meaning): TaskDecision | undefined {
+function contextTask(c: QuestionContext, meaning: Meaning): TaskDecision | undefined {
   const d = c.dialogue;
   if (!d) return;
-  const choice = resolveChoice(d, c.question);
-  if (choice?.kind === 'unitChoice') return chooseTask({ intent: 'selection', reply: 'unit', unit: choice.unit }, c);
-  const q = c.question.toLowerCase();
-  const question = /[?]|(?:^|\s)(?:можно|бывает|возможно|разве|как|почему|есть ли)\s/u.test(q);
-  if (
-    question &&
-    !/[a-z]|у него|этого фонда|у них|какие риски/iu.test(q) &&
-    (/без (?:всякого |какого-либо )?(?:риск|потер|убыт)|нулев.{0,8}риск|исключить риск|нет риска|гаранти.{0,18}(?:возврат|сохран)|не рисковать/u.test(
-      q,
-    ) ||
-      (meaning?.reply === 'risk_question' && /риск|потер|убыт/u.test(q)))
-  ) {
+  const choice = resolveChoice(d, c.question, meaning);
+  if (meaning.reply === 'risk_question') {
     const answer =
       'У фонда нет гарантии сохранности вложений. Цена пая может снизиться, даже если раньше она почти не менялась. Страхование банковских вкладов на паи не распространяется.' +
       (d.awaiting === 'risk'
@@ -35,7 +24,11 @@ export function contextTask(c: QuestionContext, meaning?: Meaning): TaskDecision
         : '');
     return { intent: 'task', preferences: c.preferences, turn: { kind: 'chat', answer } };
   }
-  const turn = choice ?? resolveSubject(d, c.question, meaning);
+  const turn =
+    choice ??
+    (['details', 'compare', 'overlap', 'holdings', 'simplify', 'clarify_result'].includes(String(meaning.reply))
+      ? resolveSubject(d, c.question, meaning)
+      : undefined);
   if (!turn) return;
   return {
     intent: 'task',
@@ -50,10 +43,47 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
   const settings = { ...old?.settings },
     work = { ...old?.work };
   const data = decodeMeaning(raw);
-  if (['simplify', 'holdings', 'risk_question'].includes(String(data.reply))) {
-    const contextual = contextTask(c, data);
-    if (contextual) return contextual;
+  if (data.intent === 'clarify') throw new InvalidInterpretation();
+  if (
+    data.intent === 'selection' &&
+    old?.work?.active === 'savings' &&
+    data.reply !== 'resume' &&
+    (data.amount != null || data.horizon_months != null || data.operation != null || data.reply === 'quantity')
+  ) {
+    return {
+      intent: 'task',
+      preferences: c.preferences,
+      turn: { kind: 'chat', answer: 'Это изменение плана накоплений или новые условия подбора фонда?' },
+    };
   }
+  if (data.intent === 'summary') {
+    const { target, monthly, initial, months } = work.savings ?? {};
+    const answer = [
+      profileSummary(c.preferences),
+      work.savings && 'План накоплений',
+      initial != null && 'Старт ' + initial + ' ₽',
+      target && 'Цель ' + target + ' ₽',
+      monthly != null && 'Взнос ' + monthly + ' ₽ в месяц',
+      months && 'Срок ' + months + ' мес.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return {
+      intent: 'summary',
+      preferences: c.preferences,
+      turn: { kind: 'chat', answer: answer || 'Пока у меня нет подтверждённых условий.' },
+    };
+  }
+  if (data.intent === 'confirm' && c.confirmed && data.reply === 'decline')
+    return { intent: 'task', preferences: c.preferences, turn: { kind: 'chat', answer: 'Хорошо, сравнение отложим.' } };
+  if (
+    data.intent === 'selection' &&
+    data.reply === 'unit' &&
+    (!old?.pending || old.unitValue == null || old.work?.paused || old.proposal)
+  )
+    throw new InvalidInterpretation();
+  const contextual = contextTask(c, data);
+  if (contextual) return contextual;
   const respond = (answer: string): TaskDecision => ({
     settings,
     work,
@@ -61,38 +91,24 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     preferences: c.preferences,
     turn: { kind: 'chat', answer },
   });
-  if (/^(?:я )?(?:новичок|начинающий)|объясняй простыми словами/u.test(input)) settings.experience = 'beginner';
-  if (/я опытный инвестор/u.test(input)) settings.experience = 'experienced';
-  if (/отвечай (?:коротко|кратко)|будь краток/u.test(input)) settings.detail = 'brief';
-  if (/отвечай (?:подробно|разв[её]рнуто)/u.test(input)) settings.detail = 'full';
-  if (
-    (settings.detail !== old?.settings?.detail || settings.experience !== old?.settings?.experience) &&
-    !/[?]|фонд|влож|накоп/u.test(input)
-  )
+  if (data.experience === 'beginner' || data.experience === 'experienced') settings.experience = data.experience;
+  if (data.detail === 'brief' || data.detail === 'full') settings.detail = data.detail;
+  if (data.reply === 'settings')
     return respond('Запомнил, как вам удобнее получать ответы. Эти настройки хранятся на устройстве.');
-  if (/^забудь (?:мой )?(?:расч[её]т|план накоплений)[.!]?$/u.test(input)) {
+  if (data.reply === 'forget_savings') {
     delete work.savings;
     if (work.active === 'savings') delete work.active;
     return respond('План накоплений удалён. История сообщений сохранена.');
   }
-  if (
-    old?.awaiting &&
-    work.active !== 'savings' &&
-    (/^(?:пропусти|не хочу отвечать|не скажу|пропустим|не буду отвечать)[.!]?$/u.test(input) ||
-      /^(?:пока )?(?:не знаю|не решил[а]?|затрудняюсь)[.!]?$/u.test(input) ||
-      (data.reply === 'defer' && !/[?\d]|фонд|сравн/u.test(input)))
-  ) {
+  if (old?.awaiting && work.active !== 'savings' && (data.reply === 'defer' || data.reply === 'unknown')) {
     work.paused = true;
     work.deferredField = old.awaiting;
-    work.deferred = /не знаю|не решил|затрудняюсь/u.test(input) ? 'unknown' : 'declined';
+    work.deferred = data.reply === 'unknown' ? 'unknown' : 'declined';
     return respond('Пропустим этот вопрос. Можно изучить группу фондов или сравнить конкретные названия.');
   }
-  const savings = savingsTask(input, data, work, settings, c.preferences);
+  const savings = savingsTask(input, data, work, settings);
   if (savings) return { ...respond(savings.answer), work: savings.work };
-  if (
-    /^(?:вернись|верн[её]мся|назад) к подбору[.!]?$/u.test(input) ||
-    (data.reply === 'resume' && old?.intent === 'selection')
-  ) {
+  if (data.reply === 'resume') {
     delete work.paused;
     const deferred = work.deferredField;
     delete work.deferred;
@@ -119,33 +135,19 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       settings,
     };
   }
-  const group =
-    Object.values(GROUPS).find((name) => input.includes(name.toLowerCase())) ??
-    (/денежного рынка/u.test(input) && !/юан|cny|валют|доллар|евро/u.test(input) ? GROUPS.money_rub : undefined);
   if (
-    group &&
-    !/не\s+(?:показыв|сравн|ищи)|[a-z]{3,}/u.test(input.replace(group.toLowerCase(), '')) &&
-    (old?.compareCount ||
-      data.objective === 'list' ||
-      data.objective === 'compare' ||
-      data.objective === 'overlap' ||
-      /покаж|сравн|сопостав|пересеч|найди/u.test(input)) &&
-    !/лучши|топ|дешев|доходност|рейтинг|комисси|расход|тикер|исключ|кроме/u.test(input)
+    typeof data.group === 'string' &&
+    isGroupKey(data.group) &&
+    (['list', 'compare', 'overlap', 'compare_examples'].includes(String(data.reply)) || old?.compareCount)
   ) {
-    const numbers = numericEvidence(input);
-    if ([...numbers].some((n) => n > 3))
+    const group = GROUPS[data.group];
+    const count = data.count ?? old?.compareCount ?? 3;
+    if (count !== 1 && count !== 2 && count !== 3)
       return respond('За один раз могу показать до трёх примеров. Сколько показать?');
-    const count = numbers.has(3)
-      ? 3
-      : numbers.has(2)
-        ? 2
-        : numbers.has(1)
-          ? 1
-          : (old?.compareCount ?? (data.count === 2 ? 2 : 3));
     const operation =
-      data.objective === 'overlap' || /пересеч|общих эмитент/u.test(input)
+      data.objective === 'overlap'
         ? 'overlap'
-        : old?.compareCount || data.objective === 'compare' || /сравн|сопостав/u.test(input)
+        : old?.compareCount || data.objective === 'compare' || data.reply === 'compare_examples'
           ? 'compare'
           : 'list';
     if (operation !== 'list' && count === 1)
@@ -156,17 +158,16 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       settings,
       work: { ...work, active: 'research' },
       objective: operation,
-      turn: { kind: 'examples', group, count, operation },
+      turn: { kind: 'examples', group, count, operation, ...researchFields(data) },
     };
   }
 
   if (
-    (data.reply === 'compare_examples' || (/сравн/u.test(input) && /топ|(?:два|три|[23]) фонда[.!?]?$/u.test(input))) &&
-    /фонд|пример|топ/u.test(input) &&
+    (data.reply === 'compare_examples' ||
+      (data.reply === 'compare' && data.count && !data.reference && !data.first_query)) &&
     !c.suggestionFunds.length
   ) {
-    const numbers = numericEvidence(input);
-    const count = numbers.has(3) || (!numbers.size && data.count === 3) ? 3 : 2;
+    const count = data.count === 3 ? 3 : 2;
     return {
       intent: 'compare',
       preferences: c.preferences,
@@ -184,32 +185,13 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     };
   }
 
-  // Личный запрос с явной целью и суммой может заканчиваться вопросом
-  // о примерах. Не теряем условия из-за выбранного моделью списка.
   if (
-    data.objective === 'list' &&
-    explicitGoal(input) &&
-    (/у меня|мои деньги/u.test(input) || data.amount != null) &&
-    !/сравн|[a-z]{3,}/u.test(input)
-  ) {
-    return {
-      ...resolveMeaning({ ...data, intent: 'selection', reply: 'message' }, c),
-      settings,
-      work: { ...work, active: 'selection' },
-    };
-  }
-  // Явный запрос данных не должен начать или продолжить анкету.
-  if (
-    data.objective &&
-    data.intent !== 'summary' &&
-    data.intent !== 'period' &&
-    data.intent !== 'calculation' &&
-    data.intent !== 'confirm' &&
-    !['quantity', 'unit', 'accept', 'decline'].includes(String(data.reply)) &&
-    (data.intent === 'tools' ||
-      data.intent === 'clarify' ||
-      data.intent === 'chat' ||
-      (data.intent === 'selection' && /[?]|фонд|сравн|покаж/u.test(input)))
+    data.intent === 'tools' ||
+    (data.objective &&
+      data.intent !== 'selection' &&
+      data.intent !== 'period' &&
+      data.intent !== 'calculation' &&
+      data.intent !== 'confirm')
   ) {
     return {
       intent: 'tools',
@@ -217,7 +199,14 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       preferences: c.preferences,
       settings,
       work: { ...work, active: 'research' },
-      turn: { kind: 'route' },
+      turn: {
+        kind: 'route',
+        ...researchFields(data, old?.frame),
+        mode: String(data.reply),
+        count: typeof data.count === 'number' ? data.count : undefined,
+        query: typeof data.first_query === 'string' ? data.first_query : undefined,
+        page: data.reference === 'page',
+      },
     };
   }
   const plan = resolveMeaning(data, c);
@@ -252,18 +241,5 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
   }
   if (plan.intent === 'retry' && plan.turn.kind === 'chat') work.paused = true;
   if (plan.turn.kind === 'route' || plan.intent === 'compare') work.active = 'research';
-  if (plan.intent === 'summary' && work.savings && plan.turn.kind === 'chat') {
-    const { target, monthly, initial, months } = work.savings;
-    plan.turn.answer = [
-      profileSummary(c.preferences),
-      'План накоплений',
-      initial != null && 'Старт ' + initial + ' ₽',
-      target && 'Цель ' + target + ' ₽',
-      monthly != null && 'Взнос ' + monthly + ' ₽ в месяц',
-      months && 'Срок ' + months + ' мес.',
-    ]
-      .filter(Boolean)
-      .join('\n');
-  }
   return { ...plan, settings, work };
 }

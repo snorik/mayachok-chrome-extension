@@ -59,11 +59,7 @@ export function finalize(c: QuestionContext, result: Result, decision?: TaskDeci
 }
 
 // Проверяем результат по типу операции и источникам, до генерации вступления.
-export function checkOutcome(
-  c: QuestionContext,
-  decision: TaskDecision,
-  result: Result,
-): 'repair' | 'render' | undefined {
+export function checkOutcome(decision: TaskDecision, result: Result): 'repair' | 'render' | undefined {
   const { reply, dialogue } = result;
   if (!reply.content.trim()) return 'repair';
   if (decision.turn.kind === 'examples' || decision.intent === 'task') return;
@@ -97,8 +93,7 @@ export function checkOutcome(
     !reply.explainedTopic &&
     dialogue.awaiting &&
     dialogue.awaiting !== 'group' &&
-    /сравн|сопостав|покаж|найди/iu.test(c.question) &&
-    !/подбер|для меня|подойд/iu.test(c.question) &&
+    (objective === 'compare' || objective === 'list' || objective === 'overlap') &&
     reply.asked === reply.content
   )
     return 'repair';

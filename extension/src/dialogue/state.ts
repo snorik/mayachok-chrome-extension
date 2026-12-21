@@ -1,4 +1,4 @@
-import { topicsOf, restoreFrame, type AnswerFrame } from './subject';
+import { restoreFrame, type AnswerFrame } from './subject';
 import { restoreWorkspace, type Settings, type Work } from './workspace';
 import {
   isField,
@@ -228,19 +228,26 @@ export function finishDialogue(
 ): Dialogue {
   const { turn, field, awaiting, selection, displayed, requestedCount, profile } = step;
   const result = { ...next, awaiting: field };
+  if (turn.kind === 'chat' && turn.clarifyComparison) result.frame = previous.frame;
   if (step.detailsQuestion) {
     result.detailsQuestion = step.detailsQuestion;
     result.frame =
       turn.kind === 'fundChoice' && turn.frame
         ? turn.frame
-        : { operation: 'details', topics: topicsOf(step.detailsQuestion) };
+        : { operation: 'details', topics: turn.kind === 'route' ? (turn.topics ?? []) : [] };
   }
   const action = next.last?.type;
   if (displayed && (action === 'details' || action === 'compare' || action === 'overlap')) {
     result.frame =
       turn.kind === 'inspect' || (turn.kind === 'fundChoice' && turn.frame)
         ? turn.frame
-        : { operation: action, topics: topicsOf(turn.kind === 'fundChoice' ? turn.question : (step.question ?? '')) };
+        : {
+            operation: action,
+            topics: turn.kind === 'route' || turn.kind === 'examples' ? (turn.topics ?? []) : [],
+            ...((turn.kind === 'route' || turn.kind === 'examples') && turn.direction
+              ? { direction: turn.direction }
+              : {}),
+          };
   }
   const work = step.work ?? previous.work;
   const settings = step.settings ?? previous.settings;

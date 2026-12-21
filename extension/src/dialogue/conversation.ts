@@ -1,23 +1,8 @@
 import type { Preferences } from './preferences';
 import type { Fund, FundReference } from '../domain/fund';
 import type { ChatMessage } from '../application/context';
-import { numericEvidence, type Field, legacyField, nextField, questions, accessAnswers } from './preferences.ts';
+import { numericEvidence, type Field, questions } from './preferences.ts';
 
-// Простой вопрос с одной суммой можно обработать без угадывания остальных условий.
-export function simpleInvestmentAmount(question: string) {
-  if (
-    typeof question !== 'string' ||
-    !/^\s*(?:у\s+меня\s+(?:есть\s+)?)?\d(?:[\d\s\u00a0]*\d)?(?:[.,]\d+)?\s*(?:к|тыс(?:яч[а-яё]*)?\.?|млн\.?)?\s*(?:руб(?:лей|ля|ль)?\.?|₽)\s*[,;:.—-]?\s*(?:куда\s+(?:мне\s+)?(?:вложить|инвестировать)|что\s+(?:с\s+ними\s+)?делать)\s*[?!.,]*\s*$/iu.test(
-      question,
-    )
-  )
-    return null;
-  const amounts = [...numericEvidence(question, 'money')];
-  return amounts.length === 1 && amounts[0] > 0 && amounts[0] <= 1e15 ? amounts[0] : null;
-}
-
-// Распознаём независимые части запроса в любом порядке. Вне этого набора
-// намерений оставляем планирование модели, чтобы не потерять другие действия.
 export function similarComparison(question: string) {
   return (
     typeof question === 'string' &&
@@ -47,47 +32,6 @@ export function isCombinedFundResearch(question: string) {
 
 export function validPendingFundResearch(value: unknown) {
   return typeof value === 'string' && value.length <= 2000 && isCombinedFundResearch(value) ? value : null;
-}
-
-export function isAmbiguousFundOrdinal(question: string) {
-  return (
-    typeof question === 'string' &&
-    /(?<![а-яё])(?:перв(?:ый|ого|ому|ом)|втор(?:ой|ого|ому|ом)|трет(?:ий|ьего|ьему|ьем))\s+фонд[а-яё]*/iu.test(
-      question,
-    ) &&
-    !/(?<![A-Za-z0-9])[A-Z]{2,6}(?![A-Za-z0-9])/u.test(question)
-  );
-}
-
-// Контекст открытой карточки применяется только к коротким общим вопросам,
-// в которых нет названия другого фонда или нескольких действий.
-const cardTopics = new Set([
-  'состав',
-  'расходы',
-  'комиссии',
-  'риск',
-  'риски',
-  'рейтинг',
-  'выплаты',
-  'доходность',
-  'звезды',
-]);
-export function asksCardTopic(question: string) {
-  const subject = question
-    .trim()
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .replace(/[.!?]+$/u, '')
-    .replace(/^(?:покажи(?:те)?|объясни(?:те)?|поясни(?:те)?|почему нет)\s+/u, '')
-    .replace(/\s+(?:этого )?фонда$/u, '');
-  return cardTopics.has(subject) || subject === 'звезд';
-}
-
-export function isFundPageTopicQuestion(question: string) {
-  if (typeof question !== 'string') return false;
-  return /^\s*(?:какие\s+расходы\s+(?:я\s+)?понесу|(?:а\s+)?если\s+(?:я\s+)?выйду\s+через\s+(?:\d+|один|одного|два|двух|две|три|тр[её]х|четыре|четыр[её]х|пять|шесть|десять|двенадцать)\s+(?:месяц(?:а|ев)?|мес\.?|год(?:а)?|лет)|(?:я\s+)?хочу\s+получать\s+выплаты\s+от\s+(?:этого\s+)?фонда)\s*[?!.,]*\s*$/iu.test(
-    question,
-  );
 }
 
 type ConversationState = { messages: ChatMessage[]; [key: string]: unknown };
@@ -206,93 +150,11 @@ function isClarifyingQuestion(candidate: unknown): candidate is string {
   );
 }
 
-export function checkedQuestion(candidate: unknown, pending: string) {
-  if (!pending?.includes('?') || !isClarifyingQuestion(candidate)) return pending;
-  const topics = [
-    /цель|важнее|сохран|растить/iu,
-    /снижен|потер|убыт|просад/iu,
-    /валют|рубл|юан/iu,
-    /доступ|отложить|момент/iu,
-    /месяц|срок|когда|понадоб|лет/iu,
-    /сумм|сколько денег/iu,
-    /выплат|рост стоимости/iu,
-    /назван|тикер|какой фонд/iu,
-  ];
-  const topic = topics.find((re) => re.test(pending));
-  if (!topic?.test(candidate)) return pending;
-  return candidate + pending.slice(pending.indexOf('?') + 1);
-}
-
-export function followupSize(action: string, question: string, count: number) {
-  if (action === 'details' && count === 1 && /состав|внутри|расход|услови|разбер|подроб|риск/iu.test(question))
-    return 1;
-  if (action === 'overlap' && [2, 3].includes(count) && /пересеч|общих эмитент|совпад/iu.test(question)) return count;
-  if (!/сравн|отлич|сопостав|разниц/iu.test(question) || /не\s+сравн/iu.test(question)) return 0;
-  if (action === 'first_two' && count >= 2 && /перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return 2;
-  if (action === 'compare' && [2, 3].includes(count) && !/перв[а-яё]*\s+(?:два|двух|2)/iu.test(question)) return count;
-  return 0;
-}
-
-// Разворачиваем только ответ на последний ещё актуальный вопрос.
-// В истории остаётся исходная реплика, в проверку попадает полный вариант ответа.
-const goalAnswers = new Map([
-  ['сохранить', 'сохранить деньги'],
-  ['сбережение', 'сохранить деньги'],
-  ['выплаты', 'получать выплаты'],
-  ['рост', 'растить капитал'],
-  ['растить', 'растить капитал'],
-]);
-
-export function contextualReply(
-  input: string,
-  last: ChatMessage | null | undefined,
-  preferences: Preferences,
-  field = last?.role === 'assistant' ? legacyField(last.asked) : null,
-  selecting = false,
-) {
-  const key = input
-    .trim()
-    .toLowerCase()
-    .replace(/[.!]+$/u, '')
-    .trim();
-  if (selecting && goalAnswers.has(key)) return goalAnswers.get(key)!;
-  if (!field || field !== nextField(preferences)) return input;
-  if (field === 'liquidity') return accessAnswers.find((option) => option.replies.includes(key))?.full ?? input;
-  return field === 'goal' ? (goalAnswers.get(key) ?? input) : input;
-}
-
-export function wantsExample(
-  input: string,
-  last: ChatMessage | null | undefined,
-  preferences: Preferences,
-  field = legacyField(last?.asked),
-) {
-  return (
-    last?.role === 'assistant' &&
-    !!field &&
-    field === nextField(preferences) &&
-    /^(?:(?:пока )?не знаю[, ]+)?(?:покажи(?:те)?|давай(?:те)?|приведи(?:те)?) пример[.!?]*$/iu.test(input)
-  );
-}
-
-export function previousListIds(input: string, messages: ChatMessage[], rejected: Set<number>) {
-  if (
-    !/^(?:вернись к списку|верн[её]мся к списку|(?:покажи|верни) (?:прежний |предыдущий )?список)[.!?]*$/iu.test(input)
-  )
-    return null;
-  const list = messages.findLast((m) => m.role === 'assistant' && (m.funds?.length ?? 0) > 1);
-  return (list?.funds ?? []).map((f) => f.id).filter((id) => !rejected.has(id));
-}
-
-export function moneyMarketExample(input: string, last: ChatMessage | null | undefined) {
-  const reply = input
-    .toLowerCase()
-    .replace(/[.!?]+$/u, '')
-    .trim();
-  return (
-    reply === 'покажи фонды денежного рынка' ||
-    (last?.role === 'assistant' && last.offerExamples === true && ['да', 'покажи', 'давай'].includes(reply))
-  );
+export function followupSize(action: string, objective: string | undefined, count: number, requested?: number) {
+  if (action === 'first_two' && objective === 'compare' && count >= 2 && (!requested || requested === 2)) return 2;
+  if (action !== objective || (requested && requested !== count)) return 0;
+  if (action === 'details' && count === 1) return 1;
+  return (action === 'compare' || action === 'overlap') && [2, 3].includes(count) ? count : 0;
 }
 
 export function conversationPrompt(turns: unknown, question: string) {
@@ -316,25 +178,9 @@ export function conversationPrompt(turns: unknown, question: string) {
   ];
 }
 
-const uncertain =
-  /^(?:я )?(?:пока )?(?:не знаю|не уверен[а]?|затрудняюсь ответить|не понимаю|как понять|не могу определиться)$/u;
-export function dialogueHelp(input: string, field: Field | null, preferences: Preferences, previousInput = '') {
-  const key = input
-    .trim()
-    .toLowerCase()
-    .replace(/[.!?]+$/u, '')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  const pending = field ? questions[field] : null;
-  if (
-    /^(?:что (?:ты|вы) уме(?:ешь|ете)|как (?:мне )?(?:работать с|пользоваться) (?:этим инструментом|маячком|тобой|вами)|как (?:этим|здесь) пользоваться)$/u.test(
-      key,
-    )
-  ) {
-    return capabilities(pending);
-  }
-  if (field !== 'risk' || !uncertain.test(key)) return null;
-  if (uncertain.test(previousInput.trim().replace(/[.!?]+$/u, ''))) {
+export function riskHelp(preferences: Preferences, repeat: boolean) {
+  const pending = questions.risk;
+  if (repeat) {
     return {
       pending,
       answer:
