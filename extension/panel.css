@@ -46,7 +46,8 @@ progress { width: 100%; margin-top: 16px; height: 10px }
 #intro { overflow: auto; margin: auto auto 0; padding: 20px; max-width: 360px; text-align: center }
 #intro p { text-wrap: pretty; margin-bottom: 0 }
 #chat:has(#intro:not([hidden])) #messages { flex: 0 1 auto; margin-bottom: auto; padding: 0; visibility: hidden }
-#messages { padding: 0 16px; outline-offset: -3px }
+/* Абсолютно позиционированные подписи сообщений должны прокручиваться вместе с перепиской. */
+#messages { position: relative; padding: 0 16px; outline-offset: -3px }
 .message { margin: 18px 0; white-space: pre-wrap; overflow-wrap: anywhere }
 .message strong { display: block; font-size: 13px; color: var(--accent); margin-bottom: 5px }
 .message[data-role=user] {
