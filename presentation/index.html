@@ -6,21 +6,20 @@
     <title>Маячок · Выступление</title>
     <link rel="icon" href="../logo.png" />
     <link rel="stylesheet" href="style.css" />
-    <script defer src="story.js"></script>
     <script defer src="deck.js"></script>
   </head>
   <body class="show">
     <div id="stage">
       <header>
         <a class="brand" href="../index.html"><img src="../logo.png" alt="" />Маячок</a>
-        <span id="chapter"></span><a href="../architecture/index.html">Разбор ↗</a>
+        <a href="../architecture/index.html">Разбор ↗</a>
       </header>
       <main aria-live="polite"></main>
       <footer>
-        <button id="back" aria-label="Назад">←</button><span id="counter"></span>
+        <button id="back" aria-label="Назад">←</button>
         <nav aria-label="Слайды"></nav>
         <button id="notes" title="Заметки и таймер (N)">Заметки</button>
-        <button id="full" aria-label="На весь экран" title="На весь экран (F)">⛶</button>
+        <button id="full" aria-label="На весь экран" title="На весь экран (F)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
         <button id="next" aria-label="Далее">→</button>
       </footer>
     </div>
