@@ -2,7 +2,7 @@ import type { CompletionRequest, Engine } from '../../src/llm/types';
 import { unusedEngine } from './unused-engine';
 import { assert } from 'vitest';
 import { test, expect } from 'vitest';
-import { generatePanelCall as generate, serializeCall, isCasualQuestion } from '../../src/llm/panel-adapter.ts';
+import { generatePanelCall as generate, serializeCall } from '../../src/llm/panel-adapter.ts';
 import { parseToolCall, parseToolCalls, tool as update } from '../../src/dialogue/intent.ts';
 
 async function generatePanelCall(...args: Parameters<typeof generate>) {
@@ -78,10 +78,6 @@ test('обычная реплика без инструмента может п�
   expect(result[0].conversational).toBe(true);
   expect(result[0].generated_text[0].content).toBe('Я здесь и с радостью поболтаю.');
   expect(request?.extra_body?.enable_thinking).toBe(false);
-  expect(isCasualQuestion('Куда вложить 50 тысяч?')).toBe(false);
-  expect(isCasualQuestion('Какой фонд выбрать?')).toBe(false);
-  expect(isCasualQuestion('Как относишься к депозитам?')).toBe(false);
-  expect(isCasualQuestion('Какой потенциал роста?')).toBe(false);
   await expect(
     generatePanelCall(
       engine,

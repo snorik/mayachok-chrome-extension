@@ -12,7 +12,10 @@ export class Agent {
   readonly evidence = new Evidence();
   private remaining = 32;
   private readonly seen = new Set<string>();
-  constructor(private readonly ensure: () => Promise<void>) {}
+  constructor(
+    private readonly ensure: () => Promise<void>,
+    private readonly observe?: (scope: string, action: unknown) => void,
+  ) {}
   async run<A, T>(scope: string, program: Program<A, T>): Promise<T> {
     for (let i = 0; ; i++) {
       await this.ensure();
@@ -23,6 +26,7 @@ export class Agent {
         throw Error('Уточните запрос: не удалось продвинуться к результату. Какое действие выполнить первым?');
       this.seen.add(key);
       this.remaining--;
+      this.observe?.(scope, step.run);
       await program.execute(step.run);
     }
   }

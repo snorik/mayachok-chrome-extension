@@ -1,3 +1,4 @@
+import { chooseToolNames } from '../../../experiments/webllm-mv3/tool-router';
 // @vitest-environment happy-dom
 import { expect, test, vi } from 'vitest';
 import { generatePanelCall } from '../../src/llm/panel-adapter';
@@ -28,7 +29,7 @@ function session() {
   }));
   const responses: unknown[] = [];
   const generator = vi.fn((prompt, options) =>
-    generatePanelCall({ chat: { completions: { create } } }, prompt, options),
+    generatePanelCall({ chat: { completions: { create } } }, prompt, options, { choose: chooseToolNames }),
   );
   async function ask(question: string, ...results: unknown[]) {
     responses.push(...results);

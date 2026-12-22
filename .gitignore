@@ -68,6 +68,7 @@
 !/experiments/webllm-mv3/tool-adapter.mjs
 !/experiments/webllm-mv3/tool-adapter.test.mjs
 !/experiments/webllm-mv3/tool-router.mjs
+!/experiments/webllm-mv3/tool-router.ts
 !/experiments/webllm-mv3/tool-router.test.mjs
 !/experiments/webllm-mv3/orchestration.mjs
 !/experiments/webllm-mv3/orchestration.test.mjs

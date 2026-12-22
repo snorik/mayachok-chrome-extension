@@ -83,9 +83,11 @@ test('После выбора заново читаем состав, упрощ
     (await ask('А у предыдущего выплаты?', { reply: 'details', reference: 'previous_focus', metric: 'payout' }))
       .dialogue.focus?.id,
   ).toBe(2);
-  expect(generator.mock.calls.map(([, options]) => options.tools[0].function.name)).toEqual(
-    Array(4).fill('interpret_turn'),
-  );
+  expect(
+    generator.mock.calls
+      .map(([, options]) => options.tools[0].function.name)
+      .filter((name) => name !== 'compose_reply'),
+  ).toEqual(Array(4).fill('interpret_turn'));
 });
 test('Список без фокуса требует уточнения, выбор сохраняет тему', async () => {
   const { ask } = session();
@@ -274,16 +276,18 @@ test('Сводка показывает исправленное значени�
   expect(r.dialogue.awaiting).toBe('liquidity');
   expect(r.preferences.risk_loss_currency).toBeUndefined();
 });
-test('Короткий вопрос о третьем фонде требует только интерпретации', async () => {
+test('Короткий вопрос о третьем фонде не требует нового выбора инструмента', async () => {
   const { ask, generator } = session();
   await ask('Покажи три фонда денежного рынка', { ...list, count: 3 });
   generator.mockClear();
   expect(
     (await ask('Риски третьего?', { reply: 'details', reference: 'list', position: 3, metric: 'risk' })).reply.content,
   ).toContain('В Баланс');
-  expect(generator.mock.calls.map(([, options]) => options.tools[0].function.name)).toEqual(
-    Array(1).fill('interpret_turn'),
-  );
+  expect(
+    generator.mock.calls
+      .map(([, options]) => options.tools[0].function.name)
+      .filter((name) => name !== 'compose_reply'),
+  ).toEqual(Array(1).fill('interpret_turn'));
 });
 test('Отрицание и вопрос о ставке не заменяют сумму допустимой потери', async () => {
   const { ask, generator } = await selection();
@@ -362,9 +366,11 @@ test('Сохраняем пару и критерий после опечатк�
     expect(r.dialogue.frame).toEqual({ operation: 'compare', topics: ['costs'] });
     expect(r.dialogue.last?.ids).toEqual(q.startsWith('"') ? [2, 1] : [1, 2]);
   }
-  expect(generator.mock.calls.map(([, options]) => options.tools[0].function.name)).toEqual(
-    Array(3).fill('interpret_turn'),
-  );
+  expect(
+    generator.mock.calls
+      .map(([, options]) => options.tools[0].function.name)
+      .filter((name) => name !== 'compose_reply'),
+  ).toEqual(Array(3).fill('interpret_turn'));
 });
 
 test('После общего сравнения уточняем показатель и сохраняем пару', async () => {
@@ -391,9 +397,11 @@ test('После общего сравнения уточняем показат
   });
   expect(r.dialogue.last?.ids).toEqual([2, 1]);
   expect(r.dialogue.frame?.topics).toEqual(['costs']);
-  expect(generator.mock.calls.map(([, options]) => options.tools[0].function.name)).toEqual(
-    Array(4).fill('interpret_turn'),
-  );
+  expect(
+    generator.mock.calls
+      .map(([, options]) => options.tools[0].function.name)
+      .filter((name) => name !== 'compose_reply'),
+  ).toEqual(Array(4).fill('interpret_turn'));
 });
 
 test('Одинаковые слова не переопределяют выбранную моделью задачу', async () => {
@@ -481,19 +489,24 @@ test('Семь реплик с восстановлением состояния
   const { ask, generator } = session();
   const { continuity } = await import('./scenarios');
   const [first, budget, term, show, fees, definition, simple] = continuity[0].questions;
-  await ask(first, { route: 'start' });
-  expect((await ask(budget, { route: 'budget' })).preferences).toEqual({ amount: 300000, currency: 'RUB' });
-  const profile = await ask(term, { route: 'cautious' });
+  await ask(first, { intent: 'selection' });
+  expect((await ask(budget, { intent: 'selection', amount: 300000 })).preferences).toEqual({
+    amount: 300000,
+    currency: 'RUB',
+  });
+  const profile = await ask(term, { intent: 'selection', risk: 'low', horizon_months: 24 });
   expect(profile.preferences).toMatchObject({ horizon_months: 24, risk_preference: 'low' });
   expect(profile.preferences.risk).toBeUndefined();
-  expect((await ask(show, { route: 'examples' })).reply.content).not.toEqual(profile.reply.content);
-  expect((await ask(fees, { route: 'compare_list' })).reply.content).toContain('Какие фонды');
+  expect((await ask(show, { intent: 'selection', reply: 'examples', count: 3 })).reply.content).not.toEqual(
+    profile.reply.content,
+  );
+  expect((await ask(fees, { reply: 'compare', reference: 'list' })).reply.content).toContain('Какие фонды');
   generator
-    .mockResolvedValueOnce(output({ route: 'definition' }))
+    .mockResolvedValueOnce(output({ action: 'lesson.explain' }))
     .mockResolvedValueOnce(output({ topic: 'money_market' }));
   const lesson = await ask(definition);
   expect(lesson.reply.explainedTopic).toBe('money_market');
-  expect((await ask(simple, { route: 'simpler' })).reply.content).not.toBe(lesson.reply.content);
+  expect((await ask(simple, { intent: 'lesson', reply: 'simplify' })).reply.content).not.toBe(lesson.reply.content);
   expect(catalog).not.toHaveBeenCalled();
   expect(details).not.toHaveBeenCalled();
 });
@@ -523,9 +536,11 @@ test('Модель подтверждает смысл процента до з�
   const { ask, generator } = await selection();
   await ask('5');
   await ask('второе', { intent: 'selection', reply: 'unit', unit: 'money' });
-  generator.mockResolvedValueOnce(output({ route: 'other' })).mockResolvedValueOnce(output({ meaning: 'other' }));
+  generator.mockResolvedValueOnce(output({ action: 'clarify.message' }));
   expect((await ask('А ставка 7%?')).preferences.risk_loss_amount).toBe(5);
-  generator.mockResolvedValueOnce(output({ route: 'other' })).mockResolvedValueOnce(output({ meaning: 'loss' }));
+  generator
+    .mockResolvedValueOnce(output({ action: 'selection.quantity' }))
+    .mockResolvedValueOnce(output({ value: 7, unit: 'percent' }));
   const answer = await ask('Поправлюсь, я про 7%');
   expect(answer.preferences.risk_loss_percent).toBe(7);
   expect(answer.preferences.risk_loss_amount).toBeUndefined();

@@ -188,7 +188,7 @@ test('Ошибка второго вызова отклоняет весь пл�
     serializeCall('get_fund_details', { query: 'BBBB' }) +
     serializeCall('compare_named_funds', { first_query: 'BBBB', second_query: 'CCCC' });
   c.generator.mockResolvedValueOnce([{ generated_text: [{ content }] }]);
-  await expect(c.ask('Разбери BBBB и сравни с AAAA')).rejects.toThrow();
+  expect(await c.ask('Разбери BBBB и сравни с AAAA')).toContain('?');
   expect(catalog).not.toHaveBeenCalled();
   expect(details).not.toHaveBeenCalled();
 });

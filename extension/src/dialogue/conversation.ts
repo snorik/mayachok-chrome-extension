@@ -3,16 +3,6 @@ import type { Fund, FundReference } from '../domain/fund';
 import type { ChatMessage } from '../application/context';
 import { numericEvidence, type Field, questions } from './preferences.ts';
 
-export function similarComparison(question: string) {
-  return (
-    typeof question === 'string' &&
-    /похож|аналог|сходн/iu.test(question) &&
-    /сравн|сопостав|отлич|разниц/iu.test(question) &&
-    /перв[а-яё]*\s+(?:два|двух|2)|(?:два|двух|2)\s+перв/iu.test(question) &&
-    !/[a-z]|[013-9]|не\s+срав|выплат|истори|посчита|рассчита|пересеч/iu.test(question)
-  );
-}
-
 export function isCombinedFundResearch(question: string) {
   if (
     typeof question !== 'string' ||

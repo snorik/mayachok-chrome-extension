@@ -15,6 +15,8 @@ export type Turn =
   | {
       kind: 'route';
       mode?: string;
+      tool?: string;
+      nextTool?: string;
       count?: number;
       query?: string;
       page?: boolean;

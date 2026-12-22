@@ -12,8 +12,26 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
       work: { ...work, active: 'savings' as const, savings: {} },
     };
   const p: Savings = start && !continuing ? {} : { ...work.savings };
-  const result = (answer: string) => ({ answer, work: { ...work, active: 'savings' as const, savings: p } });
-  if (raw.reply === 'resume_savings') return result(describeSavings(p, settings.detail === 'full'));
+  const saved = start && !continuing ? { ...work, reserve: undefined, savingsSources: undefined } : { ...work };
+  const fail = (answer: string) => ({ answer, work });
+  const result = (answer: string) => ({
+    answer:
+      saved.reserve && !saved.reserve.amount
+        ? 'Нужно ли оставить часть денег в доступе? Если да, укажите размер резерва в рублях.'
+        : answer,
+    work: { ...saved, active: 'savings' as const, savings: p },
+  });
+  if (raw.reply === 'resume_savings') {
+    const reserve = saved.reserve?.amount;
+    return result(
+      reserve && p.initial != null
+        ? 'Исключаю резерв ' +
+            reserve +
+            ' ₽ из стартовой суммы. ' +
+            describeSavings({ ...p, initial: p.initial - reserve }, settings.detail === 'full')
+        : describeSavings(p, settings.detail === 'full'),
+    );
+  }
   if (/(?:^|\s)[−-]\s*\d/u.test(input)) return result('Для накоплений укажите неотрицательные суммы.');
   if (currencyEvidence(input).some((x) => x !== 'RUB') || /валют|тенге|фунт|лир/u.test(input))
     return result('Этот расчёт доступен в рублях. Укажите все суммы в рублях без пересчёта валют.');
@@ -24,6 +42,21 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
   if (periods.length > 1) return result('Какой один срок взять для расчёта?');
   if (/\d+\s*[-–—]\s*\d+/u.test(input)) return result('Укажите одно значение для расчёта вместо диапазона.');
   const amounts = [...numericEvidence(normalized, 'money')];
+  const quote = typeof raw.reserve_quote === 'string' ? raw.reserve_quote.trim().toLowerCase() : '';
+  if (quote && quote.length <= 360 && input.includes(quote)) {
+    const value = raw.reserve;
+    if (value === undefined) saved.reserve = { source: quote };
+    else if (
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value > 0 &&
+      numericEvidence(quote, 'money').has(value) &&
+      amounts.includes(value)
+    ) {
+      saved.reserve = { source: quote, amount: value };
+      amounts.splice(amounts.indexOf(value), 1);
+    } else return fail('Уточните сумму резерва.');
+  }
   const patch: Savings = {};
   if (periods.length) patch.months = periods[0];
   // Назначение каждой суммы приходит из interpret_turn. Принимаем только
@@ -36,7 +69,7 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
   ] as const) {
     if (typeof value === 'number' && amounts.includes(value)) {
       if ([patch.initial, patch.monthly, patch.target].includes(value))
-        return result('Уточните отдельно стартовую сумму, цель и ежемесячный взнос.');
+        return fail('Уточните отдельно стартовую сумму, цель и ежемесячный взнос.');
       patch[field] = value;
     }
   }
@@ -51,7 +84,7 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
     raw.target == null
   )
     patch[next] = remaining[0];
-  else if (remaining.length) return result('Уточните отдельно стартовую сумму, цель и ежемесячный взнос.');
+  else if (remaining.length) return fail('Уточните отдельно стартовую сумму, цель и ежемесячный взнос.');
   if (continuing && /^\d[\d ]*$/u.test(input) && next && next !== 'months')
     patch[next] = Number(input.replaceAll(' ', ''));
   if (next === 'months' && /^\d+$/.test(input))
@@ -59,8 +92,18 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
   if (raw.amount === 0 && /с нуля/u.test(input)) patch.initial = 0;
   if (raw.monthly === 0 && /без (?:пополнений|взносов)/u.test(input)) patch.monthly = 0;
   if (Object.keys(readSavings(patch)).length !== Object.keys(patch).length)
-    return result('Проверьте суммы и срок. Нужен положительный срок до 1 200 целых месяцев и положительная цель.');
+    return fail('Проверьте суммы и срок. Нужен положительный срок до 1 200 целых месяцев и положительная цель.');
+  if (saved.reserve?.amount) {
+    const initial = patch.initial ?? p.initial;
+    if (initial == null || initial < saved.reserve.amount) return fail('Уточните общую сумму и размер резерва.');
+  }
+  saved.savingsSources = {
+    ...saved.savingsSources,
+    ...Object.fromEntries(Object.keys(patch).map((k) => [k, input.slice(0, 360)])),
+  };
   Object.assign(p, patch);
+  const available =
+    saved.reserve?.amount && p.initial != null ? { ...p, initial: p.initial - saved.reserve.amount } : p;
   const summary = [
     p.initial != null && 'старт ' + p.initial.toLocaleString('ru-RU') + ' ₽',
     p.target && 'цель ' + p.target.toLocaleString('ru-RU') + ' ₽',
@@ -71,6 +114,7 @@ export function savingsTask(input: string, raw: Record<string, unknown>, work: W
     .join(', ');
   return result(
     (summary && savingsQuestion(p) ? 'Для расчёта беру ' + summary + '\n\n' : '') +
-      describeSavings(p, settings.detail === 'full'),
+      (saved.reserve?.amount ? 'Исключаю резерв ' + saved.reserve.amount + ' ₽ из стартовой суммы. ' : '') +
+      describeSavings(available, settings.detail === 'full'),
   );
 }

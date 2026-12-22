@@ -70,6 +70,8 @@ export interface QuestionContext {
   researchFollowup: boolean;
   pendingFundResearch: string | null;
   generator: ToolGenerator & ReviewGenerator;
+  onVerified?: (chunk: string) => void;
+  observe?: (scope: string, action: unknown) => void;
   setWork: (label: string) => void;
   requireSite: () => Promise<void>;
 }

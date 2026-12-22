@@ -11,6 +11,9 @@ export function finalize(c: QuestionContext, result: Result, decision?: TaskDeci
     const { frame, funds } = decision.turn;
     if (
       dialogue.last?.type !== frame.operation ||
+      dialogue.frame?.direction !== frame.direction ||
+      dialogue.frame?.topics.join() !== frame.topics.join() ||
+      dialogue.last.ids.join() !== funds.map((f) => f.id).join() ||
       funds.length !== reply.funds.length ||
       funds.some((f, i) => f.id !== reply.funds[i].id || !reply.links.includes(f.url))
     )

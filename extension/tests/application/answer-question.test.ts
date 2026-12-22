@@ -1,3 +1,4 @@
+import { chooseToolNames } from '../../../experiments/webllm-mv3/tool-router';
 import { toolQuestion, output } from '../fixtures/semantic';
 import { expect, test, vi } from 'vitest';
 import { answerQuestion } from '../../src/application/answer-question';
@@ -210,7 +211,7 @@ async function dialogueWithModel(responses: unknown[]) {
     },
   };
   context.generator.mockImplementation((prompt, options) =>
-    generatePanelCall(engine, prompt, options, { progress: (stage) => stages.push(stage) }),
+    generatePanelCall(engine, prompt, options, { choose: chooseToolNames, progress: (stage) => stages.push(stage) }),
   );
   async function ask(question: string) {
     messages.push({ role: 'user', content: question });
@@ -346,7 +347,7 @@ test('Весь диалог с исправлениями, перезапуск�
   expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'interpret_turn')).toHaveLength(
     13,
   );
-  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(3);
+  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(4);
 });
 
 test('Срок до цели и короткая цель после перефразирования', async () => {
@@ -407,16 +408,16 @@ test('Невозможный процент и повреждённый ключ
   expect(dialogue.unitValue).toBeUndefined();
 });
 
-test('Два этапа с реальным адаптером. Операцию называет модель, сумму рассчитывает приложение', async () => {
+test('Единый план с реальным адаптером. Операцию называет модель, сумму рассчитывает приложение', async () => {
   const { generatePanelCall } = await import('../../src/llm/panel-adapter');
   const context = greeting();
   const question = 'Давайте пока обойдёмся половиной прежней суммы';
-  const answers = [{ route: 'other' }, { intent: 'selection', reply: 'message', operation: 'half' }];
+  const answers = [{ action: 'selection.message' }, { operation: 'half' }];
   const create = vi.fn(async (_request: import('../../src/llm/types').CompletionRequest) => ({
     choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answers.shift()) } }],
   }));
   context.generator.mockImplementation((prompt, options) =>
-    generatePanelCall({ chat: { completions: { create } } }, prompt, options),
+    generatePanelCall({ chat: { completions: { create } } }, prompt, options, { choose: chooseToolNames }),
   );
   const preferences = { amount: 900000, currency: 'RUB', goal: 'growth' };
   const result = await answerQuestion({
@@ -426,8 +427,8 @@ test('Два этапа с реальным адаптером. Операцию
     messages: [{ role: 'user', content: question }],
   });
   expect(create).toHaveBeenCalledTimes(2);
-  expect(create.mock.calls[0][0].response_format?.schema).toContain('route');
-  expect(create.mock.calls[1][0].response_format?.schema).toContain('reply');
+  expect(create.mock.calls[0][0].response_format?.schema).toContain('action');
+  expect(create.mock.calls[1][0].response_format?.schema).toContain('operation');
   expect(result.preferences.amount).toBe(450000);
   expect(preferences.amount).toBe(900000);
   expect(result.reply.content).toContain('Через сколько месяцев или лет');
@@ -475,6 +476,7 @@ test('Несколько изменений без словаря формули
         liquidity: 'anytime',
       }),
     )
+    .mockResolvedValueOnce(output({ quote: 'деньги должны быть под рукой' }))
     .mockResolvedValueOnce(output({ text: 'Какую прибыль гарантировать?' }));
   const result = await answerQuestion({ ...c, question, messages: [{ role: 'user', content: question }] });
   expect(result.preferences).toEqual({ goal: 'growth', liquidity: 'anytime' });

@@ -15,48 +15,6 @@ export const replyFields = {
   unit: choice('years', 'months', 'percent', 'money'),
   scale: { type: 'integer' } as Schema,
 };
-export function replyInstructions(field: Field | null, proposal: boolean, partial: boolean) {
-  const rules = [
-    'Если человек не хочет отвечать или пока не определился, reply=defer. Для плана накоплений reply=savings. amount — старт, target — стоимость покупки, monthly — ежемесячный взнос. Не заполняй неизвестные поля.',
-    'reply описывает действие пользователя. Для обычных сообщений reply=message. Сравнить несколько примеров без названий → reply=compare_examples, count=2 или 3. С названиями → tools. Вернуться к подбору → reply=resume.',
-  ];
-  if (proposal)
-    rules.push(
-      'Согласие со всем предложением, включая разговорное «ага», → reply=accept. Отказ → reply=decline. Исправление не является согласием.',
-    );
-  if (partial)
-    return (
-      rules.join('\n') +
-      ' Выбор единицы → intent=selection, reply=unit. Не повторяй число. ' +
-      (field === 'risk'
-        ? 'Первое → unit=percent, второе → unit=money. «Проценты» → {"intent":"selection","reply":"unit","unit":"percent"}.'
-        : 'Первое → unit=months, второе → unit=years.') +
-      ' Несуществующий вариант → clarify/message.'
-    );
-  if (field === 'horizon')
-    rules.push(
-      'Нет планов тратить или даты → reply=open_horizon. Примерный срок «лет через семь» → reply=quantity, value=7, unit=years. Единицы срока years или months.',
-    );
-  if (field === 'amount' || field === 'risk')
-    rules.push(
-      'Ответ на текущий вопрос одним числом → reply=quantity, value до умножения, unit=money или percent. Для денег scale — множитель, currency только при явной валюте. Пара сотен тысяч рублей → value=2, scale=100000, unit=money, currency=RUB. 15 тр → value=15, scale=1000, unit=money, currency=RUB.',
-      field === 'risk'
-        ? 'Сейчас речь о допустимой потере, бюджет не меняется. «Немного, процентов семь» → reply=quantity, value=7, unit=percent.'
-        : 'Сейчас речь о бюджете.',
-    );
-  if (field === 'amount')
-    rules.push('«Две сотни тысяч» → {"intent":"selection","reply":"quantity","value":2,"unit":"money","scale":100000}');
-  if (field === 'risk')
-    rules.push(
-      '«Можем сравнить пару лучших фондов?» → {"intent":"tools","reply":"compare_examples","count":2}. «Примерно процентов семь» → {"intent":"selection","reply":"quantity","value":7,"unit":"percent"}',
-    );
-  if (field === 'horizon')
-    rules.push(
-      '«Не собираюсь расходовать» → {"intent":"selection","reply":"open_horizon"}. «Через лет шесть» → {"intent":"selection","reply":"quantity","value":6,"unit":"years"}',
-    );
-  return rules.join('\n');
-}
-
 // Модель определяет смысл ответа, движок выбирает поле и выполняет арифметику.
 // Число без единиц не разрешает модели выбрать единицу за пользователя.
 export function contextualQuantity(

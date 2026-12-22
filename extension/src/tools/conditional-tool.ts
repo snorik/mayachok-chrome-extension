@@ -77,8 +77,7 @@ export function calculateConditionalCall(params: Record<string, number>, questio
   return `Условный расчёт: ${fmt(result.initial)} ₽ при доходности ${fmt(result.ratePercent)}% за ${result.periodMonths} мес. — ${fmt(result.result)} ₽. ${currency} ${result.assumption} ${result.limitation} Округление — до копеек. Не является инвестиционной рекомендацией`;
 }
 
-// Только самостоятельный ответ на уточнение, без нового вопроса о фонде.
-export function isConditionalFollowup(text: string) {
+export function validAssumptionReply(text: string) {
   return (
     typeof text === 'string' &&
     /^(?:(?:да|нет)[,\s]+)?без\s+(?:пополнений(?:(?:\s+и\s+|,\s*)(?:без\s+)?(?:дополнительных\s+)?расходов)?|(?:дополнительных\s+)?расходов(?:(?:\s+и\s+|,\s*)(?:без\s+)?пополнений)?)[.!]*$/iu.test(

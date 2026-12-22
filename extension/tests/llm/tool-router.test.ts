@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { chooseToolNames, extractToolPlan, normalizeToolSchema } from '../../src/llm/tool-router.ts';
+import { chooseToolNames, extractToolPlan, normalizeToolSchema } from '../../../experiments/webllm-mv3/tool-router.ts';
 const tools = [
   {
     type: 'function',
@@ -57,7 +57,7 @@ test('Пустой префикс WebLLM допустим перед JSON, по�
 });
 
 test('Список групп доступен модели только при запросе, который принимает исполнитель', async () => {
-  const { relevantTools } = await import('../../src/llm/tool-router');
+  const { relevantTools } = await import('../../../experiments/webllm-mv3/tool-router');
   const { groupsTool } = await import('../../src/tools/groups-tool');
   const { getFundsTool } = await import('../../src/dialogue/intent');
   const catalog = [groupsTool, getFundsTool];

@@ -8,7 +8,7 @@ import { test, expect } from 'vitest';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 import { describeTool, UNKNOWN_TOOL_LABEL } from '../../src/panel/answer-status.ts';
 import { serializeCall } from '../../src/llm/panel-adapter.ts';
-import { chooseToolNames } from '../../src/llm/tool-router.ts';
+import { chooseToolNames } from '../../../experiments/webllm-mv3/tool-router.ts';
 import { regularBalance } from '../../src/domain/calculations.ts';
 import { allocation, cashFlow } from '../../src/tools/local-tools.ts';
 import { calculateExpensesCall } from '../../src/tools/expenses-tool.ts';
@@ -95,7 +95,7 @@ test('S28 период, усечение, отсутствие данных, с�
   ).toThrow();
 });
 
-import { relevantTools } from '../../src/llm/tool-router.ts';
+import { relevantTools } from '../../../experiments/webllm-mv3/tool-router.ts';
 import { alternativeQuery, similarFunds } from '../../src/domain/comparison.ts';
 import { resolveDetailsFund } from '../../src/tools/fund-details-tool.ts';
 import { explicitTerm } from '../../src/tools/education-tool.ts';

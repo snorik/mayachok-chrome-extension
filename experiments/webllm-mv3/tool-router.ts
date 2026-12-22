@@ -1,28 +1,16 @@
-import { complete } from './assistant.ts';
-import { isRecord, isStringArray } from '../validation';
-import type { Engine, Tool, Schema } from './types';
-import { requestsSequence } from '../tools/sequence-tool.ts';
-import { requestsGroups } from '../tools/groups-tool.ts';
-import { requestsCompany } from '../tools/company-tool.ts';
+import { complete } from '../../extension/src/llm/assistant.ts';
+import { isRecord, isStringArray } from '../../extension/src/validation';
+import type { Engine, Tool } from '../../extension/src/llm/types';
+import { requestsSequence } from '../../extension/src/tools/sequence-tool.ts';
+import { requestsGroups } from '../../extension/src/tools/groups-tool.ts';
+import { requestsCompany } from '../../extension/src/tools/company-tool.ts';
 
-import { requestsAllocation } from '../tools/local-tools.ts';
-import { requestStructuredCall } from './tool-adapter.ts';
+import { requestsAllocation } from '../../extension/src/tools/local-tools.ts';
+import { requestStructuredCall } from '../../extension/src/llm/tool-adapter.ts';
 
 const MAX_TOOLS = 20;
-export function normalizeToolSchema(schema: Schema | undefined): Schema {
-  if (!schema || typeof schema !== 'object') throw new Error('Неизвестная схема инструмента.');
-  const result = { ...schema };
-  if (Array.isArray(result.type)) result.type = result.type.find((type) => type !== 'null');
-  if (result.type === 'object') {
-    result.additionalProperties = false;
-    result.required ||= [];
-    result.properties = Object.fromEntries(
-      Object.entries(result.properties || {}).map(([key, value]) => [key, normalizeToolSchema(value)]),
-    );
-  } else if (result.type === 'array') result.items = normalizeToolSchema(result.items);
-  return result;
-}
-
+import {normalizeToolSchema} from '../../extension/src/llm/tool-schema';
+export {normalizeToolSchema};
 // Маршрутизатор не исполняет инструменты. Все аргументы и факты проверяет
 // вызывающая сторона, а неоднозначный или неполный план отклоняется.
 export async function chooseToolNames(engine: Engine, tools: Tool[], question: string) {

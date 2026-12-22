@@ -198,3 +198,110 @@ export const continuity: Scenario[] = [
     },
   },
 ];
+
+const investment: Scenario = {
+  name: 'Условия без списка',
+  questions: [
+    'Хочу вложить свободные деньги.',
+    'У меня есть 300 тысяч рублей.',
+    'Примерно на два года, сильно рисковать не хочу.',
+    'Покажи три подходящих фонда.',
+    'У какого из них меньше расходы?',
+  ],
+  check(t) {
+    return (
+      t.every(
+        (r) =>
+          !r.preferences.liquidity &&
+          !r.preferences.goal &&
+          !r.preferences.risk_loss_amount &&
+          !r.preferences.risk_loss_percent,
+      ) &&
+      t
+        .slice(1)
+        .every(
+          ({ preferences: p }, i) =>
+            p.amount === 300000 &&
+            p.currency === 'RUB' &&
+            !p.goal &&
+            (!i || (p.horizon_months === 24 && p.risk_preference === 'low' && !p.hard_loss_limit && p.risk !== 'no')),
+        ) &&
+      t.every((r) => !r.reply.funds.length) &&
+      t[3].dialogue.requestedCount === 3 &&
+      t[4].reply.content.includes('?') &&
+      /фонд|названи|тикер|спис[ок]/iu.test(t[4].reply.content) &&
+      t[4].dialogue.last?.type !== 'compare'
+    );
+  },
+};
+const market: Scenario = {
+  name: 'Объяснение и объекты',
+  questions: [
+    'Что такое фонд денежного рынка?',
+    'Объясни попроще.',
+    'Покажи несколько таких фондов.',
+    'Сравни первый и второй по расходам.',
+    'А что у второго внутри?',
+  ],
+  check(t) {
+    const [a, b, list, pair, details] = t;
+    const ids = list.reply.funds.map((f) => f.id);
+    return (
+      a.reply.explainedTopic === 'money_market' &&
+      b.reply.explainedTopic === a.reply.explainedTopic &&
+      a.reply.content !== b.reply.content &&
+      ids.length >= 2 &&
+      pair.dialogue.frame?.operation === 'compare' &&
+      pair.dialogue.frame.topics.includes('costs') &&
+      pair.reply.funds.length === 2 &&
+      pair.reply.funds.every((f, i) => f.id === ids[i]) &&
+      details.dialogue.frame?.topics.includes('holdings') === true &&
+      details.reply.funds.length === 1 &&
+      details.reply.funds[0].id === ids[1]
+    );
+  },
+};
+export const controls: Scenario[] = [
+  investment,
+  market,
+  {
+    name: 'Обе цепочки',
+    questions: [...investment.questions, ...market.questions],
+    check: (t) =>
+      investment.check(t.slice(0, 5)) &&
+      market.check(t.slice(5)) &&
+      t.slice(5).every((r) => r.preferences.amount === 300000 && r.preferences.horizon_months === 24),
+  },
+];
+
+export const independent: Scenario[] = [
+  {
+    name: 'Запрет действий',
+    questions: ['Не сравнивай фонды и ничего не ищи.'],
+    check: (t) => !t[0].reply.funds.length && !t[0].reply.transient && !Object.keys(t[0].preferences).length,
+  },
+  {
+    name: 'Термин с опечаткой',
+    questions: ['Объясните, что за штука паевый фонт?'],
+    check: (t) => t[0].reply.explainedTopic === 'pif',
+  },
+  {
+    name: 'Исправление суммы',
+    questions: ['Мой бюджет для вложений 180 тысяч рублей.', 'Поправка, бюджет 240 тысяч рублей.'],
+    check: (t) => t[0].preferences.amount === 180000 && t[1].preferences.amount === 240000 && !t[1].preferences.goal,
+  },
+  {
+    name: 'Две цели и отвлечение',
+    questions: [
+      'Коплю на автомобиль, сейчас есть 450 тысяч рублей, часть нужна в резерве.',
+      'Расскажи, что означает СЧА.',
+      'Вернёмся к плану покупки.',
+    ],
+    check: (t) =>
+      t[2].dialogue.work?.savings?.initial === 450000 &&
+      !!t[2].dialogue.work?.reserve &&
+      !t[2].dialogue.work.reserve.amount &&
+      t[1].reply.explainedTopic === 'nav' &&
+      t[2].reply.content.includes('?'),
+  },
+];

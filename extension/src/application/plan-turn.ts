@@ -84,8 +84,11 @@ export async function planTurn(
   ];
   let calls: (import('../dialogue/intent').ToolCall | null)[];
   setWork(describeTool('route'));
+  const selected = turn.kind === 'route' ? turn.tool : undefined;
+  const allowed = selected ? tools.filter((t) => t.function.name === selected) : tools;
+  if (!allowed.length) throw Error('Уточните действие.');
   const result = await generator(prompt, {
-    tools,
+    tools: allowed,
     max_new_tokens: 512,
     do_sample: false,
     tokenizer_encode_kwargs: { enable_thinking: false },
@@ -98,6 +101,8 @@ export async function planTurn(
   } catch {
     calls = [null];
   }
+  if (selected && (calls.length !== 1 || calls[0]?.name !== selected))
+    throw Error('Уточните запрос: действие не соответствует плану.');
   const selection = result[0]?.intent === 'selection' || calls.some((call) => call?.name === 'update_preferences');
   if (result[0]?.intent === 'selection') calls = [];
   const updates = calls.flatMap((call) =>

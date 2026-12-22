@@ -111,11 +111,7 @@ test('следующий инструмент ограничен запросо�
   expect(followupSize('details', 'details', 2)).toBe(0);
   expect(followupSize('overlap', 'overlap', 2)).toBe(2);
 });
-import { similarComparison } from '../../src/dialogue/conversation.ts';
 test('составные намерения не зависят от порядка слов', () => {
-  expect(similarComparison('Можешь сопоставить двух первых из похожих?')).toBe(true);
-  expect(similarComparison('Поищи аналоги, чем отличаются первые два?')).toBe(true);
-  expect(similarComparison('Сравни первые два квартала')).toBe(false);
   expect(
     isCombinedFundResearch('Сопоставь комиссии аналогов и рассчитай за предыдущий год результат для 80 тысяч'),
   ).toBe(true);

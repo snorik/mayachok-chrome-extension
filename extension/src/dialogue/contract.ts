@@ -1,3 +1,4 @@
+import { tools } from '../tools/registry';
 import { lessonTopics } from '../tools/education-tool';
 import { subjects } from './subject';
 import { GROUPS } from '../domain/groups';
@@ -14,6 +15,9 @@ const label = (...values: string[]): Schema => ({ type: 'string', enum: values }
 const number: Schema = { type: 'number' };
 const fields = {
   ...replyFields,
+  nextTool: label(...tools.map((t) => t.function.name)),
+  reserve: number,
+  reserve_quote: { type: 'string' },
   confirm_field: label('amount', 'horizon_months', 'currency'),
   reference: label('new', 'page', 'focus', 'previous_focus', 'list', 'previous_list', 'comparison', 'named'),
   metric: label(...subjects, 'inherit'),
@@ -59,9 +63,14 @@ function branch<T extends string>(intent: T[], replies: string[], keys: (keyof t
 }
 const branches = [
   branch(
+    ['invoke'],
+    tools.map((t) => t.function.name),
+    ['nextTool'],
+  ),
+  branch(
     ['savings'],
     ['savings', 'start_savings', 'resume_savings', 'forget_savings'],
-    ['amount', 'target', 'monthly', 'horizon_months', 'currency'],
+    ['amount', 'target', 'monthly', 'horizon_months', 'currency', 'reserve', 'reserve_quote'],
   ),
   branch(
     ['selection'],
@@ -147,7 +156,107 @@ const branches = [
   branch(['confirm'], ['accept', 'decline'], []),
   branch(['intro', 'summary', 'chat', 'clarify', 'calculation', 'period'], ['message'], []),
 ];
-export const turnSchema: Schema = { anyOf: branches.map((b) => b.schema) };
+const actions = branches.flatMap((b) =>
+  b.intent.flatMap((intent) => b.schema.properties!.reply.enum!.map((reply) => intent + '.' + reply)),
+);
+const labels: Record<string, string> = {
+  'selection.message': 'invest',
+  'selection.examples': 'personal_examples',
+  'tools.list': 'list_funds',
+  'tools.compare': 'compare',
+  'tools.details': 'details',
+  'tools.holdings': 'holdings',
+  'lesson.explain': 'explain',
+  'lesson.simplify': 'simplify',
+  'savings.savings': 'savings',
+  'tools.clarify_result': 'refine',
+  'clarify.message': 'clarify',
+  'summary.message': 'summary',
+};
+const families: Record<string, string[]> = {
+  invoke: actions.filter((a) => a.startsWith('invoke.')),
+  profile: actions.filter((a) => a.startsWith('selection.') && !labels[a]),
+  research: actions.filter(
+    (a) =>
+      a.startsWith('tools.') &&
+      !labels[a] &&
+      !['tools.message', 'tools.calculate', 'tools.explain', 'tools.simplify'].includes(a),
+  ),
+  other: actions.filter((a) => !labels[a] && !['tools', 'selection', 'invoke'].includes(a.split('.')[0])),
+};
+export function choicesFor(family: string) {
+  return Object.hasOwn(families, family) ? families[family] : undefined;
+}
+export const turnSchema: Schema = {
+  type: 'object',
+  properties: { action: label(...Object.values(labels), ...Object.keys(families)) },
+  required: ['action'],
+  additionalProperties: false,
+};
+export function actionArguments(action: string) {
+  action = Object.keys(labels).find((key) => labels[key] === action) ?? action;
+  if (!actions.includes(action)) return;
+  const [intent, reply] = action.split('.');
+  const branch = branches.find((b) => b.intent.some((key) => key === intent))!;
+  const properties = { ...branch.schema.properties };
+  delete properties.intent;
+  delete properties.reply;
+  const keys: Record<string, string[]> = {
+    'selection.message': [
+      'amount',
+      'currency',
+      'horizon_months',
+      'risk',
+      'goal',
+      'goal_quote',
+      'liquidity',
+      'operation',
+      'risk_loss_percent',
+      'risk_loss_amount',
+    ],
+    'selection.quantity': ['value', 'unit', 'scale', 'currency'],
+    'selection.unit': ['unit'],
+    'selection.accept': ['confirm_field'],
+    'selection.decline': ['confirm_field'],
+    'selection.examples': ['count'],
+    'selection.compare_examples': ['count', 'group'],
+    'tools.list': ['group', 'count'],
+    'tools.compare_examples': ['group', 'count'],
+    'tools.details': ['reference', 'position', 'metric', 'secondary_metric', 'first_query'],
+    'tools.holdings': ['reference', 'position', 'first_query'],
+    'tools.compare': [
+      'reference',
+      'position',
+      'second_position',
+      'metric',
+      'direction',
+      'group',
+      'count',
+      'first_query',
+      'second_query',
+    ],
+    'tools.overlap': ['reference', 'position', 'second_position', 'first_query', 'second_query', 'group', 'count'],
+    'tools.clarify_result': ['reference', 'metric', 'direction'],
+    'tools.alternative': ['first_query'],
+    'tools.replace': ['first_query', 'position'],
+    'lesson.explain': ['topic'],
+    'lesson.example': ['topic'],
+    'savings.savings': Object.keys(properties),
+    'savings.start_savings': Object.keys(properties),
+    'settings.settings': Object.keys(properties),
+  };
+  const selected = intent === 'invoke' ? ['nextTool'] : (keys[action] ?? []);
+  return {
+    intent,
+    reply,
+    schema: {
+      type: 'object',
+      required: [] as string[],
+      properties: Object.fromEntries(selected.map((k) => [k, properties[k]])),
+      additionalProperties: false,
+    },
+  };
+}
 export class InvalidInterpretation extends Error {}
 export type Objective = (typeof objectives)[number];
 export type Meaning = Record<string, unknown> & {

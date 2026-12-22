@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { calculateConditionalCall, isConditionalFollowup } from '../../src/tools/conditional-tool.ts';
+import { calculateConditionalCall, validAssumptionReply } from '../../src/tools/conditional-tool.ts';
 import { parseToolCall } from '../../src/dialogue/intent.ts';
 
 const question =
@@ -52,11 +52,11 @@ test('уточнение допущений отделяется от новой
     'Да, без пополнений, расходов.',
     'Без пополнений и дополнительных расходов',
   ]) {
-    assert.ok(isConditionalFollowup(reply));
+    assert.ok(validAssumptionReply(reply));
     assert.match(calculateConditionalCall(params, question.split(', без')[0] + '\n' + reply), /108\s?000/);
   }
   for (const reply of ['Какие расходы у LQDT?', 'Без расходов и пополнений, сравни фонды', 'С пополнениями']) {
-    assert.ok(!isConditionalFollowup(reply));
+    assert.ok(!validAssumptionReply(reply));
   }
 });
 

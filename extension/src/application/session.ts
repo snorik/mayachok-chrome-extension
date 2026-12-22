@@ -1,3 +1,4 @@
+import { compactHistory } from './history';
 import { readDialogue, isFundReference, type Dialogue } from '../dialogue/state';
 import { validPendingFundResearch } from '../dialogue/conversation';
 import { nextStep, type Preferences } from '../dialogue/preferences';
@@ -77,20 +78,30 @@ export function restoreSession(stored: Record<string, unknown> = {}): Session {
 }
 
 export function sessionRecord({ messages, dialogue, ...pending }: Session) {
-  return { messages, dialogue: { ...dialogue, ...pending } };
+  const compact = compactHistory(messages, dialogue);
+  return { messages: compact.messages, dialogue: { ...compact.dialogue, ...pending } };
 }
 
 export async function answerSession(
   session: Session,
-  input: Pick<QuestionContext, 'question' | 'generator' | 'setWork' | 'requireSite' | 'siteUrl'>,
+  input: Pick<QuestionContext, 'question' | 'generator' | 'setWork' | 'requireSite' | 'siteUrl' | 'observe'> & {
+    onFragment?: (chunk: string) => void;
+  },
 ) {
   const { dialogue, preferences, messages, pendingConditional, awaitingConfirmation, pendingFundResearch } = session;
+  let published = '';
   const {
     suggestionFunds: _,
     reply,
     ...next
   } = await answerQuestion({
     ...input,
+    onVerified: input.onFragment
+      ? (text) => {
+          published += text;
+          input.onFragment?.(text);
+        }
+      : undefined,
     dialogue,
     preferences,
     messages,
@@ -101,7 +112,31 @@ export async function answerSession(
     pendingFundResearch,
     researchFollowup: !!pendingFundResearch,
   });
-  return { session: { ...next, messages: [...messages, reply] }, reply };
+  if (input.onFragment) {
+    if (!reply.content.startsWith(published)) throw Error('Проверка прервана: изменилось содержание ответа.');
+    for (const chunk of reply.content
+      .slice(published.length)
+      .split(/(?<=\n\n)/u)
+      .filter(Boolean)) {
+      await input.requireSite();
+      input.onFragment(chunk);
+    }
+    await input.requireSite();
+  }
+  if (reply.explainedTopic) {
+    next.pendingConditional ??= pendingConditional;
+    next.pendingFundResearch ??= pendingFundResearch;
+    next.awaitingConfirmation ||= awaitingConfirmation;
+  }
+  const work = { ...next.dialogue.work };
+  work.lastAnswer = {
+    content: reply.transient
+      ? (reply.persistentContent ?? next.dialogue.last?.type ?? '').slice(0, 240)
+      : reply.content.slice(0, 240),
+    topic: reply.explainedTopic,
+  };
+  next.dialogue = { ...next.dialogue, work };
+  return { session: { ...next, ...compactHistory([...messages, reply], next.dialogue) }, reply };
 }
 
 export function failedSession(session: Session, error: unknown): Session {

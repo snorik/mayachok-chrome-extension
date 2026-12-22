@@ -1,12 +1,16 @@
-import { Agent } from './agent';
+import { validAssumptionReply } from '../tools/conditional-tool';
+import { groundedReply } from './grounded';
+import { Agent, actionKey } from './agent';
 import { chooseTask, type TaskDecision } from './task-manager';
 import { finalize, checkOutcome, repairQuestion } from './quality';
 import type { QuestionContext } from './context';
 import { executeTurn } from './execute-turn';
 import { profileSummary } from '../dialogue/semantic';
-import { isConditionalFollowup } from '../tools/conditional-tool';
+
+import { isRecord } from '../validation';
+
 import { emptyDialogue } from '../dialogue/state';
-import { compose, interpret, render } from './language';
+import { compose, interpret, render, generate, choiceSchema } from './language';
 import { InvalidInterpretation } from '../dialogue/contract';
 
 type Result = Awaited<ReturnType<typeof executeTurn>>;
@@ -38,7 +42,7 @@ async function dispatch(c: QuestionContext, plan: TaskDecision, agent: Agent) {
       ...c,
       dialogue: c.dialogue && plan.settings ? { ...c.dialogue, settings: plan.settings } : c.dialogue,
       preferences: plan.preferences,
-      conditional: plan.intent === 'calculation' && isConditionalFollowup(c.question) ? c.conditional : null,
+      conditional: plan.intent === 'calculation' && validAssumptionReply(c.question) ? c.conditional : null,
       confirmed: plan.intent === 'confirm' && c.confirmed,
       researchFollowup: plan.intent === 'period' && !!c.pendingBefore,
       pendingFundResearch: null,
@@ -49,56 +53,106 @@ async function dispatch(c: QuestionContext, plan: TaskDecision, agent: Agent) {
 
   return result;
 }
-type Stage = 'interpret' | 'execute' | 'recover' | 'review' | 'repair' | 'render';
-export async function answerQuestion(c: QuestionContext) {
-  const agent = new Agent(c.requireSite);
-  let stage: Stage | undefined = 'interpret';
-  let plan: TaskDecision;
-  let result: Result;
 
-  return agent.run<Stage, Result>('turn', {
-    limit: 6,
-    key: (name) => name,
-    next: () => (stage ? { run: stage } : { done: finalize(c, result, plan) }),
-    async execute(name) {
-      switch (name) {
-        case 'interpret': {
-          const raw = await interpret(c);
-          try {
-            plan = chooseTask(raw, c);
-            stage = 'execute';
-          } catch (error) {
-            if (!(error instanceof InvalidInterpretation)) throw error;
-            stage = 'recover';
-          }
-          break;
+export async function answerQuestion(c: QuestionContext) {
+  const agent = new Agent(c.requireSite, c.observe);
+  let finished: Result | undefined;
+  let plan: TaskDecision | undefined;
+  const observations: Result[] = [];
+  const fallback = async () => {
+    finished = (await recover(c, agent)).result;
+  };
+  return agent.run<TaskDecision | null, Result>('turn', {
+    limit: 4,
+    key: (step) =>
+      step ? actionKey(step.turn.kind === 'route' ? { ...step.turn, nextTool: undefined } : step.turn) : 'decide',
+    next: () => (finished ? { done: finished } : { run: plan ?? null }),
+    async execute(step) {
+      if (!step) {
+        const raw = await interpret(c);
+        try {
+          plan = chooseTask(raw, c);
+        } catch (error) {
+          if (!(error instanceof InvalidInterpretation)) throw error;
+          await fallback();
         }
-        case 'recover':
-          ({ plan, result } = await recover(c, agent));
-          stage = undefined;
-          break;
-        case 'execute':
-          result = await dispatch(c, plan, agent);
-          stage = 'review';
-          break;
-        case 'review':
-          stage = checkOutcome(plan, result);
-          break;
-        case 'repair':
-          // Нельзя снова выполнять неподтверждённое действие или повторять финансовый расчёт.
-          plan = {
-            intent: 'clarify',
-            preferences: c.preferences,
-            turn: { kind: 'chat', answer: repairQuestion(plan.objective) },
-          };
-          result = await dispatch(c, plan, agent);
-          stage = undefined;
-          break;
-        case 'render':
-          await render(c, plan, result);
-          stage = undefined;
-          break;
+        return;
       }
+      const prior = observations.at(-1);
+      const context = prior
+        ? { ...c, dialogue: prior.dialogue, preferences: prior.preferences, suggestionFunds: prior.suggestionFunds }
+        : c;
+      let result: Result;
+      try {
+        result = await dispatch(context, step, agent);
+      } catch (error) {
+        await c.requireSite();
+        if (!(error instanceof Error) || !error.message.startsWith('Уточните')) throw error;
+        return fallback();
+      }
+      const status = checkOutcome(step, result);
+      if (status === 'repair') {
+        const fix: TaskDecision = {
+          intent: 'clarify',
+          preferences: c.preferences,
+          turn: { kind: 'chat', answer: repairQuestion(step.objective) },
+        };
+        finished = finalize(c, await dispatch(c, fix, agent), fix);
+        finished.dialogue = c.dialogue ?? emptyDialogue();
+        finished.awaitingConfirmation = c.confirmed;
+        finished.pendingConditional = c.conditional;
+        finished.pendingFundResearch = c.pendingBefore;
+        return;
+      }
+      observations.push(finalize(c, result, step));
+      const turn = step.turn;
+      if (turn.kind === 'route' && turn.tool && turn.nextTool && !result.reply.asked) {
+        const next = await generate(
+          c,
+          'compose_reply',
+          choiceSchema('action', ['finish', 'clarify', turn.nextTool]),
+          'Выбери следующий шаг исходного плана по результату. Если действие уже выполнено, закончи. Запрещённые и не запрошенные действия не выполняй.',
+          {
+            message: c.question,
+            completed: turn.tool,
+            observation: result.reply.content.slice(0, 600),
+            ids: result.reply.funds.map((f) => f.id),
+            remaining: turn.nextTool,
+          },
+        );
+        if (!isRecord(next) || (next.action !== turn.nextTool && next.action !== 'finish')) return fallback();
+        if (next.action === turn.nextTool) {
+          plan = {
+            ...step,
+            preferences: result.preferences,
+            turn: { ...turn, tool: turn.nextTool, nextTool: undefined },
+          };
+          return;
+        }
+      }
+      const first = observations[0];
+      if (first !== result) {
+        result.reply.content = first.reply.content + '\n\n' + result.reply.content;
+        result.reply.links = [...new Set([...first.reply.links, ...result.reply.links])];
+        result.reply.transient ||= first.reply.transient;
+        const funds = [...new Map([...first.reply.funds, ...result.reply.funds].map((f) => [f.id, f])).values()];
+        if (funds.length > 3) return fallback();
+        result.reply.funds = funds;
+        result.reply.fundDescriptions = [...first.reply.fundDescriptions, ...result.reply.fundDescriptions];
+        if (funds.length) {
+          result.dialogue.list = funds;
+          result.suggestionFunds = funds;
+        }
+      }
+      if (
+        result.reply.transient ||
+        result.reply.explainedTopic ||
+        result.dialogue.last?.type === 'calculate' ||
+        step.intent === 'summary'
+      )
+        await groundedReply(c, step, result);
+      else if (status === 'render') await render(c, step, result);
+      finished = result;
     },
   });
 }

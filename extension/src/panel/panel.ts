@@ -42,7 +42,7 @@ function generator(prompt: unknown, options: unknown) {
   }).finally(() => {
     if (activeProgress === progressId) {
       activeProgress = null;
-      ui.stopAnswer.hidden = true;
+      ui.stopAnswer.hidden = !activeRequest;
     }
   });
 }
@@ -51,6 +51,15 @@ let busy = false;
 let clearingChat = false;
 let onSite = false;
 let siteEpoch = 0;
+let activeRequest: string | undefined;
+const preview = document.createElement('div');
+preview.style.whiteSpace = 'pre-wrap';
+ui.pending.insertBefore(preview, ui.stopAnswer);
+function invalidateRequest() {
+  activeRequest = undefined;
+  preview.replaceChildren();
+  if (activeProgress) void requestRuntime('cancel').catch(() => {});
+}
 let siteTabId: number | undefined;
 let siteUrl: string | undefined;
 let refreshSequence = 0;
@@ -59,7 +68,10 @@ async function refreshSite() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (sequence !== refreshSequence) return onSite;
   const next = isFinmayak(tab?.url);
-  if (next !== onSite || siteTabId !== tab?.id || siteUrl !== tab?.url) siteEpoch++;
+  if (next !== onSite || siteTabId !== tab?.id || siteUrl !== tab?.url) {
+    siteEpoch++;
+    invalidateRequest();
+  }
   onSite = next;
   siteTabId = tab?.id;
   siteUrl = tab?.url;
@@ -141,7 +153,7 @@ const hints = createHintCycle(ui.question, () => matchMedia('(prefers-reduced-mo
 // Индикатор и статус стоят на месте будущего сообщения Маячка, а не под полем ввода.
 function setWork(label: string) {
   ui.pending.hidden = false;
-  ui.stopAnswer.hidden = !activeProgress;
+  ui.stopAnswer.hidden = !activeRequest;
   ui.chatStatus.textContent = label;
   if (ui.announcer.textContent !== label) ui.announcer.textContent = label;
   ui.messages.scrollTop = ui.messages.scrollHeight;
@@ -151,7 +163,7 @@ function endWork() {
   ui.announcer.textContent = '';
 }
 ui.stopAnswer.addEventListener('click', () => {
-  void requestRuntime('cancel').catch(() => {});
+  invalidateRequest();
 });
 async function requireSite(epoch: number) {
   await refreshSite();
@@ -162,7 +174,10 @@ chrome.tabs.onActivated.addListener(() => {
   void refreshSite();
 });
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === siteTabId && (change.url || change.status === 'loading')) siteEpoch++;
+  if (id === siteTabId && (change.url || change.status === 'loading')) {
+    siteEpoch++;
+    invalidateRequest();
+  }
   void refreshSite();
 });
 chrome.windows.onFocusChanged.addListener(() => {
@@ -329,6 +344,12 @@ ui.form.addEventListener('submit', async (event) => {
   const question = ui.question.value.trim();
   if (!question) return;
   busy = true;
+  const requestId = crypto.randomUUID();
+  activeRequest = requestId;
+  const ensure = async () => {
+    await requireSite(epoch);
+    if (requestId !== activeRequest) throw Error('Подготовка ответа остановлена');
+  };
   const submit = ui.send;
   submit.disabled = true;
   ui.clearChat.disabled = true;
@@ -340,23 +361,35 @@ ui.form.addEventListener('submit', async (event) => {
   setWork(describeTool('think'));
   try {
     await save();
-    ({ session } = await answerSession(session, {
+    const completed = await answerSession(session, {
+      onFragment(chunk) {
+        if (activeRequest !== requestId || epoch !== siteEpoch) return;
+        preview.append(document.createTextNode(chunk));
+        ui.messages.scrollTop = ui.messages.scrollHeight;
+      },
       question,
       siteUrl: siteUrl ?? null,
       generator,
       setWork,
-      requireSite: () => requireSite(epoch),
-    }));
+      requireSite: ensure,
+    });
+    await ensure();
+    session = completed.session;
+    activeRequest = undefined;
+    preview.replaceChildren();
     await save();
     render();
     endWork();
     hints.set(getHints(session.dialogue.list, true));
   } catch (error) {
+    if (requestId !== activeRequest || epoch !== siteEpoch) return;
     session = failedSession(session, error);
     hints.set(getHints(session.dialogue.list), { keep: true });
     await save();
     render();
   } finally {
+    activeRequest = undefined;
+    preview.replaceChildren();
     endWork();
     busy = false;
     ui.clearChat.disabled = false;

@@ -1,3 +1,4 @@
+import { fundIdFromUrl } from '../browser/site-context';
 import { isLessonTopic } from '../tools/education-tool';
 import { researchFields, resolveSubject } from '../dialogue/subject';
 import { resolveChoice, unitQuestion } from '../dialogue/choice';
@@ -31,6 +32,21 @@ function contextTask(c: QuestionContext, meaning: Meaning): TaskDecision | undef
       ? resolveSubject(d, c.question, meaning)
       : undefined);
   if (!turn) return;
+  const pageId = fundIdFromUrl(c.siteUrl);
+  if (
+    turn.kind === 'inspect' &&
+    turn.funds.length === 1 &&
+    pageId &&
+    turn.funds[0].id !== pageId &&
+    meaning.reference === 'list' &&
+    meaning.position != null
+  )
+    return {
+      intent: 'clarify',
+      preferences: c.preferences,
+      turn: { kind: 'chat', answer: 'Проверить открытую карточку или указанный фонд из списка?' },
+    };
+
   return {
     intent: 'task',
     preferences: c.preferences,
@@ -44,6 +60,26 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
   const settings = { ...old?.settings },
     work = { ...old?.work };
   const data = decodeMeaning(raw);
+  if (
+    (data.intent === 'confirm' && !c.confirmed && !old?.proposal) ||
+    (data.intent === 'period' && !c.pendingBefore) ||
+    (data.intent === 'calculation' && !c.conditional)
+  )
+    throw new InvalidInterpretation();
+  if (data.intent === 'invoke') {
+    if (data.nextTool === data.reply) throw new InvalidInterpretation();
+    return {
+      intent: 'tools',
+      preferences: c.preferences,
+      settings,
+      work: { ...work, active: 'research' },
+      turn: {
+        kind: 'route',
+        tool: String(data.reply),
+        nextTool: typeof data.nextTool === 'string' ? data.nextTool : undefined,
+      },
+    };
+  }
   if (data.intent === 'clarify') throw new InvalidInterpretation();
   if (
     data.intent === 'selection' &&
@@ -62,6 +98,7 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     const answer = [
       profileSummary(c.preferences),
       work.savings && 'План накоплений',
+      work.reserve && 'Резерв ' + (work.reserve.amount ? work.reserve.amount + ' ₽' : 'уточняется'),
       initial != null && 'Старт ' + initial + ' ₽',
       target && 'Цель ' + target + ' ₽',
       monthly != null && 'Взнос ' + monthly + ' ₽ в месяц',
@@ -137,6 +174,8 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     return respond('Запомнил, как вам удобнее получать ответы. Эти настройки хранятся на устройстве.');
   if (data.reply === 'forget_savings') {
     delete work.savings;
+    delete work.savingsSources;
+    delete work.reserve;
     if (work.active === 'savings') delete work.active;
     return respond('План накоплений удалён. История сообщений сохранена.');
   }
@@ -243,6 +282,7 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
         kind: 'route',
         ...researchFields(data, old?.frame),
         mode: String(data.reply),
+
         count: typeof data.count === 'number' ? data.count : undefined,
         query: typeof data.first_query === 'string' ? data.first_query : undefined,
         page: data.reference === 'page',

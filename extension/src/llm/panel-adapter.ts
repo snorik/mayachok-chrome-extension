@@ -4,22 +4,12 @@ import { isRecord } from '../validation';
 import type { Engine, Review, Tool, ToolArguments } from './types';
 import type { Preferences } from '../dialogue/preferences';
 
-import { chooseToolNames, normalizeToolSchema } from './tool-router.ts';
+import { normalizeToolSchema } from './tool-schema.ts';
 import { InvalidToolResponse, requestStructuredCall } from './tool-adapter.ts';
 import { chooseActions, planVerifiedCalls } from './orchestration.ts';
 import { validPreferences } from '../dialogue/preferences.ts';
 import { withoutThinking } from '../dialogue/intent.ts';
 const clarify = (message: string) => Object.assign(new Error(message), { code: 'CLARIFY' });
-// Если инструмент не выбран, бытовой разговор можно продолжить без финансовых утверждений.
-export function isCasualQuestion(question: string) {
-  return (
-    typeof question === 'string' &&
-    question.length <= 500 &&
-    !/[\d%₽$€]|https?:|www\.|(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])|фонд|инвест|акци|облигац|бирж|рынок|доход|прибыл|процент|рубл|деньг|капитал|накоплен|сбереж|портфел|курс|валют|риск|убыт|потер|вклад|депозит|сч[её]т|банк|брокер|па[йяе]|комисси|расход|ставк|цен[аыуе]|стоимост|налог|дивиденд|гарант|сравн|влож|куп|прода|выгод|распредел|стратег|совет|лучше|сколько|кредит|ипотек|долг|бюджет|пенси|доллар|евро|юан|пиф|крипт|недвиж|золот|инфляц|рост|раст|потенциал|актив|эмитент|компан|диверсиф|ликвид|снижен|просад|над[её]ж|безопас|прогноз|срок|лекар|болезн|симптом|здоров|доктор|врач|диагноз|закон|юрист|договор|штраф/iu.test(
-      question,
-    )
-  );
-}
 async function checkedStep<T>(action: () => Promise<T>) {
   try {
     return await action();
@@ -61,10 +51,12 @@ export async function generatePanelCall(
   options: { tools?: Tool[]; review?: Review; progressId?: string },
   {
     progress = (_stage: 'topic' | 'chat' | 'arguments') => {},
-    choose = chooseToolNames,
+    choose = async (_engine: Engine, _tools: Tool[], _question: string): Promise<string[]> => {
+      throw clarify('Уточните действие.');
+    },
     request = requestStructuredCall,
     plan = planVerifiedCalls,
-    profileChooser = chooseActions,
+    profileChooser = undefined as typeof chooseActions | undefined,
   } = {},
 ): Promise<
   | { action: string; question?: string }
@@ -154,7 +146,7 @@ export async function generatePanelCall(
       throw clarify('Уточните запрос: неясен смысл последней реплики.');
     choice = ['explain_fund_term'];
   }
-  if (choice?.length === 1 && choice[0] === 'chat' && isCasualQuestion(userMessage)) {
+  if (choice?.length === 1 && choice[0] === 'chat') {
     progress('chat');
     return generatePanelCall(engine, conversationPrompt(turns, userMessage), { tools: [] });
   }
@@ -182,6 +174,7 @@ export async function generatePanelCall(
   // Отдельный выбор моделью защищает связанные условия и имеющиеся вложения
   // от пропуска, когда основная схема выбрала только анализ фонда.
   if (
+    profileChooser &&
     !historicalOnly &&
     !selected.every((name) => ['search_knowledge', 'get_assistant_capabilities', 'explain_fund_term'].includes(name)) &&
     tools.length > 1 &&
