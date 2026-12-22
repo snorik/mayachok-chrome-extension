@@ -1,3 +1,4 @@
+import '../fixtures/decisions';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { answerSession, restoreSession, sessionRecord, failedSession } from '../../src/application/session';
 
@@ -501,9 +502,7 @@ test('Семь реплик с восстановлением состояния
     profile.reply.content,
   );
   expect((await ask(fees, { reply: 'compare', reference: 'list' })).reply.content).toContain('Какие фонды');
-  generator
-    .mockResolvedValueOnce(output({ action: 'lesson.explain' }))
-    .mockResolvedValueOnce(output({ topic: 'money_market' }));
+  generator.mockResolvedValueOnce(output({ intent: 'lesson', reply: 'explain', topic: 'money_market' }));
   const lesson = await ask(definition);
   expect(lesson.reply.explainedTopic).toBe('money_market');
   expect((await ask(simple, { intent: 'lesson', reply: 'simplify' })).reply.content).not.toBe(lesson.reply.content);
@@ -536,11 +535,9 @@ test('Модель подтверждает смысл процента до з�
   const { ask, generator } = await selection();
   await ask('5');
   await ask('второе', { intent: 'selection', reply: 'unit', unit: 'money' });
-  generator.mockResolvedValueOnce(output({ action: 'clarify.message' }));
+  generator.mockResolvedValueOnce(output({ intent: 'clarify', reply: 'message' }));
   expect((await ask('А ставка 7%?')).preferences.risk_loss_amount).toBe(5);
-  generator
-    .mockResolvedValueOnce(output({ action: 'selection.quantity' }))
-    .mockResolvedValueOnce(output({ value: 7, unit: 'percent' }));
+  generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'quantity', value: 7, unit: 'percent' }));
   const answer = await ask('Поправлюсь, я про 7%');
   expect(answer.preferences.risk_loss_percent).toBe(7);
   expect(answer.preferences.risk_loss_amount).toBeUndefined();

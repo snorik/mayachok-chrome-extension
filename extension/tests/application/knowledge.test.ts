@@ -1,3 +1,4 @@
+import '../fixtures/decisions';
 import { chooseToolNames } from '../../../experiments/webllm-mv3/tool-router';
 // @vitest-environment happy-dom
 import { expect, test, vi } from 'vitest';

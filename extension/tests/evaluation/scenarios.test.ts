@@ -1,3 +1,4 @@
+import '../fixtures/decisions';
 import { test, expect, vi } from 'vitest';
 import { variations } from './scenarios';
 import { evaluate } from './run';

@@ -1,3 +1,4 @@
+import '../fixtures/decisions';
 import { splitFundLinks } from '../../src/panel/trusted-links';
 import { Evidence } from '../../src/application/evidence';
 import { beforeEach, expect, test, vi } from 'vitest';

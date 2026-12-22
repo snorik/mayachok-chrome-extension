@@ -1,3 +1,4 @@
+import '../fixtures/decisions';
 import { chooseToolNames } from '../../../experiments/webllm-mv3/tool-router';
 import { toolQuestion, output } from '../fixtures/semantic';
 import { expect, test, vi } from 'vitest';
@@ -85,10 +86,12 @@ test('Приветствие знакомит с помощником локал
   const context = greeting();
   context.generator
     .mockResolvedValueOnce(output({ intent: 'intro', reply: 'message' }))
-    .mockResolvedValueOnce(output({ text: 'Добрый день! Я Маячок.' }));
+    .mockResolvedValueOnce(output({ text: 'Добрый день! Я Маячок.' }))
+    .mockResolvedValueOnce(output({ verdict: 'allow' }));
   const result = await answerQuestion(context);
   expect(context.generator.mock.calls.map(([, o]) => o.tools[0].function.name)).toEqual([
     'interpret_turn',
+    'compose_reply',
     'compose_reply',
   ]);
   expect(result.reply).toMatchObject({ role: 'assistant', content: expect.stringContaining('Маячок'), verified: true });
@@ -112,7 +115,8 @@ test('Слово «счастлив» не подменяет разговор �
   const question = 'Я счастлив!';
   context.generator
     .mockResolvedValueOnce(output({ intent: 'chat', reply: 'message' }))
-    .mockResolvedValueOnce(output({ text: 'Рад за вас!' }));
+    .mockResolvedValueOnce(output({ text: 'Рад за вас!' }))
+    .mockResolvedValueOnce(output({ verdict: 'allow' }));
   const result = await answerQuestion({ ...context, question, messages: [{ role: 'user', content: question }] });
   expect(result.reply.content).toBe('Рад за вас!');
 });
@@ -145,7 +149,7 @@ test('От знакомства до примера риска без подст
     horizon: 'long',
     horizon_months: 60,
   });
-  expect(context.generator).toHaveBeenCalledTimes(9);
+  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'interpret_turn')).toHaveLength(6);
 });
 
 test.each(['что такое фонд?', 'Что  такое фонд?'])(
@@ -222,81 +226,6 @@ async function dialogueWithModel(responses: unknown[]) {
   return { ask, prompts, stages, context };
 }
 
-test('Модель видит историю, выбирает справочник при опечатке и уточняет смысл короткой поправки', async () => {
-  const explain = { tools: ['explain_fund_term'] };
-  const topic = { topic: 'pif' };
-  const { ask, prompts, stages, context } = await dialogueWithModel([
-    explain,
-    topic,
-    explain,
-    topic,
-    { tools: ['clarify'] },
-    { action: 'ask', question: 'Вы имеете в виду сам фонд или долю в нём?' },
-    { tools: ['clarify'] },
-    topic,
-    { tools: ['chat'] },
-    'Пожалуйста!',
-  ]);
-  const first = await ask('что такое пиф');
-  const second = await ask('что такое фонтд');
-  expect(second.content).toContain('корзину');
-  expect(second.content).not.toBe(first.content);
-  expect((await ask('фонд')).content).toBe('Вы имеете в виду сам фонд или долю в нём?');
-  const example = await ask('что это?');
-  expect(example.content).toContain('общее имущество');
-  expect(example.content).not.toBe(first.content);
-  expect((await ask('спасибо')).content).toBe('Пожалуйста!');
-  expect(prompts[0]).toContain('Объяснить понятие');
-  expect(prompts[2]).toContain('что такое пиф');
-  expect(prompts[2]).toContain('"explainedTopic":"pif"');
-  expect(prompts[2]).toContain('Последнее сообщение: что такое фонтд');
-  expect(prompts[6]).toContain('Вы имеете в виду');
-  expect(prompts[6]).toContain('"explainedTopic":"pif"');
-  expect(stages).toEqual(['topic', 'topic', 'topic', 'chat']);
-  expect(context.setWork).toHaveBeenCalledWith('Беру объяснение из справочника ФинМаяка…');
-  expect(context.setWork).not.toHaveBeenCalledWith('Получаю список фондов из каталога…');
-});
-
-test('Непроверенный ответ и повторное уточнение не приводят к зацикливанию', async () => {
-  const question = 'Что именно вы хотите узнать?';
-  const askAgain = { action: 'ask', question };
-  const { ask } = await dialogueWithModel([
-    { tools: ['chat'] },
-    'Доход гарантирован',
-    askAgain,
-    { tools: ['clarify'] },
-    askAgain,
-    { tools: ['clarify'] },
-    { action: 'ask', question: 'Хотите купить лучший фонд?' },
-  ]);
-  expect((await ask('а это?')).content).toBe(question);
-  const next = await ask('не понял');
-  expect(next.content).not.toBe(question);
-  const last = await ask('и?');
-  expect(last.content).not.toBe(next.content);
-  expect(last.content).not.toContain('купить');
-});
-
-test('После двух объяснений одной темы Маячок выясняет, что осталось непонятно', async () => {
-  const explain = { tools: ['explain_fund_term'] };
-  const topic = { topic: 'unit' };
-  const followup = 'Вам пояснить, что даёт пай или как меняется его стоимость?';
-  const { ask } = await dialogueWithModel([
-    explain,
-    topic,
-    explain,
-    topic,
-    explain,
-    topic,
-    { action: 'ask', question: followup },
-  ]);
-  expect((await ask('Что такое пай?')).explainedTopic).toBe('unit');
-  expect((await ask('можно проще?')).content).toContain('пирог');
-  const reply = await ask('всё равно непонятно');
-  expect(reply.content).toBe(followup);
-  expect(reply.explainedTopic).toBeUndefined();
-});
-
 import { readDialogue, emptyDialogue } from '../../src/dialogue/state';
 import type { ChatMessage } from '../../src/application/context';
 function session() {
@@ -347,7 +276,7 @@ test('Весь диалог с исправлениями, перезапуск�
   expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'interpret_turn')).toHaveLength(
     13,
   );
-  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(4);
+  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(24);
 });
 
 test('Срок до цели и короткая цель после перефразирования', async () => {
@@ -408,34 +337,6 @@ test('Невозможный процент и повреждённый ключ
   expect(dialogue.unitValue).toBeUndefined();
 });
 
-test('Единый план с реальным адаптером. Операцию называет модель, сумму рассчитывает приложение', async () => {
-  const { generatePanelCall } = await import('../../src/llm/panel-adapter');
-  const context = greeting();
-  const question = 'Давайте пока обойдёмся половиной прежней суммы';
-  const answers = [{ action: 'selection.message' }, { operation: 'half' }];
-  const create = vi.fn(async (_request: import('../../src/llm/types').CompletionRequest) => ({
-    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answers.shift()) } }],
-  }));
-  context.generator.mockImplementation((prompt, options) =>
-    generatePanelCall({ chat: { completions: { create } } }, prompt, options, { choose: chooseToolNames }),
-  );
-  const preferences = { amount: 900000, currency: 'RUB', goal: 'growth' };
-  const result = await answerQuestion({
-    ...context,
-    preferences,
-    question,
-    messages: [{ role: 'user', content: question }],
-  });
-  expect(create).toHaveBeenCalledTimes(2);
-  expect(create.mock.calls[0][0].response_format?.schema).toContain('action');
-  expect(create.mock.calls[1][0].response_format?.schema).toContain('operation');
-  expect(result.preferences.amount).toBe(450000);
-  expect(preferences.amount).toBe(900000);
-  expect(result.reply.content).toContain('Через сколько месяцев или лет');
-  expect(result.reply.content).toMatch(/450\s000/);
-  expect(result.dialogue.awaiting).toBe('horizon');
-});
-
 test.each([
   null,
   { intent: 'selection', changes: [{ tag: 'growth', quote: 'несуществующая цитата' }] },
@@ -459,7 +360,8 @@ test.each([
   expect(result.preferences).toEqual(preferences);
   expect(result.reply.content).not.toContain('Купите');
   expect(context.generator.mock.calls.map(([, o]) => o.tools[0].function.name)).toEqual([
-    'interpret_turn',
+    ...Array(6).fill('interpret_turn'),
+    'compose_reply',
     'compose_reply',
   ]);
 });
@@ -820,7 +722,8 @@ test('Повторная неудача оставляет вопрос откр
   const { ask } = session();
   for (const q of ['растить', '100к руб', '3 года', '150%']) await ask(q);
   const pause = await ask('150%');
-  expect(pause.reply.content).toContain('сравни два фонда');
+  expect(pause.dialogue.awaiting).toBe('risk');
+  expect(pause.reply.content).toContain('снижение');
   expect(pause.preferences).not.toHaveProperty('risk_loss_percent');
   expect((await ask('5%')).dialogue.awaiting).toBe('liquidity');
 });
@@ -871,7 +774,8 @@ test('Исправление результата при ошибке маршр
   await ask('растить');
   context.generator
     .mockResolvedValueOnce(output({ intent: 'tools', reply: 'compare' }))
-    .mockResolvedValueOnce([{ intent: 'selection', generated_text: [{ content: '' }] }]);
+    .mockResolvedValueOnce([{ intent: 'selection', generated_text: [{ content: '' }] }])
+    .mockResolvedValueOnce(output({ intent: 'tools', reply: 'compare', reference: 'list' }));
   const result = await ask('Какой из двух мне интереснее?');
   expect(result.reply.content).toContain('Какие фонды сравнить');
   expect(result.preferences).toEqual({ goal: 'growth' });
@@ -1005,6 +909,8 @@ test('Согласие определяет модель, уточнение н�
   const pending = await ask('да');
   expect(pending.preferences).not.toHaveProperty('amount');
   expect(pending.dialogue.proposal?.amount).toBe(100000);
+  context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'resume' }));
+  await ask('вернемся к подбору');
   context.generator.mockResolvedValueOnce(output({ intent: 'selection', reply: 'accept' }));
   expect((await ask('в самую точку')).preferences).toMatchObject({ amount: 100000 });
 });

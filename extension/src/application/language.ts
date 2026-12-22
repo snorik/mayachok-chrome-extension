@@ -67,7 +67,7 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
     return true;
   });
   if (observations.some((o) => o.status !== 'rejected')) allowed.push('finish');
-  const raw = await decide();
+  return validateDecision(c, await decide());
   async function decide() {
     const decision = await generate(
       c,
@@ -241,6 +241,10 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
     }
     return raw;
   }
+}
+
+export async function validateDecision(c: QuestionContext, raw: unknown) {
+  const context = memory(c);
   if (
     isRecord(raw) &&
     raw.intent === 'selection' &&
