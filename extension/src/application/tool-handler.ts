@@ -25,7 +25,7 @@ import { calculateConditionalCall } from '../tools/conditional-tool.ts';
 import { calculateSequenceCall } from '../tools/sequence-tool.ts';
 import { calculateExpensesCall } from '../tools/expenses-tool.ts';
 
-import { capabilities } from '../dialogue/conversation';
+import { conversationReply } from './grounded';
 import { searchKnowledge } from '../tools/research';
 import { explainFundTerm } from '../tools/education-tool.ts';
 
@@ -42,6 +42,7 @@ type Name = NonNullable<Call>['name'];
 export type ByName = { [K in Name]: Extract<NonNullable<Call>, { name: K }> };
 export type Input = { context: TurnContext; plan: Plan; agent: Agent };
 export interface Observation {
+  focusId?: number;
   answer: string;
   explainedTopic?: string;
   field?: Field | null;
@@ -63,8 +64,8 @@ async function handleCashFlow({ context }: Input) {
 async function handleHoldingAllocation({ context, plan }: Input) {
   return { answer: allocation(context.question, plan.preferences.holdings) };
 }
-async function handleGetAssistantCapabilities({ context, plan }: Input) {
-  return { ...capabilities(plan.pendingQuestion), field: context.awaiting };
+async function handleGetAssistantCapabilities({ context }: Input) {
+  return { answer: await conversationReply(context, 'capabilities', context.previousTurns) };
 }
 async function handleSearchKnowledge({ context }: Input) {
   const report = await readSite((ctx) => searchKnowledge(ctx, context.question));
@@ -165,6 +166,7 @@ export async function executeTool(context: TurnContext, plan: Plan, call: Call, 
   if (call) context.setWork(describeTool(call.name === 'guidance' ? 'update_preferences' : call.name));
   const {
     answer,
+    focusId,
     field = null,
     detailsQuestion,
     pending = null,
@@ -200,6 +202,7 @@ export async function executeTool(context: TurnContext, plan: Plan, call: Call, 
               : 'search';
   return {
     action,
+    focusId,
     detailsQuestion,
     answer,
     field,

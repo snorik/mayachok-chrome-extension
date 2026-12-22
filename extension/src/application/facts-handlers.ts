@@ -38,6 +38,7 @@ export async function handleCompareNamedFunds(
   );
   return {
     answer: report.body,
+    focusId: report.focusId,
     transient: true,
     nextSuggestions: result.funds,
     nextLinks: result.details.flatMap(fundSectionLinks),

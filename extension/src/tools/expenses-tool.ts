@@ -81,22 +81,42 @@ export function calculateExpensesCall(params: Record<string, unknown>, question:
 export function expenseReport(
   cards: import('../browser/fund-details').FundDetails[],
   direction: 'min' | 'max' = 'min',
+  explain = false,
 ) {
-  const rows = cards.map(({ name, url, actualFeePercent: { value, asOf } }) => ({ name, url, value, asOf }));
+  const rows = cards.map(({ id, name, url, actualFeePercent: { value, asOf } }) => ({ id, name, url, value, asOf }));
   const values = rows.flatMap((r) => (r.value != null && Number.isFinite(r.value) ? [r.value] : []));
   const aligned = values.length === rows.length && rows.every((r) => r.asOf && r.asOf === rows[0].asOf);
-  const min = Math.min(...values);
+  const target = direction === 'min' ? Math.min(...values) : Math.max(...values);
+  const matches = aligned ? rows.filter((r) => r.value === target) : [];
   const summary = !aligned
     ? 'Нельзя сопоставить фактические расходы на одну дату.'
-    : min === Math.max(...values)
+    : matches.length === rows.length
       ? 'Фактические расходы одинаковы.'
       : (direction === 'min' ? 'Минимальные фактические расходы у ' : 'Максимальные фактические расходы у ') +
-        rows
-          .filter((r) => r.value === (direction === 'min' ? min : Math.max(...values)))
-          .map((r) => r.name)
-          .join(', ') +
-        '.';
-  return [
+        matches.map((r) => r.name).join(', ') +
+        ' — ' +
+        target.toLocaleString('ru-RU', { maximumFractionDigits: 20 }) +
+        '% в год.';
+  const ordered = [...values].sort((a, b) => a - b);
+  if (direction === 'max') ordered.reverse();
+  const next = ordered.find((value) => value !== target);
+  const gap = next === undefined ? 0 : Math.abs(next - target);
+  const explanation =
+    !explain || !aligned
+      ? []
+      : [
+          'Я сравнил фактические расходы фондов в процентах за год на одну дату — ' +
+            rows[0].asOf +
+            '.' +
+            (gap > 0
+              ? ' Разница с ближайшим отличающимся значением — ' +
+                gap.toLocaleString('ru-RU', { maximumSignificantDigits: 10 }) +
+                ' п. п.'
+              : '') +
+            ' Это сравнение расходов, а не прогноз доходности.',
+        ];
+  const body = [
+    ...explanation,
     summary,
     ...rows.map((r) =>
       [
@@ -110,4 +130,5 @@ export function expenseReport(
     ),
     'При покупке и продаже возможны дополнительные расходы. Не является инвестиционной рекомендацией',
   ].join('\n\n');
+  return { body, focusId: matches.length === 1 ? matches[0].id : undefined };
 }

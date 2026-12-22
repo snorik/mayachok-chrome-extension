@@ -106,9 +106,11 @@ export async function generatePanelCall(
   if (options?.review) return reviewTurn(engine, options.review);
   const question = messages?.at(-1)?.content;
   if (tools?.length === 1 && ['dialogue_plan', 'interpret_turn', 'compose_reply'].includes(tools[0].function.name)) {
+    // Варьируем только свободный текст. Решения, аргументы и проверка остаются детерминированными.
+    const prose = tools[0].function.name === 'compose_reply' && tools[0].function.parameters.properties?.text;
     const response = await complete(engine, {
       messages,
-      temperature: 0,
+      temperature: prose ? 0.55 : 0,
       max_tokens: tools[0].function.name === 'compose_reply' ? 420 : 384,
       response_format: { type: 'json_object', schema: JSON.stringify(tools[0].function.parameters) },
     });

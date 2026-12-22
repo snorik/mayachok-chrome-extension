@@ -1,3 +1,4 @@
+import { isIdentifier } from './fund-identifiers';
 import type { Dialogue } from './state';
 import type { FundReference } from '../domain/fund';
 
@@ -25,12 +26,12 @@ export function candidateQuestion(funds: FundReference[], links = true) {
       .join('\n\n')
   );
 }
-const normalize = (s: string) => s.replace(/№/gu, 'номер ').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
+const normalize = (s: string) =>
+  s.replaceAll('№', 'номер ').normalize('NFKC').toLowerCase().replaceAll('ё', 'е').trim();
 export function resolveChoice(d: Dialogue | undefined, input: string, meaning: import('./contract').Meaning) {
   if (!d?.pending) return;
-  const key = normalize(input)
-    .replace(/[.!]+$/u, '')
-    .trim();
+  let key = normalize(input);
+  while (key.endsWith('.') || key.endsWith('!')) key = key.slice(0, -1).trimEnd();
   if (d.detailsQuestion) {
     if (meaning.reply !== 'details' && meaning.reply !== 'ambiguous' && meaning.reply !== 'clarify_result') return;
     if (meaning.reference === 'new' || meaning.reference === 'page') return;
@@ -43,7 +44,7 @@ export function resolveChoice(d: Dialogue | undefined, input: string, meaning: i
             ? d.list.length - 1
             : meaning.position - 1
           : undefined;
-    if (!matches.length && index == null && !/^[a-z0-9]{2,12}$/u.test(key)) return;
+    if (!matches.length && index == null && !isIdentifier(key.toUpperCase())) return;
     const fund = matches.length
       ? matches.length === 1
         ? matches[0]
@@ -51,7 +52,7 @@ export function resolveChoice(d: Dialogue | undefined, input: string, meaning: i
       : index == null
         ? undefined
         : d.list[index];
-    if (index != null && index >= 0 && !matches.length && /^[a-z0-9]{2,12}$/u.test(key))
+    if (index != null && index >= 0 && !matches.length && isIdentifier(key.toUpperCase()))
       return { kind: 'fundChoice' as const, question: d.detailsQuestion, frame: d.frame };
     return { kind: 'fundChoice' as const, fund, question: d.detailsQuestion, frame: d.frame };
   }

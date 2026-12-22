@@ -6,11 +6,11 @@ import { describeTool } from '../panel/answer-status';
 
 import { searchTopic } from '../domain/fund-query';
 import { parseAnonymousHoldings } from '../domain/anonymous-holdings';
-import { capabilities, dialoguePrompt, riskHelp } from '../dialogue/conversation';
+import { dialoguePrompt, riskHelp } from '../dialogue/conversation';
 import type { QuestionContext } from './context';
 import type { Turn } from '../dialogue/turn';
 import type { Dialogue } from '../dialogue/state';
-import { questions, type Field } from '../dialogue/preferences';
+import type { Field } from '../dialogue/preferences';
 
 export async function planContext(
   {
@@ -34,9 +34,7 @@ export async function planContext(
   const help =
     awaiting === 'risk' && (mode === 'risk_help' || mode === 'skip_risk')
       ? riskHelp(preferences, mode === 'skip_risk')
-      : mode === 'help'
-        ? capabilities(awaiting ? questions[awaiting] : null)
-        : null;
+      : null;
   const contextualId =
     turn.kind === 'route' && turn.page
       ? fundIdFromUrl(siteUrl)

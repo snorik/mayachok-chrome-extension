@@ -68,7 +68,15 @@ function prepareModel(context: ReturnType<typeof greeting>) {
   };
   context.generator.mockImplementation(async (prompt, options) => {
     const name = options.tools?.[0]?.function.name;
-    if (name === 'compose_reply') return output({ text: '' });
+    if (name === 'compose_reply') {
+      const { message, text } = JSON.parse(prompt.at(-1).content);
+      if (text) return output({ verdict: 'allow' });
+      if (message === 'привет') return output({ text: 'Добрый день! Я Маячок.' });
+      if (message === 'что это такое?') return output({ text: 'Я помощник ФинМаяка по фондам.' });
+      if (message === 'как работать с этим инструментом?')
+        return output({ text: 'Напишите, например, «Сравни первые два фонда».' });
+      return output({ text: '' });
+    }
     if (name === 'interpret_turn') {
       const message = JSON.parse(prompt.at(-1).content).message;
       const tags = changes[message];
@@ -276,7 +284,7 @@ test('Весь диалог с исправлениями, перезапуск�
   expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'interpret_turn')).toHaveLength(
     13,
   );
-  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(24);
+  expect(context.generator.mock.calls.filter(([, o]) => o.tools[0].function.name === 'compose_reply')).toHaveLength(22);
 });
 
 test('Срок до цели и короткая цель после перефразирования', async () => {
@@ -398,7 +406,7 @@ test('Отказ в подмене результата инструмента �
   expect(result.reply.content).toContain('Паевой инвестиционный фонд');
   expect(result.reply.content).not.toContain('example.com');
   expect(result.reply.content).not.toContain('25%');
-  expect(c.generator.mock.calls.at(-1)?.[0].at(-1).content).toContain('Паевой инвестиционный фонд');
+  expect(c.generator).toHaveBeenCalledTimes(2);
 });
 
 test('Исправление суммы не принимает случайное изменение цели на выплаты', async () => {

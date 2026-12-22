@@ -12,15 +12,14 @@ vi.mock(import('../../src/application/language'), async (load) => {
         if (last.status === 'incomplete' && last.action.startsWith('selection.')) {
           const m = memory(c);
           const focus = m.missing.find((f) => f !== m.work?.deferredField);
-          if (focus) return { intent: 'selection', reply: 'ask_' + focus };
+          if (focus) return { raw: { intent: 'selection', reply: 'ask_' + focus } };
         }
-        if (last.status !== 'rejected') return 'finish';
       }
       const raw = await language.generate(c, 'interpret_turn', { type: 'object' }, 'Сценарий', {
         ...memory(c),
         message: c.question,
       });
-      return language.validateDecision(c, raw);
+      return { raw: await language.validateDecision(c, raw) };
     },
   };
 });

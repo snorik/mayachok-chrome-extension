@@ -5,7 +5,6 @@ import { chooseTask, type TaskDecision } from './task-manager';
 import { finalize, checkOutcome, repairQuestion } from './quality';
 import type { QuestionContext } from './context';
 import { executeTurn } from './execute-turn';
-import { profileSummary } from '../dialogue/semantic';
 
 import type { Observation } from './conversation-context';
 
@@ -16,24 +15,17 @@ import { InvalidInterpretation } from '../dialogue/contract';
 type Result = Awaited<ReturnType<typeof executeTurn>>;
 async function recover(c: QuestionContext, agent: Agent) {
   const previous = c.dialogue ?? emptyDialogue();
-  const answer =
-    previous.proposal && !previous.suspended && previous.pending
-      ? previous.pending
-      : previous.awaiting
-        ? 'Не удалось проверить ответ. Можете сформулировать его иначе?'
-        : (previous.pending ?? 'Что вы хотите уточнить или изменить?');
-  const plan: TaskDecision = { intent: 'clarify', preferences: c.preferences, turn: { kind: 'chat', answer } };
+  const plan: TaskDecision = {
+    intent: 'clarify',
+    preferences: c.preferences,
+    turn: { kind: 'conversation', subject: 'clarification' },
+  };
   const result = await executeTurn({ ...c, conditional: null, confirmed: false, researchFollowup: false }, plan, agent);
   result.dialogue = { ...previous };
-  result.reply.asked = previous.pending;
   result.awaitingConfirmation = c.confirmed;
   result.pendingConditional = c.conditional;
   result.pendingFundResearch = c.pendingBefore;
-  if (previous.proposal && !previous.suspended) return { plan, result };
-  if (previous.awaiting && previous.pending) {
-    result.reply.content = [profileSummary(c.preferences), answer].filter(Boolean).join(' ');
-  } else await groundedReply(c, plan, result);
-  return { plan, result };
+  return result;
 }
 
 async function dispatch(c: QuestionContext, plan: TaskDecision, agent: Agent) {
@@ -85,27 +77,23 @@ export async function answerQuestion(c: QuestionContext) {
   const completed: Completed[] = [];
   const tried = new Set<string>();
   let context = c;
-  let done = false;
-  const rollback = async () =>
-    (await recover({ ...c, observations: observations.filter((o) => o.status === 'rejected') }, agent)).result;
+  let terminal: 'publish' | 'compose' | undefined;
+  const rollback = () => recover(c, agent);
   // Промежуточные изменения доступны только внутри этой реплики.
   await agent.run<number, void>('turn', {
     limit,
     key: String,
-    next: () => (done || observations.length >= limit ? { done: undefined } : { run: observations.length }),
+    next: () => (terminal || observations.length >= limit ? { done: undefined } : { run: observations.length }),
     async execute() {
-      const raw = await interpret(context, observations);
-      if (raw === 'finish') {
-        done = true;
-        return;
-      }
+      const step = await interpret(context, observations);
+      const { raw } = step;
       let plan: TaskDecision;
       try {
         plan = chooseTask(raw, context);
       } catch (error) {
         if (!(error instanceof InvalidInterpretation)) throw error;
         observations.push({
-          action: 'interpret',
+          action: step.attempted ?? 'interpret',
           status: 'rejected',
           result: 'Действие или параметры не прошли проверку. Уточни смысл.',
         });
@@ -135,7 +123,7 @@ export async function answerQuestion(c: QuestionContext) {
         observations.push({ action, status: 'rejected', result: error.message.slice(0, 240) });
         return;
       }
-      const status = checkOutcome(plan, result);
+      const status = checkOutcome(plan, result, step.remaining);
       if (status === 'repair') {
         observations.push({ action, status: 'rejected', result: repairQuestion(plan.objective) });
         return;
@@ -144,7 +132,7 @@ export async function answerQuestion(c: QuestionContext) {
       const { dialogue, reply } = result;
       // Только успешное чтение может заменить фокус обсуждения других фондов.
       if (
-        completed.length &&
+        (completed.length || turn.kind === 'lesson' || plan.intent === 'intro' || plan.intent === 'chat') &&
         !reply.funds.length &&
         !dialogue.frame &&
         context.dialogue?.frame &&
@@ -161,6 +149,7 @@ export async function answerQuestion(c: QuestionContext) {
         action,
         status: incomplete ? 'incomplete' : 'ok',
         operation: dialogue.last?.type,
+        remaining: step.remaining,
         result: reply.content.slice(0, 500),
         ids,
         cards: agent.evidence.observed(ids),
@@ -179,22 +168,14 @@ export async function answerQuestion(c: QuestionContext) {
         pendingFundResearch: null,
         researchFollowup: false,
       };
-      done = !!(
-        reply.offerExamples ||
-        reply.asked ||
-        result.awaitingConfirmation ||
-        result.pendingConditional ||
-        result.pendingFundResearch ||
-        turn.kind === 'units' ||
-        (turn.kind === 'chat' && ['chat', 'intro', 'clarify'].includes(plan.intent))
-      );
+      if (status !== 'continue') terminal = status;
     },
   });
   const last = completed.at(-1);
-  if (!done || !last) return rollback();
+  if (!terminal || !last) return rollback();
   const result = combine(completed);
   if (!result) return rollback();
-  await groundedReply({ ...context, observations }, last.plan, result, completed);
+  if (terminal === 'compose') await groundedReply({ ...context, observations }, last.plan, result, completed);
   await c.requireSite();
   return result;
 }

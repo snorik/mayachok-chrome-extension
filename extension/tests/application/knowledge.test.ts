@@ -70,9 +70,16 @@ test('Модель выбирает объяснение по смыслу и п
     'возможен убыток',
   );
   expect(create.mock.calls[2][0].messages.at(-1)?.content).toContain(first);
-  expect((await ask('С чего здесь лучше начать?', { tools: ['get_assistant_capabilities'] })).content).toContain(
-    'Сравни первые два',
-  );
+  expect(
+    (
+      await ask(
+        'С чего здесь лучше начать?',
+        { tools: ['get_assistant_capabilities'] },
+        { text: 'Напишите «Сравни первые два фонда по расходам».' },
+        { verdict: 'allow' },
+      )
+    ).content,
+  ).toContain('Сравни первые два');
 });
 test('Статья и справка через оба маршрута, на сайт уходит только адрес базы знаний', async () => {
   const { ask } = session();

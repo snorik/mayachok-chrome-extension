@@ -121,26 +121,6 @@ export function resolvePositions(ids: number[], catalog: Fund[]) {
   });
 }
 
-export function clarificationReply(question: unknown, turns: string[][]) {
-  const recent = turns.filter(([role]) => role === 'assistant').map(([, text]) => text.trim().toLowerCase());
-  if (isClarifyingQuestion(question) && !recent.includes(question.toLowerCase())) return question;
-  const help = capabilities(null).answer;
-  if (recent.some((text) => text.startsWith(help.slice(0, 60).toLowerCase())))
-    return 'Для поиска можно указать название фонда или тикер. Для подбора достаточно начать с суммы или цели.';
-  return help;
-}
-
-function isClarifyingQuestion(candidate: unknown): candidate is string {
-  return (
-    typeof candidate === 'string' &&
-    /^[А-ЯЁа-яё ,:()—«»-]{8,145}\?$/u.test(candidate) &&
-    /^(?:как|что|когда|како|каку|каки|чере|на сколько|на какой|в как|сколько|нуж|готов|вам|важ|есть ли|можете|хотите|допустим|вы (?:имели|имеете) в виду|вы хотите|речь о|о чём|о каком)/iu.test(
-      candidate,
-    ) &&
-    !/гарант|доходност|совет|купи|безопас|выгод|точно|лучш|вложите|прода|рекоменд|обеща/iu.test(candidate)
-  );
-}
-
 export function followupSize(action: string, objective: string | undefined, count: number, requested?: number) {
   if (action === 'first_two' && objective === 'compare' && count >= 2 && (!requested || requested === 2)) return 2;
   if (action !== objective || (requested && requested !== count)) return 0;
@@ -194,10 +174,4 @@ export function riskHelp(preferences: Preferences, repeat: boolean) {
       example +
       ' Это условный пример. Потери могут быть больше, и стоимость может не восстановиться к нужному сроку.\n\nКакое снижение вы готовы рассмотреть? Можно ответить суммой, процентом или «не готов к снижению».',
   };
-}
-
-export function capabilities(pending: string | null) {
-  const intro =
-    'Я могу объяснить термины, найти фонды и сравнить их. Попробуйте написать «Что такое пай?» или «Покажи фонды денежного рынка». Затем можно спросить «Сравни первые два».';
-  return { answer: pending ? intro + '\n\n' + pending : intro, pending };
 }

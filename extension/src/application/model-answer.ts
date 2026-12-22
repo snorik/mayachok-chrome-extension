@@ -40,6 +40,7 @@ export async function modelAnswer(context: TurnContext, agent: Agent) {
       selection,
       answer,
       action: latest?.action,
+      focusId: latest?.focusId,
       field: pending?.field ?? null,
       detailsQuestion: pending?.detailsQuestion,
       pending: pending?.pending ?? null,

@@ -6,6 +6,7 @@ export interface Observation {
   action: string;
   status: 'ok' | 'rejected' | 'incomplete';
   result: string;
+  remaining?: string;
   ids?: number[];
   cards?: ReturnType<import('./evidence').Evidence['observed']>;
   operation?: string;
@@ -37,7 +38,7 @@ export function conversationContext(c: QuestionContext, observations: Observatio
     settings: m.settings,
     preferences,
     holdings: holdings?.slice(0, 5).map((h) => h.query),
-    missing: m.missing,
+    missing: m.work?.active === 'selection' && !m.work.paused ? m.missing : undefined,
     proposal: m.proposal,
     confirm: m.confirm,
     calculation: m.calculation,

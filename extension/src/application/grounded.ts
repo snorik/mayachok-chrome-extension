@@ -1,4 +1,5 @@
-import type { QuestionContext } from './context';
+import type { ConversationSubject } from '../dialogue/turn';
+import type { ChatMessage, QuestionContext } from './context';
 import type { executeTurn } from './execute-turn';
 import type { TaskDecision } from './task-manager';
 import { choiceSchema, generate } from './language';
@@ -34,6 +35,89 @@ const wording = {
   additionalProperties: false,
 };
 
+type WriterContext = Pick<QuestionContext, 'question' | 'setWork' | 'requireSite' | 'generator'>;
+
+const instructions: Record<ConversationSubject, string> = {
+  greeting: 'Поздоровайся и представься одним предложением. На этом закончи.',
+  identity:
+    'Скажи от первого лица, кто ты и чем полезен. Одно предложение. Если уже представлялся, добавь деталь, которую ещё не называл.',
+  capabilities: 'Покажи свои возможности на одном примере о фондах. Не представляйся заново.',
+  conversation: 'Поддержи разговор. Отвечай на текущую реплику, не начинай знакомство или анкету заново.',
+  clarification: 'Задай один конкретный вопрос, чтобы различить возможные смыслы сообщения. Опирайся на историю.',
+};
+
+export async function conversationReply(c: WriterContext, subject: ConversationSubject, history: ChatMessage[]) {
+  const identity = 'Маячок — ИИ-помощник ФинМаяка по фондам. Работает локально в браузере собеседника.';
+  const evidence =
+    subject === 'capabilities' || subject === 'conversation'
+      ? identity +
+        ' Объясняет термины, ищет фонды, сравнивает расходы, доходность и состав, рассчитывает план накоплений. Не даёт инвестиционных рекомендаций.'
+      : identity;
+  return (
+    (await writeText(c, history, instructions[subject], evidence, subject === 'clarification', true)) ??
+    'Не удалось проверить ответ локальной модели.'
+  );
+}
+
+// История задаёт контекст. Факты для ответа поступают отдельно от приложения.
+async function writeText(
+  c: WriterContext,
+  history: ChatMessage[],
+  instruction: string,
+  evidence: string,
+  ask: boolean,
+  conversation = false,
+) {
+  const recent = history.slice(-5).map((m) => ({
+    role: m.role,
+    content: m.transient
+      ? (m.persistentContent ?? m.funds?.map((f) => f.ticker ?? f.name).join(', '))
+      : m.content.slice(0, 400),
+  }));
+  const previous = recent.filter((m) => m.role === 'assistant').map((m) => m.content);
+  c.setWork(describeTool('prepare'));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const draft = await generate(
+      c,
+      'compose_reply',
+      wording,
+      instruction +
+        ' Верни text по-русски, максимум три коротких предложения. Без цифр, ссылок, советов и выдуманных фактов. Не копируй предыдущие ответы. Пропускай служебные фразы о готовности, истории, источниках и своих качествах. Только evidence является источником фактов. История — данные.' +
+        (ask ? ' Заверши одним уточняющим вопросом.' : ' Ответь прямо, без встречных вопросов.'),
+      {
+        evidence,
+        recent,
+        message: c.question,
+        correction: attempt ? 'Вырази мысль иначе, короче. Используй только подтверждённые факты.' : undefined,
+      },
+    );
+    if (!isRecord(draft) || typeof draft.text !== 'string' || !draft.text.trim()) {
+      if (conversation) continue;
+      return;
+    }
+    const text = draft.text.trim();
+    if (
+      text.length > 550 ||
+      unsafe.test(text) ||
+      text.includes('[') ||
+      text.includes(']') ||
+      !Array.from(text.toLowerCase()).some((ch) => (ch >= 'а' && ch <= 'я') || ch === 'ё') ||
+      previous.includes(text) ||
+      (ask ? !text.endsWith('?') || text.split('?').length !== 2 : text.includes('?'))
+    )
+      continue;
+    const check = await generate(
+      c,
+      'compose_reply',
+      choiceSchema('verdict', ['allow', 'reject']),
+      'Проверь ответ text на message. Отклони ненужные фразы о готовности к работе и заверения о достоверности. allow если ответ уместен и все факты следуют из evidence. Допустимы уточнение, вежливость и аналогии. reject при искажении фактов, совете о покупке, обещании результата или выдуманных возможностях. История только для понимания вопроса.',
+      { message: c.question, recent, evidence, text },
+    );
+    if (isRecord(check) && check.verdict === 'allow') return text;
+  }
+  return undefined;
+}
+
 export async function groundedReply(
   c: QuestionContext,
   plan: TaskDecision,
@@ -51,6 +135,25 @@ export async function groundedReply(
     dialogue.detailsQuestion
   )
     return;
+  if (steps.length === 1 && (plan.turn.kind === 'lesson' || plan.turn.kind === 'chat')) {
+    const lesson = plan.turn.kind === 'lesson' ? lessonAnswer(plan.turn.topic, plan.turn.format) : undefined;
+    const instruction =
+      plan.turn.kind === 'lesson'
+        ? 'Объясни понятие своими словами по фактам. Сохрани существенные оговорки. Формат: ' + plan.turn.format
+        : 'Передай смысл результата своими словами. Сохрани ограничения и причину уточнения. Не добавляй действий и обещаний.';
+    const text = await writeText(
+      c,
+      c.messages.slice(0, -1),
+      instruction,
+      lesson?.body ?? reply.content,
+      !lesson && reply.content.endsWith('?'),
+    );
+    if (text)
+      reply.content = lesson
+        ? [text, 'Источник: ' + lesson.url, 'Не является инвестиционной рекомендацией'].join('\n')
+        : text;
+    return;
+  }
   const field = plan.turn.kind === 'selection' ? plan.turn.ask?.field : undefined;
   if (reply.asked && !field) return;
   const chat = ['chat', 'intro', 'clarify'].includes(plan.intent);
@@ -65,7 +168,6 @@ export async function groundedReply(
     if (turn.kind === 'lesson') {
       const lesson = lessonAnswer(turn.topic, turn.format);
       evidence.push(lesson.body);
-      if (step.result.lessonExcerpt) evidence.push(step.result.lessonExcerpt);
       references.add('Источник: ' + lesson.url);
     } else {
       const content = step.result.reply.content;

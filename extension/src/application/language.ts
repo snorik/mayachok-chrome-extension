@@ -1,3 +1,4 @@
+import { subjects } from '../dialogue/subject';
 import { numericEvidence, checkPreferenceEvidence } from '../dialogue/preferences';
 import { lessonTopics } from '../tools/education-tool';
 import { actionArguments, actionNames } from '../dialogue/contract';
@@ -45,17 +46,95 @@ export function choiceSchema(key: string, values: string[]): Schema {
   };
 }
 
+const words = new Intl.Segmenter('ru', { granularity: 'word' });
 const catalog = tools.map((t) => t.function.name + ' ' + (t.function.description ?? '').slice(0, 95)).join('\n');
 
-export async function interpret(c: QuestionContext, observations: Observation[] = []) {
+// Разделяем смысл продолжения и его параметры. Названия фондов и длинная
+// история не должны подменять вопрос при выборе типа действия.
+async function followup(c: QuestionContext, context: ReturnType<typeof memory>) {
+  const task = await generate(
+    c,
+    'interpret_turn',
+    choiceSchema('scope', ['compare', 'details', 'reason', 'other']),
+    'Перед пользователем список фондов. Задача — классифицировать запрос. compare: сравнение нескольких или поиск минимума/максимума, например «у кого меньше расходов», «где выше», «у кого из них». details: один конкретный фонд, его состав или показатель, включая «у него», «а второй?». reason: «почему?», объяснение предыдущего вывода. other: другие задачи, определение термина, новая тема, несколько действий, запрет, имена или тикеры.',
+    c.question,
+  );
+  if (!isRecord(task)) return;
+  if (task.scope === 'reason' && context.comparison && c.dialogue?.frame?.operation === 'compare')
+    return { intent: 'tools', reply: 'clarify_result', reference: 'comparison', metric: 'inherit' };
+  if (task.scope !== 'compare' && task.scope !== 'details') return;
+  const compare = task.scope === 'compare';
+  const params = await generate(
+    c,
+    'interpret_turn',
+    {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        reference: {
+          type: 'string',
+          enum: compare
+            ? ['list', 'specific', 'deny']
+            : ['focus', 'first', 'second', 'third', 'last', 'specific', 'deny'],
+        },
+        metric: { type: 'string', enum: [...subjects, 'inherit', 'general'] },
+        ...(compare ? { direction: { type: 'string', enum: ['min', 'max', 'none'] } } : {}),
+      },
+      required: compare ? ['reference', 'metric', 'direction'] : ['reference', 'metric'],
+    },
+    (compare
+      ? 'list — сравнение показанных по умолчанию. specific — явно названы фонды, номера или новая группа. Меньше или ниже min, больше или выше max, иначе none.'
+      : 'focus — «у него», «этот фонд». first — первый, second — второй, third — третий, last — последний. specific — новая группа, имя, тикер или открытая карточка.') +
+      ' Запрет — deny. Расходы costs, доходность returns, состав holdings. Если просят тот же показатель или указан только номер, metric=inherit. Общий обзор general.',
+    c.question,
+  );
+  if (!isRecord(params)) return;
+  if (params.reference === 'deny') return { intent: 'clarify', reply: 'message' };
+  const metric = params.metric === 'general' ? {} : { metric: params.metric };
+  if (compare && params.reference === 'list')
+    return {
+      intent: 'tools',
+      reply: 'compare',
+      reference: 'list',
+      ...metric,
+      ...(params.direction === 'none' ? {} : { direction: params.direction }),
+    };
+  const positions = new Map([
+    ['first', 1],
+    ['second', 2],
+    ['third', 3],
+    ['last', -1],
+  ]);
+  const position = typeof params.reference === 'string' ? positions.get(params.reference) : undefined;
+  if (!compare && (position || params.reference === 'focus'))
+    return {
+      intent: 'tools',
+      reply: 'details',
+      reference: position ? 'list' : 'focus',
+      ...(position ? { position } : {}),
+      ...(params.metric === 'general' && c.dialogue?.frame?.operation === 'details' ? { metric: 'inherit' } : metric),
+    };
+  return;
+}
+
+export async function interpret(
+  c: QuestionContext,
+  observations: Observation[] = [],
+): Promise<{ raw: unknown; remaining?: string; attempted?: string }> {
   c.setWork(describeTool('route'));
   const context = memory(c);
   const snapshot = conversationContext(c, observations);
+  const collecting =
+    context.work?.active === 'selection' &&
+    !context.work.paused &&
+    observations.some((o) => o.status === 'incomplete' && o.action.startsWith('selection.'));
+  if (!collecting) snapshot.missing = [];
   const allowed = actionNames.filter((name) => {
+    if (observations.some((o) => o.status === 'rejected' && o.action === name)) return false;
     if (name === 'invest' && observations.some((o) => o.action === 'selection.message' && o.status !== 'rejected'))
       return false;
     if (name.startsWith('selection.ask_')) {
-      if (!observations.length && context.work?.active !== 'selection') return false;
+      if (!collecting) return false;
       const field = name.slice('selection.ask_'.length);
       return context.missing.some((f) => f === field) && context.work?.deferredField !== field && !context.proposal;
     }
@@ -66,19 +145,43 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
     if (name === 'savings.forget_savings') return !!context.work?.savings && !observations.length;
     return true;
   });
-  if (observations.some((o) => o.status !== 'rejected')) allowed.push('finish');
-  return validateDecision(c, await decide());
+  let remaining: string | undefined;
+  let attempted: string | undefined;
+  const raw = await validateDecision(c, await decide());
+  return { raw, remaining, attempted };
   async function decide() {
+    if (context.list && context.list.length > 1 && !observations.length) {
+      const resolved = await followup(c, context);
+      if (resolved) return resolved;
+    }
+    const schemaChoice = choiceSchema('action', allowed);
+    schemaChoice.properties!.remaining = { type: 'string' };
     const decision = await generate(
       c,
       'interpret_turn',
-      choiceSchema('action', allowed),
-      task + '\nДействия: ' + allowed.join(', ') + '\nИнструменты:\n' + catalog,
+      schemaChoice,
+      task +
+        '\nТолько для составной просьбы скопируй в remaining дословно ещё не выполненную часть message. Для одного действия пропусти remaining. Если последнее наблюдение содержит remaining, выполни эту часть с учётом исходного запроса.' +
+        '\nДействия: ' +
+        allowed.join(', ') +
+        '\nИнструменты:\n' +
+        catalog,
       snapshot,
     );
     if (!isRecord(decision) || typeof decision.action !== 'string') return null;
     if (!allowed.includes(decision.action)) return null;
-    if (decision.action === 'finish') return 'finish';
+    attempted = decision.action;
+    if (typeof decision.remaining === 'string') {
+      const part = decision.remaining.trim();
+      const current = observations.findLast((o) => o.remaining)?.remaining ?? c.question;
+      // Полная реплика без конечной пунктуации не является второй задачей.
+      if (
+        part &&
+        current.includes(part) &&
+        Array.from(words.segment(current.replace(part, ''))).some((segment) => segment.isWordLike)
+      )
+        remaining = part;
+    }
     const parsed = actionArguments(decision.action);
     if (!parsed) return null;
     const { intent, reply, schema } = parsed;
@@ -122,11 +225,22 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
       const term = await generate(
         c,
         'interpret_turn',
-        choiceSchema('topic', [...lessonTopics, 'unknown']),
-        'Определи один термин, названный пользователем. nav СЧА или стоимость чистых активов, fees расходы, unit пай, pif ПИФ или паевой фонд, money_market денежный рынок, rating рейтинг, risk риск, returns доходность, payouts выплаты. unknown если нет однозначного термина.',
-        snapshot,
+        {
+          type: 'object',
+          properties: {
+            topic: { type: 'string', enum: [...lessonTopics, 'assistant', 'unknown'] },
+            format: { type: 'string', enum: ['text', 'simple', 'example'] },
+          },
+          required: ['topic', 'format'],
+          additionalProperties: false,
+        },
+        'Определи один термин, названный пользователем. nav СЧА или стоимость чистых активов, fees расходы, unit пай, pif ПИФ или паевой фонд, money_market денежный рынок, rating рейтинг, risk риск, returns доходность, payouts выплаты. assistant — вопрос о тебе, твоих возможностях или назначении. unknown если нет однозначного термина. format=simple если просят простыми словами, example для примера, иначе text.',
+        c.question,
       );
-      return isRecord(term) && term.topic !== 'unknown' ? { intent, reply, topic: term.topic } : null;
+      if (isRecord(term) && term.topic === 'assistant') return { intent: 'intro', reply: 'capabilities' };
+      return isRecord(term) && term.topic !== 'unknown'
+        ? { intent, reply, topic: term.topic, ...(term.format ? { format: term.format } : {}) }
+        : null;
     }
     if (!Object.keys(schema.properties).length) return { intent, reply };
     const instructions: Record<string, string> = {
@@ -146,11 +260,13 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
         schema.required = ['reference', 'metric'].filter((k) => Object.hasOwn(schema.properties, k));
       }
       instructions.tools =
-        'Укажи reference=list для показанных объектов, их номера position и second_position начиная с единицы. Для названий reference=named. Вопрос о составе metric=holdings, комиссиях costs, доходности returns. Для нового фонда укажи reference=new и first_query из message. Для новой группы укажи group. Не подставляй названия из контекста. Для сравнения без направления пропусти direction.';
+        'Укажи reference=list для показанных объектов, их номера position и second_position начиная с единицы. Для названий reference=named. Вопрос о составе metric=holdings, комиссиях costs, доходности returns. Для нового фонда укажи reference=new и first_query из message. Для новой группы укажи group. Не подставляй названия из контекста. «Из них» без номеров означает reference=list, без position, count и названий. Минимум direction=min, максимум direction=max. Для сравнения без направления пропусти direction.';
     }
-    if (action === 'tools.list')
+    if (action === 'tools.list') {
+      schema.required = ['group', 'count', 'order'];
       instructions.tools =
-        'Укажи группу group из сообщения или из темы объяснения. Денежный рынок money_rub. Не добавляй count без точного числа.';
+        'Укажи группу group из сообщения или из темы объяснения. Денежный рынок money_rub, в юанях money_cny. Для основных или крупнейших фондов order=size (по СЧА), для примеров без критерия order=name. count — число фондов цифрой, включая числа прописью (два = 2). Если количество не указано, count=0.';
+    }
     // WebLLM компилирует комбинации необязательных полей. Большие схемы
     // разбиваем на части, сохраняя уже выбранное действие.
     const raw: Record<string, unknown> = { intent, reply };
@@ -208,6 +324,7 @@ export async function interpret(c: QuestionContext, observations: Observation[] 
       )
         delete raw.reserve;
     }
+    if (action === 'tools.list' && raw.count === 0) delete raw.count;
     if (typeof raw.count === 'number' && !numericEvidence(c.question).has(raw.count)) delete raw.count;
     if (
       intent === 'tools' &&

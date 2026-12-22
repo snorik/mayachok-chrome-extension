@@ -119,6 +119,7 @@ test.each([
   await ask(pair, list);
   details.mockResolvedValueOnce(card(1, value, date));
   const r = await ask('У какого из них меньше расходы?', { ...compareCosts, direction: 'min' });
+  expect(r.dialogue.focus).toBeNull();
   expect(r.reply.content).toMatch(value === 0.2 ? /одинаков|равны/iu : /сопостав|нельзя/iu);
 });
 test('Идентификатор с изменённым тикером не разрешает чтение карточки', async () => {
@@ -406,11 +407,16 @@ test('После общего сравнения уточняем показат
 });
 
 test('Одинаковые слова не переопределяют выбранную моделью задачу', async () => {
-  const { ask } = session();
+  const { ask, generator } = session();
   await ask(pair, list);
   const text = 'У кого из них расходы ниже?';
-  const clarification = await ask(text, { intent: 'clarify', reply: 'message' });
-  expect(clarification.reply.content).toContain('?');
+  const question = 'Сравнить расходы у обоих показанных фондов?';
+  generator
+    .mockResolvedValueOnce(output({ intent: 'clarify', reply: 'message' }))
+    .mockResolvedValueOnce(output({ text: question }))
+    .mockResolvedValueOnce(output({ verdict: 'allow' }));
+  const clarification = await ask(text);
+  expect(clarification.reply.content).toBe(question);
   expect(details).not.toHaveBeenCalled();
   expect((await ask(text, compareCosts)).reply.content).toContain('Минимальные фактические расходы');
 });

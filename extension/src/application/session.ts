@@ -92,7 +92,6 @@ export async function answerSession(
   let published = '';
   const {
     suggestionFunds: _,
-    lessonExcerpt: _excerpt,
     reply,
     ...next
   } = await answerQuestion({

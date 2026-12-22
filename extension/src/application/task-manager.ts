@@ -82,6 +82,11 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       turn: { kind: 'selection', ask: { field, answer: questions[field] } },
     };
   }
+  if (
+    (data.intent === 'invoke' && data.reply === 'get_assistant_capabilities') ||
+    (data.intent === 'tools' && data.reply === 'help')
+  )
+    return { intent: 'intro', preferences: c.preferences, turn: { kind: 'conversation', subject: 'capabilities' } };
   if (data.intent === 'invoke') {
     return {
       intent: 'tools',
@@ -98,7 +103,7 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     return {
       intent: 'clarify',
       preferences: c.preferences,
-      turn: { kind: 'chat', answer: 'Что именно вы хотите уточнить?' },
+      turn: { kind: 'conversation', subject: 'clarification' },
     };
   if (
     data.intent === 'selection' &&
@@ -155,9 +160,9 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
           kind: 'lesson',
           topic,
           format:
-            data.reply === 'example'
+            data.reply === 'example' || data.format === 'example'
               ? 'example'
-              : data.reply === 'simplify' || settings.detail === 'brief'
+              : data.reply === 'simplify' || data.format === 'simple' || settings.detail === 'brief'
                 ? 'simple'
                 : 'text',
         },
@@ -257,7 +262,14 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       settings,
       work: { ...work, active: 'research' },
       objective: operation,
-      turn: { kind: 'examples', group, count, operation, ...researchFields(data) },
+      turn: {
+        kind: 'examples',
+        group,
+        count,
+        operation,
+        ...researchFields(data),
+        bySize: operation === 'list' && data.order === 'size',
+      },
     };
   }
 

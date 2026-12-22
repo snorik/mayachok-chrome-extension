@@ -55,7 +55,6 @@ test('Прерывание выдачи не записывает часть о�
   const generator = vi
     .fn()
     .mockResolvedValueOnce(output({ action: 'summary.message' }))
-    .mockResolvedValueOnce(output({ action: 'finish' }))
     .mockResolvedValue(output({ text: '' }));
   await expect(
     answerSession(session, {
@@ -104,6 +103,7 @@ test('Конфликт карточки и позиции не разрешае�
   s.dialogue.list = [1, 2].map((id) => ({ id, name: 'Фонд ' + id, url: 'https://finmayak.com/funds/' + id }));
   const generator = vi
     .fn()
+    .mockResolvedValueOnce(output({ scope: 'other' }))
     .mockResolvedValueOnce(output({ action: 'details' }))
     .mockResolvedValueOnce(output({ verdict: 'allow' }))
     .mockResolvedValueOnce(output({ position: 2, reference: 'list', metric: 'costs' }))
@@ -181,11 +181,11 @@ function conversation() {
   };
 }
 const allow = { verdict: 'allow' };
-const finish = { action: 'finish' };
+
 const clarify = { action: 'clarify' };
 test('Модель видит историю, выбирает справочник при опечатке и уточняет смысл короткой поправки', async () => {
   const ask = conversation();
-  const explain = [{ action: 'explain' }, { topic: 'pif' }, finish, { text: '' }, { text: '' }];
+  const explain = [{ action: 'explain' }, { topic: 'pif' }, { text: '' }];
   const first = await ask('что такое пиф', ...explain);
   const second = await ask('что такое фонтд', ...explain);
   expect(second.prompt.recent[0].content).toBe('что такое пиф');
@@ -208,16 +208,9 @@ test('Непроверенный ответ и повторное уточнен
 });
 test('После двух объяснений одной темы Маячок выясняет, что осталось непонятно', async () => {
   const ask = conversation();
-  const first = await ask(
-    'Что такое пай?',
-    { action: 'explain' },
-    { topic: 'unit' },
-    finish,
-    { text: '' },
-    { text: '' },
-  );
+  const first = await ask('Что такое пай?', { action: 'explain' }, { topic: 'unit' }, { text: '' });
   expect(first.reply.explainedTopic).toBe('unit');
-  const simple = await ask('можно проще?', { action: 'simplify' }, finish, { text: '' }, { text: '' });
+  const simple = await ask('можно проще?', { action: 'simplify' }, { text: '' });
   expect(simple.reply.content).toContain('пирог');
   const text = 'Вам пояснить, что даёт пай или как меняется его стоимость?';
   const { reply } = await ask('всё равно непонятно', clarify, { text }, allow);
@@ -225,7 +218,7 @@ test('После двух объяснений одной темы Маячок 
   expect(reply.explainedTopic).toBeUndefined();
 });
 
-test('Повтор действия не меняет сумму дважды, без finish промежуточный результат откатывается', async () => {
+test('Повтор действия не меняет сумму дважды, незавершённое изменение откатывается', async () => {
   const state = restoreSession();
   state.preferences = { amount: 900000, currency: 'RUB', goal: 'growth' };
   const question = 'Давайте пока обойдёмся половиной прежней суммы';
@@ -239,4 +232,108 @@ test('Повтор действия не меняет сумму дважды, �
   expect(JSON.parse(generator.mock.calls[2][0].at(-1).content).preferences.amount).toBe(450000);
   expect(session.preferences).toEqual({ amount: 900000, currency: 'RUB', goal: 'growth' });
   expect(session.dialogue.awaiting).toBeFalsy();
+});
+
+test('После приветствия справочник отвечает сразу, без анкеты и повторного планирования', async () => {
+  const ask = conversation();
+  await ask('привет', { action: 'intro.message' }, { text: 'Привет! Я Маячок.' }, allow);
+  const { reply, prompt } = await ask(
+    'Что такое ПИФ?',
+    { action: 'explain', remaining: 'Что такое ПИФ' },
+    { topic: 'pif', format: 'text' },
+    { text: 'Паевой инвестиционный фонд объединяет деньги пайщиков.' },
+    allow,
+  );
+  expect(prompt.missing).toEqual([]);
+  expect(reply.content).toContain('Паевой инвестиционный фонд');
+  expect(reply.asked).toBeFalsy();
+});
+
+test('Второй шаг выполняется для явно указанного остатка составного запроса', async () => {
+  const ask = conversation();
+  const { reply } = await ask(
+    'Объясни ПИФ и приведи пример',
+    { action: 'explain', remaining: 'приведи пример' },
+    { topic: 'pif' },
+    { action: 'lesson.example' },
+    { topic: 'pif' },
+    { text: '' },
+    { text: '' },
+  );
+  expect(reply.content).toContain('Паевой инвестиционный фонд');
+  expect(reply.content).toContain('несколько человек');
+});
+
+test('Повтор вопроса о помощнике получает новый проверенный ответ', async () => {
+  const ask = conversation();
+  const first = 'Здравствуйте! Я Маячок.';
+  await ask('Привет!', { action: 'intro.message' }, { text: first }, allow);
+  const second = 'Помогаю искать и сравнивать фонды на ФинМаяке.';
+  expect((await ask('Еще раз, кто ты?', { action: 'intro.identity' }, { text: second }, allow)).reply.content).toBe(
+    second,
+  );
+  const third = 'Я Маячок. Работаю в вашем браузере.';
+  expect((await ask('Кто ты?', { action: 'intro.identity' }, { text: third }, allow)).reply.content).toBe(third);
+  const blocked = await ask(
+    'Что умеешь?',
+    { action: 'intro.capabilities' },
+    { text: 'Могу покупать фонды за вас.' },
+    { verdict: 'reject' },
+    { text: '' },
+  );
+  expect(blocked.reply.content).not.toContain('покупать фонды за вас');
+});
+
+test('Справка о возможностях не добавляет старый вопрос анкеты и не стирает профиль', async () => {
+  const state = restoreSession();
+  state.dialogue.awaiting = 'goal';
+  state.dialogue.intent = 'selection';
+  state.dialogue.pending = 'Какая у вас цель?';
+  state.preferences = { amount: 50000 };
+  const question = 'А с чем можно к тебе обратиться?';
+  state.messages.push(
+    { role: 'assistant', content: state.dialogue.pending, asked: state.dialogue.pending },
+    { role: 'user', content: question },
+  );
+  const text = 'Могу, например, сравнить расходы фондов из вашего списка.';
+  const generator = vi
+    .fn()
+    .mockResolvedValueOnce(output({ action: 'invoke.get_assistant_capabilities' }))
+    .mockResolvedValueOnce(output(allow))
+    .mockResolvedValueOnce(output({ text }))
+    .mockResolvedValueOnce(output(allow));
+  const { session, reply } = await answerSession(state, { ...input, question, generator });
+  expect(reply.content).toBe(text);
+  expect(reply.asked).toBeFalsy();
+  expect(session.preferences).toEqual(state.preferences);
+  expect(session.dialogue.awaiting).toBe('goal');
+});
+
+test('Модель формулирует ответ о ходе задачи и сохраняет смысл операции', async () => {
+  const text = 'Вернёмся к сравнению, когда будете готовы.';
+  const state = restoreSession();
+  state.awaitingConfirmation = true;
+  const question = 'Отложим сравнение';
+  state.messages.push({ role: 'user', content: question });
+  const generator = vi
+    .fn()
+    .mockResolvedValueOnce(output({ action: 'confirm.decline' }))
+    .mockResolvedValueOnce(output({ text }))
+    .mockResolvedValueOnce(output(allow));
+  const { reply } = await answerSession(state, { ...input, question, generator });
+  expect(reply.content).toBe(text);
+});
+
+test('Дословный повтор и пустой ответ заменяются новой генерацией', async () => {
+  const ask = conversation();
+  const text = 'Я Маячок, помощник ФинМаяка.';
+  await ask('Привет', { action: 'intro.message' }, { text }, allow);
+  const fresh = 'Помогаю разобраться в фондах прямо в браузере.';
+  expect(
+    (await ask('Повтори, кто ты?', { action: 'intro.identity' }, { text }, { text: fresh }, allow)).reply.content,
+  ).toBe(fresh);
+  expect(
+    (await ask('Спасибо', { action: 'chat.message' }, { text: '' }, { text: 'Всегда пожалуйста!' }, allow)).reply
+      .content,
+  ).toBe('Всегда пожалуйста!');
 });

@@ -237,13 +237,37 @@ export function describeFundDetails(d: FundDetails, { subjects = [] }: { subject
         `Рейтинг: ${latest?.stars == null ? 'нет данных' : `${latest.stars} из 5; дата: ${latest.asOf || 'неизвестна'}; группа: ${latest.group || 'неизвестна'}; дивизион: ${latest.division === 'young' ? 'молодые фонды' : latest.division === 'main' ? 'основной' : 'неизвестен'}`}. Причина отсутствия рейтинга / статус: ${value(d.ratingStatus)}. Звёзды разных групп и дивизионов не составляют общий рейтинг. Источник: ${section('mrar')} Методология: https://finmayak.com/methodology`,
       );
     }
-    if (topics.returns)
-      focused.push(
-        ...d.returns.map(
-          (r) =>
-            `Доходность за ${periods[r.period ?? ''] || r.period || 'неизвестный период'}: ${pct(r.fraction)}; ${r.startDate || 'начало неизвестно'} — ${r.asOf || 'дата неизвестна'}; источник цены: ${r.priceSource || 'неизвестен'}. ${d.returnsIncludePayouts === true ? 'Известные выплаты учтены.' : d.returnsIncludePayouts === false ? 'Выплаты не включены.' : 'Учёт выплат неизвестен.'} Источник: ${section('chart')}`,
-        ),
-      );
+    if (topics.returns) {
+      const byPeriod = [...d.returns].sort((a, b) => Number(b.period === '1y') - Number(a.period === '1y'));
+      const payouts =
+        d.returnsIncludePayouts === true
+          ? 'Известные выплаты учтены.'
+          : d.returnsIncludePayouts === false
+            ? 'Выплаты не включены.'
+            : 'Учёт выплат неизвестен.';
+      if (!byPeriod.length) focused.push('Нет данных о доходности за доступные периоды.');
+      else
+        focused.push(
+          byPeriod
+            .map(
+              (r) =>
+                'Доходность за ' +
+                (periods[r.period ?? ''] || r.period || 'неизвестный период') +
+                ': ' +
+                pct(r.fraction) +
+                ' (' +
+                (r.startDate || 'начало неизвестно') +
+                ' — ' +
+                (r.asOf || 'дата неизвестна') +
+                ', источник цены: ' +
+                (r.priceSource || 'неизвестен') +
+                ')',
+            )
+            .join('\n'),
+          payouts,
+        );
+      focused.push('Источник: ' + section('chart'));
+    }
     return [
       ...focused,
       'Прошлая доходность не гарантирует будущую. Расходы фонда, уже включённые в результат, повторно не вычитаются.',

@@ -282,7 +282,8 @@ export function finishDialogue(
     result.unitValue = previous.unitValue;
   if (turn.kind === 'chat' && turn.compareCount) result.compareCount = turn.compareCount;
   if (turn.kind === 'units') result.unitValue = turn.value;
-  if (turn.kind === 'chat' && turn.intro) result.intent = 'intro';
+  if (turn.kind === 'conversation' && turn.subject !== 'conversation' && turn.subject !== 'clarification')
+    result.intent = 'intro';
   else if (selection || field || continuing) result.intent = 'selection';
   if (result.intent === 'selection' && requestedCount && !displayed) result.requestedCount = requestedCount;
   const sources = profile?.sources ?? previous.sources;

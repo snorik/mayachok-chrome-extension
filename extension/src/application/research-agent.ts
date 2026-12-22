@@ -1,3 +1,4 @@
+import { queryFunds } from '../domain/fund-query';
 import { expenseReport } from '../tools/expenses-tool';
 import type { AnswerFrame } from '../dialogue/subject';
 import { Agent, actionKey } from './agent';
@@ -12,6 +13,7 @@ import type { Settings } from '../dialogue/workspace';
 
 export type Research = {
   group: string;
+  bySize?: boolean;
   count: 1 | 2 | 3;
   operation: 'list' | 'compare' | 'overlap';
   topics?: AnswerFrame['topics'];
@@ -97,9 +99,8 @@ export async function research(
             break;
           }
           const candidates = e.catalog!.filter((f) => f.group === task.group && !e.excluded.has(f.id));
-          e.funds = [...new Map(candidates.map((f) => [f.id, f])).values()]
-            .sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id)
-            .slice(0, task.count);
+          const unique = [...new Map(candidates.map((f) => [f.id, f])).values()];
+          e.funds = queryFunds(unique, { sort: task.bySize ? 'nav_desc' : 'name' }).funds.slice(0, task.count);
           break;
         }
         case 'inspect': {
@@ -129,15 +130,15 @@ export function comparisonReport(
   details: FundDetails[],
   operation: Research['operation'],
   settings: Settings,
-  request?: Pick<Research, 'topics' | 'direction'>,
-) {
+  request?: Pick<Research, 'topics' | 'direction'> & { explain?: boolean },
+): { body: string; cards: string[]; focusId?: number } {
   if (operation === 'overlap')
     return {
       body: describeIssuerOverlap(disclosedIssuerOverlap(details)) + '\n\nНе является инвестиционной рекомендацией',
       cards: [],
     };
   if (request?.topics?.length === 1 && request.topics[0] === 'costs')
-    return { body: expenseReport(details, request.direction), cards: [] };
+    return { ...expenseReport(details, request.direction, request.explain), cards: [] };
   const full = describeNamedComparison(details);
   if (settings.detail === 'full' || !details.every((d) => d.group && d.group === details[0].group))
     return { body: full, cards: full.split('\n\n').slice(1, 1 + details.length) };

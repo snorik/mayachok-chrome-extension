@@ -73,15 +73,46 @@ export function finalize(c: QuestionContext, result: Result, decision?: TaskDeci
 }
 
 // Проверяем результат по типу операции и источникам, до генерации вступления.
-export function checkOutcome(decision: TaskDecision, result: Result): 'repair' | 'render' | undefined {
+export type Outcome = 'repair' | 'continue' | 'publish' | 'compose';
+
+export function checkOutcome(decision: TaskDecision, result: Result, remaining?: string): Outcome {
+  if (needsRepair(decision, result)) return 'repair';
+  const { turn, intent } = decision;
+  const { reply } = result;
+  if (
+    reply.offerExamples ||
+    result.awaitingConfirmation ||
+    result.pendingConditional ||
+    result.pendingFundResearch ||
+    turn.kind === 'units'
+  )
+    return 'publish';
+  if (turn.kind === 'selection' && turn.needsQuestion) return 'continue';
+  if (reply.asked) return turn.kind === 'selection' ? 'compose' : 'publish';
+  if (turn.kind === 'conversation') return remaining && turn.subject !== 'clarification' ? 'continue' : 'publish';
+  if (intent === 'clarify') return 'compose';
+  if (remaining) return 'continue';
+  if (
+    turn.kind === 'lesson' ||
+    (turn.kind === 'chat' &&
+      !reply.transient &&
+      !reply.links.some((link) => reply.content.includes(link)) &&
+      !Array.from(reply.content).some((ch) => ch >= '0' && ch <= '9'))
+  )
+    return 'compose';
+  // Готовые ответы не требуют ещё одного решения модели или пересказа.
+  return 'publish';
+}
+
+function needsRepair(decision: TaskDecision, result: Result): boolean {
   const { reply, dialogue } = result;
-  if (!reply.content.trim()) return 'repair';
-  if (decision.turn.kind === 'examples' || decision.intent === 'task') return;
-  if (decision.turn.kind !== 'route') return 'render';
+  if (!reply.content.trim()) return true;
+  if (decision.turn.kind === 'examples' || decision.intent === 'task') return false;
+  if (decision.turn.kind !== 'route') return false;
   const action = dialogue.last?.type;
   const objective = decision.objective;
   const clarified = !!(result.pendingConditional || result.pendingFundResearch || (reply.asked && !dialogue.awaiting));
-  if (clarified) return 'render';
+  if (clarified) return false;
   const missing =
     objective &&
     (((objective === 'compare' || objective === 'overlap') && action !== objective) ||
@@ -97,9 +128,9 @@ export function checkOutcome(decision: TaskDecision, result: Result): 'repair' |
         !/не удалось|не найден|нет данных|недостаточно|уточните/iu.test(reply.content)
       )
         reply.content += '\n\n' + repairQuestion(objective);
-      return;
+      return false;
     }
-    if (!reply.explainedTopic && action !== 'calculate') return 'repair';
+    if (!reply.explainedTopic && action !== 'calculate') return true;
   }
   if (
     decision.intent === 'tools' &&
@@ -110,8 +141,8 @@ export function checkOutcome(decision: TaskDecision, result: Result): 'repair' |
     (objective === 'compare' || objective === 'list' || objective === 'overlap') &&
     reply.asked === reply.content
   )
-    return 'repair';
-  return 'render';
+    return true;
+  return false;
 }
 export function repairQuestion(objective: TaskDecision['objective']) {
   switch (objective) {

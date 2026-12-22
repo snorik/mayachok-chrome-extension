@@ -1,3 +1,4 @@
+import { conversationReply } from './grounded';
 import { lessonAnswer } from '../tools/education-tool';
 import { candidateQuestion } from '../dialogue/choice';
 import { profileSummary } from '../dialogue/semantic';
@@ -56,12 +57,12 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     excluded: messages.flatMap((m) => m.excludedIds ?? []),
   };
   let action: Action | undefined;
+  let focusId: number | undefined;
   let objects: number[] | undefined;
   let awaitingConfirmation = false;
   const calculation: { pending: Conditional | null } = { pending: null };
   let answer = '';
   let explainedTopic: string | undefined;
-  let lessonExcerpt: string | undefined;
   let transient = false;
   let nextSuggestions: FundReference[] = [];
   let nextLinks: string[] = [];
@@ -105,7 +106,8 @@ export async function executeTurn(context: QuestionContext, task: import('./task
       return description;
     }
     setWork(describeTool(overlap ? 'compare_fund_holdings' : 'compare_named_funds'));
-    const request = turn.kind === 'inspect' ? turn.frame : turn.kind === 'route' ? turn : undefined;
+    const request =
+      turn.kind === 'inspect' ? { ...turn.frame, explain: turn.explain } : turn.kind === 'route' ? turn : undefined;
     if (
       (turn.kind === 'inspect' || turn.kind === 'route') &&
       !overlap &&
@@ -120,6 +122,7 @@ export async function executeTurn(context: QuestionContext, task: import('./task
       return descriptions.join('\n\n');
     }
     const report = comparisonReport(details, overlap ? 'overlap' : 'compare', previous.settings ?? {}, request);
+    focusId = report.focusId;
     fundDescriptions.push(...report.cards);
     return report.body;
   }
@@ -149,6 +152,7 @@ export async function executeTurn(context: QuestionContext, task: import('./task
       field,
       selection,
       action,
+      focusId,
       answer,
       explainedTopic,
       transient,
@@ -166,21 +170,14 @@ export async function executeTurn(context: QuestionContext, task: import('./task
   const previousMessage = previousTurns.at(-1);
   let offerExamples = false;
   const listIds = kind === 'list' ? previous.list.map((f) => f.id).filter((id) => !rejected.has(id)) : null;
-  if (turn.kind === 'lesson') {
+  if (turn.kind === 'conversation') {
+    answer = await conversationReply(context, turn.subject, previousTurns);
+    if (turn.subject === 'clarification' && answer.endsWith('?')) pending = answer;
+  } else if (turn.kind === 'lesson') {
     explainedTopic = turn.topic;
     const lesson = lessonAnswer(turn.topic, turn.format);
     answer = lesson.answer;
     nextLinks.push(lesson.url);
-    if (turn.format === 'text') {
-      const source = await readSite((ctx) => searchKnowledge(ctx, question)).catch(() => null);
-      await requireSite();
-      if (source?.links.includes(lesson.url)) {
-        const excerpt = source.excerpt;
-        if (excerpt && excerpt.length <= 450) {
-          lessonExcerpt = excerpt;
-        }
-      }
-    }
   } else if (turn.kind === 'fundChoice' || turn.kind === 'inspect') {
     transient = true;
     if (turn.kind === 'fundChoice' && !turn.fund) {
@@ -217,10 +214,16 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     const evidence = await research(turn, siteTools(requireSite, setWork, agent), rejected, agent);
     transient = true;
     nextSuggestions = evidence.funds;
-    const prefix = turn.group + '. Примеры по алфавиту, без ранжирования.';
+    const prefix =
+      turn.group +
+      (turn.bySize
+        ? '. Показываю крупнейшие фонды по стоимости чистых активов (СЧА). В каталоге указаны суммы без даты. Фонды без данных о СЧА пропускаю.\n' +
+          evidence.funds.map((f) => (f.ticker || f.name) + ' — ' + f.nav?.toLocaleString('ru-RU') + ' ₽').join('\n')
+        : '. Примеры по алфавиту, без ранжирования.');
     if (evidence.details) {
       action = turn.operation === 'overlap' ? 'overlap' : 'compare';
       const report = comparisonReport(evidence.details, turn.operation, previous.settings ?? {}, turn);
+      focusId = report.focusId;
       answer = prefix + '\n\n' + report.body;
       fundDescriptions = report.cards;
       nextLinks.push(...evidence.details.flatMap(fundSectionLinks));
@@ -562,6 +565,7 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     displayed: nextSuggestions.length > 0,
     requestedCount,
   });
+  if (focusId !== undefined) dialogue.focus = dialogue.list.find((f) => f.id === focusId) ?? null;
   if (detailsQuestion) persistentContent = candidateQuestion(dialogue.list, false);
   suggestionFunds = dialogue.list;
   const reply = {
@@ -585,7 +589,6 @@ export async function executeTurn(context: QuestionContext, task: import('./task
     ],
   };
   return {
-    ...(lessonExcerpt ? { lessonExcerpt } : {}),
     dialogue,
     reply,
     preferences,

@@ -1,8 +1,15 @@
 import type { Field } from './preferences';
+export type ConversationSubject = 'greeting' | 'identity' | 'capabilities' | 'conversation' | 'clarification';
 export type Turn =
+  | { kind: 'conversation'; subject: ConversationSubject }
   | import('./subject').ReadTurn
   | { kind: 'lesson'; topic: string; format: 'simple' | 'example' | 'text' }
-  | { kind: 'chat'; answer: string; intro?: boolean; clarifyComparison?: boolean; compareCount?: 2 | 3 }
+  | {
+      kind: 'chat';
+      answer: string;
+      clarifyComparison?: boolean;
+      compareCount?: 2 | 3;
+    }
   | ({ kind: 'examples' } & import('../application/research-agent').Research)
   | { kind: 'units'; field: 'risk' | 'horizon'; value: number; answer: string }
   | {

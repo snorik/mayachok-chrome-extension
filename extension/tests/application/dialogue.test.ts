@@ -189,7 +189,11 @@ test('Ошибка второго вызова отклоняет весь пл�
     serializeCall('get_fund_details', { query: 'BBBB' }) +
     serializeCall('compare_named_funds', { first_query: 'BBBB', second_query: 'CCCC' });
   c.generator.mockResolvedValueOnce([{ generated_text: [{ content }] }]);
-  expect(await c.ask('Разбери BBBB и сравни с AAAA')).toContain('?');
+  const text = 'Какие именно фонды сравнить между собой?';
+  c.generator
+    .mockResolvedValueOnce([{ generated_text: [{ content: JSON.stringify({ text }) }] }])
+    .mockResolvedValueOnce([{ generated_text: [{ content: JSON.stringify({ verdict: 'allow' }) }] }]);
+  expect(await c.ask('Разбери BBBB и сравни с AAAA')).toBe(text);
   expect(catalog).not.toHaveBeenCalled();
   expect(details).not.toHaveBeenCalled();
 });

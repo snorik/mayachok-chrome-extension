@@ -1,3 +1,4 @@
+import { isIdentifier, quotedNames, fundWords } from './fund-identifiers';
 import type { FundReference } from '../domain/fund';
 import type { Dialogue } from './state';
 import { isRecord } from '../validation';
@@ -31,7 +32,13 @@ export function restoreFrame(value: unknown): AnswerFrame | undefined {
   if (!Array.isArray(topics) || topics.length > subjects.length || !topics.every(isSubject)) return;
   return { operation, topics, ...(direction === 'min' || direction === 'max' ? { direction } : {}) };
 }
-export type ReadTurn = { kind: 'inspect'; funds: FundReference[]; simple: boolean; frame: AnswerFrame };
+export type ReadTurn = {
+  kind: 'inspect';
+  funds: FundReference[];
+  simple: boolean;
+  explain?: boolean;
+  frame: AnswerFrame;
+};
 type Resolution =
   | ReadTurn
   | { kind: 'chat'; answer: string; clarifyComparison?: boolean }
@@ -52,8 +59,8 @@ export function researchFields(m: Meaning, previous?: AnswerFrame) {
 // Имена в ответе модели должны быть дословными цитатами. Для сопоставления
 // с уже показанными названиями допускаем различия в типографике.
 function namedFunds(d: Dialogue, m: Meaning, text: string) {
-  const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
-  const tokens = (s: string) => ' ' + (normalize(s).match(/[а-яa-z0-9]+/gu) ?? []).join(' ') + ' ';
+  const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replaceAll('ё', 'е').trim();
+  const tokens = (s: string) => ' ' + fundWords(normalize(s)).join(' ') + ' ';
   const found: FundReference[] = [];
   for (const name of [m.first_query, m.second_query, m.third_query]) {
     if (name === undefined) continue;
@@ -75,7 +82,7 @@ export function resolveSubject(d: Dialogue, text: string, m: Meaning): Resolutio
   const { simple, topics, direction } = researchFields(m, d.frame);
   // В сравнении явно перечисленные значения ограничивают множество объектов.
   // Не расширяем его до всего списка даже при ошибке в reference.
-  const quoted = Array.from(text.matchAll(/«([^»]+)»|"([^"]+)"/gu), (match) => match[1] ?? match[2]);
+  const quoted = quotedNames(text);
   const explicit = m.first_query || (quoted.length && (m.reply === 'compare' || m.reply === 'clarify_result'));
   const ref =
     explicit && m.reference !== 'new'
@@ -141,7 +148,7 @@ export function resolveSubject(d: Dialogue, text: string, m: Meaning): Resolutio
     funds.some((f) => d.excluded.includes(f.id))
   )
     return ask;
-  const tickers = text.match(/(?<![A-Za-z0-9])[A-Z][A-Z0-9]{1,11}(?![A-Za-z0-9])/g) ?? [];
+  const tickers = fundWords(text).filter(isIdentifier);
   if (
     tickers.some(
       (id) =>
@@ -158,5 +165,5 @@ export function resolveSubject(d: Dialogue, text: string, m: Meaning): Resolutio
     if ((direction || m.reply === 'clarify_result') && topics.length !== 1)
       return { ...ask, answer: 'Какой показатель сравнить у этих фондов — расходы, доходность или риск?' };
   }
-  return { kind: 'inspect', funds, simple, frame };
+  return { kind: 'inspect', funds, simple, frame, ...(m.reply === 'clarify_result' ? { explain: true } : {}) };
 }
