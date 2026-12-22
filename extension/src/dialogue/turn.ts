@@ -5,7 +5,12 @@ export type Turn =
   | { kind: 'chat'; answer: string; intro?: boolean; clarifyComparison?: boolean; compareCount?: 2 | 3 }
   | ({ kind: 'examples' } & import('../application/research-agent').Research)
   | { kind: 'units'; field: 'risk' | 'horizon'; value: number; answer: string }
-  | { kind: 'selection'; count?: number; ask?: { field: Field | null; answer: string; retry?: boolean } }
+  | {
+      kind: 'selection';
+      count?: number;
+      needsQuestion?: boolean;
+      ask?: { field: Field | null; answer: string; retry?: boolean };
+    }
   | {
       kind: 'fundChoice';
       frame?: import('./subject').AnswerFrame;
@@ -16,7 +21,6 @@ export type Turn =
       kind: 'route';
       mode?: string;
       tool?: string;
-      nextTool?: string;
       count?: number;
       query?: string;
       page?: boolean;

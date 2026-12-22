@@ -6,7 +6,7 @@ import type { QuestionContext } from './context';
 import { InvalidInterpretation, decodeMeaning, type Meaning, type Objective } from '../dialogue/contract';
 import { savingsTask } from '../dialogue/savings-task';
 import { isGroupKey, GROUPS } from '../domain/groups';
-import { missingFields } from '../dialogue/preferences';
+import { isField, missingFields, questions } from '../dialogue/preferences';
 import type { Decision } from '../dialogue/policy';
 import type { Settings, Work } from '../dialogue/workspace';
 import { profileSummary, resolveMeaning } from '../dialogue/semantic';
@@ -66,8 +66,23 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     (data.intent === 'calculation' && !c.conditional)
   )
     throw new InvalidInterpretation();
+  if (data.intent === 'selection' && isField(data.focus)) {
+    const field = data.focus;
+    if (
+      !missingFields(c.preferences).includes(field) ||
+      field === work.deferredField ||
+      (old?.proposal && !old.suspended)
+    )
+      throw new InvalidInterpretation();
+    return {
+      intent: 'selection',
+      preferences: c.preferences,
+      settings,
+      work: { ...work, active: 'selection', paused: false },
+      turn: { kind: 'selection', ask: { field, answer: questions[field] } },
+    };
+  }
   if (data.intent === 'invoke') {
-    if (data.nextTool === data.reply) throw new InvalidInterpretation();
     return {
       intent: 'tools',
       preferences: c.preferences,
@@ -76,11 +91,15 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       turn: {
         kind: 'route',
         tool: String(data.reply),
-        nextTool: typeof data.nextTool === 'string' ? data.nextTool : undefined,
       },
     };
   }
-  if (data.intent === 'clarify') throw new InvalidInterpretation();
+  if (data.intent === 'clarify')
+    return {
+      intent: 'clarify',
+      preferences: c.preferences,
+      turn: { kind: 'chat', answer: 'Что именно вы хотите уточнить?' },
+    };
   if (
     data.intent === 'selection' &&
     old?.work?.active === 'savings' &&
@@ -144,9 +163,10 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
         },
       };
   }
-  if (data.intent === 'lesson') throw new InvalidInterpretation();
+  if (data.intent === 'lesson' && data.reply !== 'simplify') throw new InvalidInterpretation();
   const contextual = contextTask(c, data);
   if (contextual) return contextual;
+  if (data.intent === 'lesson') throw new InvalidInterpretation();
   const respond = (answer: string): TaskDecision => ({
     settings,
     work,
@@ -282,6 +302,11 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
         kind: 'route',
         ...researchFields(data, old?.frame),
         mode: String(data.reply),
+        ...(data.first_query && (data.reply === 'details' || data.reply === 'holdings')
+          ? { tool: 'get_fund_details' }
+          : data.first_query && data.second_query && (data.reply === 'compare' || data.reply === 'overlap')
+            ? { tool: data.reply === 'compare' ? 'compare_named_funds' : 'compare_fund_holdings' }
+            : {}),
 
         count: typeof data.count === 'number' ? data.count : undefined,
         query: typeof data.first_query === 'string' ? data.first_query : undefined,
@@ -290,25 +315,6 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
     };
   }
   const plan = resolveMeaning(data, c);
-  if (work.deferredField && plan.turn.kind === 'selection' && plan.turn.ask?.field === work.deferredField) {
-    work.paused = true;
-    return {
-      ...respond(
-        'Остался отложенный вопрос. Можем изучить конкретные фонды без оценки личного соответствия или вернуться к подбору.',
-      ),
-      preferences: plan.preferences,
-      profile: plan.profile,
-    };
-  }
-  if (
-    work.paused &&
-    plan.turn.kind === 'selection' &&
-    plan.turn.ask?.field === old?.awaiting &&
-    !plan.profile?.changed &&
-    !plan.turn.count &&
-    !plan.rejected?.length
-  )
-    return respond('Подбор на паузе. Чтобы продолжить, напишите «вернёмся к подбору».');
   if (plan.turn.kind === 'selection' || plan.turn.kind === 'units') {
     work.active = 'selection';
     if (plan.profile?.changed || plan.turn.kind === 'units') {
@@ -319,7 +325,6 @@ export function chooseTask(raw: unknown, c: QuestionContext): TaskDecision {
       }
     }
   }
-  if (plan.intent === 'retry' && plan.turn.kind === 'chat') work.paused = true;
   if (plan.turn.kind === 'route' || plan.intent === 'compare') work.active = 'research';
   return { ...plan, settings, work };
 }

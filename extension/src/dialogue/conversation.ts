@@ -48,6 +48,7 @@ export function dialoguePrompt(
   question: string,
   context: {
     conditions: Preferences;
+    observations?: import('../application/conversation-context').Observation[];
     interpreted?: boolean;
     focus?: string;
     pageId?: number | null;

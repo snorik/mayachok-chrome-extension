@@ -12,7 +12,7 @@ import type { QuestionContext, ChatMessage } from './context';
 import type { Turn } from '../dialogue/turn';
 export type TurnContext = Pick<
   QuestionContext,
-  'preferences' | 'generator' | 'requireSite' | 'setWork' | 'question' | 'siteUrl' | 'suggestionFunds'
+  'observations' | 'preferences' | 'generator' | 'requireSite' | 'setWork' | 'question' | 'siteUrl' | 'suggestionFunds'
 > & {
   turn: Turn;
   dialogue?: import('../dialogue/state').Dialogue;
@@ -36,10 +36,11 @@ export async function planTurn(
     siteUrl,
     suggestionFunds,
     previousTurns,
+    observations,
   }: TurnContext,
   agent: import('./agent').Agent,
 ) {
-  const pendingQuestion = awaiting ? questions[awaiting] : null;
+  const pendingQuestion = dialogue?.pending ?? (awaiting ? questions[awaiting] : null);
   const previousAssistant = previousTurns.filter((m) => m.role === 'assistant').at(-1);
   // Уточняющий вопрос сохраняет тему ещё на одну реплику.
   const clarificationTopic = previousAssistant?.asked && !awaiting ? previousTurns.at(-3)?.explainedTopic : undefined;
@@ -70,6 +71,7 @@ export async function planTurn(
       role: 'user',
       content: dialoguePrompt(previousTurns, question, {
         conditions: preferences,
+        observations: observations?.slice(-2),
         interpreted: true,
         explainedTopic: previousAssistant?.explainedTopic ?? clarificationTopic,
         awaitingExplanation: clarificationTopic ? true : undefined,

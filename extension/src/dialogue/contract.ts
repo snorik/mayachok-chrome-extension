@@ -7,7 +7,16 @@ import { isRecord } from '../validation';
 import { replyFields } from './context-reply';
 import { goalOptions } from './profile-events';
 export const objectives = ['list', 'compare', 'explain', 'details', 'calculate', 'overlap'] as const;
-const priorities = ['goal', 'amount', 'currency', 'horizon', 'risk', 'liquidity'] as const;
+const priorities = [
+  'goal',
+  'amount',
+  'currency',
+  'horizon',
+  'risk',
+  'liquidity',
+  'income_mode',
+  'risk_loss_currency',
+] as const;
 const label = (...values: string[]): Schema => ({ type: 'string', enum: values });
 
 // WebLLM кеширует скомпилированные грамматики. Числа из диалога не должны
@@ -15,7 +24,6 @@ const label = (...values: string[]): Schema => ({ type: 'string', enum: values }
 const number: Schema = { type: 'number' };
 const fields = {
   ...replyFields,
-  nextTool: label(...tools.map((t) => t.function.name)),
   reserve: number,
   reserve_quote: { type: 'string' },
   confirm_field: label('amount', 'horizon_months', 'currency'),
@@ -65,7 +73,7 @@ const branches = [
   branch(
     ['invoke'],
     tools.map((t) => t.function.name),
-    ['nextTool'],
+    [],
   ),
   branch(
     ['savings'],
@@ -173,23 +181,26 @@ const labels: Record<string, string> = {
   'clarify.message': 'clarify',
   'summary.message': 'summary',
 };
-const families: Record<string, string[]> = {
-  invoke: actions.filter((a) => a.startsWith('invoke.')),
-  profile: actions.filter((a) => a.startsWith('selection.') && !labels[a]),
-  research: actions.filter(
+// Один выбор стратегии. Схема аргументов компилируется отдельно только для выбранного действия.
+export const actionNames = actions
+  .filter(
     (a) =>
-      a.startsWith('tools.') &&
-      !labels[a] &&
-      !['tools.message', 'tools.calculate', 'tools.explain', 'tools.simplify'].includes(a),
-  ),
-  other: actions.filter((a) => !labels[a] && !['tools', 'selection', 'invoke'].includes(a.split('.')[0])),
-};
-export function choicesFor(family: string) {
-  return Object.hasOwn(families, family) ? families[family] : undefined;
-}
+      ![
+        'tools.message',
+        'tools.calculate',
+        'tools.explain',
+        'tools.simplify',
+        'tools.example',
+        'selection.example',
+        'selection.show_examples',
+        'selection.risk_help',
+        'selection.skip_risk',
+      ].includes(a),
+  )
+  .map((a) => labels[a] ?? a);
 export const turnSchema: Schema = {
   type: 'object',
-  properties: { action: label(...Object.values(labels), ...Object.keys(families)) },
+  properties: { action: label(...actionNames) },
   required: ['action'],
   additionalProperties: false,
 };
@@ -245,7 +256,7 @@ export function actionArguments(action: string) {
     'savings.start_savings': Object.keys(properties),
     'settings.settings': Object.keys(properties),
   };
-  const selected = intent === 'invoke' ? ['nextTool'] : (keys[action] ?? []);
+  const selected = keys[action] ?? [];
   return {
     intent,
     reply,

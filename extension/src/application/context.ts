@@ -58,6 +58,7 @@ export interface ReviewGenerator {
 }
 
 export interface QuestionContext {
+  observations?: import('./conversation-context').Observation[];
   dialogue?: import('../dialogue/state').Dialogue;
   question: string;
   messages: ChatMessage[];

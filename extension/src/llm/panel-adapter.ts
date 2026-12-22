@@ -45,15 +45,50 @@ export function serializeCall(name: string, params: unknown) {
   return `<tool_call><function=${name}>${fields}</function></tool_call>`;
 }
 
+// Совместимый путь для запросов без заранее выбранного инструмента.
+async function chooseAvailable(engine: Engine, candidates: Tool[], question: string) {
+  const names = candidates.map((t) => t.function.name);
+  const response = await complete(engine, {
+    messages: [
+      {
+        role: 'system',
+        content:
+          'Выбери один инструмент для явно запрошенной операции. Если пользователь запретил действие или запрос неоднозначен, выбери clarify. Только JSON.\n' +
+          candidates.map((t) => t.function.name + ' ' + t.function.description).join('\n'),
+      },
+      { role: 'user', content: question },
+    ],
+    temperature: 0,
+    max_tokens: 64,
+    response_format: {
+      type: 'json_object',
+      schema: JSON.stringify({
+        type: 'object',
+        properties: { name: { type: 'string', enum: [...names, 'clarify'] } },
+        required: ['name'],
+        additionalProperties: false,
+      }),
+    },
+  });
+  const choice = response.choices[0];
+  if (choice?.finish_reason === 'stop') {
+    try {
+      const value: unknown = JSON.parse(choice.message.content ?? '');
+      if (isRecord(value) && typeof value.name === 'string' && names.includes(value.name)) return [value.name];
+    } catch {
+      /* Не выполнять повреждённый вызов. */
+    }
+  }
+  return ['clarify'];
+}
+
 export async function generatePanelCall(
   engine: Engine,
   messages: { role: 'user' | 'system' | 'assistant'; content: string }[],
   options: { tools?: Tool[]; review?: Review; progressId?: string },
   {
     progress = (_stage: 'topic' | 'chat' | 'arguments') => {},
-    choose = async (_engine: Engine, _tools: Tool[], _question: string): Promise<string[]> => {
-      throw clarify('Уточните действие.');
-    },
+    choose = chooseAvailable,
     request = requestStructuredCall,
     plan = planVerifiedCalls,
     profileChooser = undefined as typeof chooseActions | undefined,
@@ -74,7 +109,7 @@ export async function generatePanelCall(
     const response = await complete(engine, {
       messages,
       temperature: 0,
-      max_tokens: tools[0].function.name === 'compose_reply' ? 150 : 384,
+      max_tokens: tools[0].function.name === 'compose_reply' ? 420 : 384,
       response_format: { type: 'json_object', schema: JSON.stringify(tools[0].function.parameters) },
     });
     const choice = response.choices[0];

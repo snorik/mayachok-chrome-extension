@@ -1,4 +1,4 @@
-import { missingFields, nextField, questions, type Preferences } from './preferences';
+import { missingFields, isField, questions, type Preferences } from './preferences';
 import type { Dialogue, Proposal } from './state';
 import { reduceProfile, type ProfileState } from './profile-reducer';
 import type { Turn } from './turn';
@@ -62,57 +62,11 @@ export function selectionPolicy(profile: ProfileState, previous?: Dialogue, coun
       },
     };
   }
-  const deferred = previous?.work?.deferredField;
   const missing = missingFields(preferences);
-  const preferred =
-    focus ??
-    (rejected.length
-      ? previous?.awaiting
-      : preferences.risk_preference && missing.includes('risk') && previous?.awaiting !== 'risk'
-        ? 'risk'
-        : previous?.awaiting === 'goal' && preferences.amount && missing.includes('horizon')
-          ? 'horizon'
-          : undefined);
-  const first = nextField(preferences, preferred);
-  const field =
-    deferred && first === deferred && preferred !== deferred ? (missing.find((f) => f !== deferred) ?? first) : first;
-  const ask = field && !preferences.holdings?.length ? { field, answer: questions[field] } : undefined;
-  if (ask?.field === 'risk' && preferences.risk_preference === 'low')
-    ask.answer =
-      'Вы предпочитаете небольшой риск. Какое временное снижение стоимости допустимо? Можно указать сумму, процент или сказать, что потери неприемлемы.';
-  if (count && ask && preferences.risk_preference && !preferences.goal)
-    return {
-      ...base,
-      turn: {
-        kind: 'selection',
-        count,
-        ask: {
-          field: 'goal',
-          answer:
-            'Чтобы обсудить соответствие фондов, уточните цель. Хотите сохранить деньги, получать выплаты или увеличить капитал? Для примеров без подбора можно назвать группу фондов.',
-        },
-      },
-    };
-  if (ask && previous?.awaiting === field && previous.repeatedField && !profile.changed && !count) {
-    return {
-      ...base,
-      intent: 'retry',
-      turn: {
-        kind: 'chat',
-        answer:
-          'Оставим этот вопрос открытым. Можно уточнить условия позже или написать «сравни два фонда» и перейти к примерам.',
-      },
-    };
+  if (!missing.length || preferences.holdings?.length) return { ...base, turn: { kind: 'selection', count } };
+  if (isField(focus) && missing.includes(focus) && focus !== previous?.work?.deferredField) {
+    return { ...base, turn: { kind: 'selection', count, ask: { field: focus, answer: questions[focus] } } };
   }
-  if (ask && previous?.awaiting === field && previous.pending === ask.answer) {
-    const help: Partial<Record<typeof ask.field, string>> = {
-      amount: 'Напишите сумму цифрами или словами и укажите валюту.',
-      horizon: 'На сколько месяцев или лет вы хотите вложить деньги?',
-      risk: 'Укажите допустимое снижение числом с % или суммой в рублях. Если потери неприемлемы, скажите об этом.',
-      currency: 'В какой валюте вы будете тратить деньги?',
-      liquidity: 'Выберите один вариант — «в любой момент», «к дате» или «могу отложить».',
-    };
-    ask.answer = help[ask.field] ?? ask.answer;
-  }
-  return { ...base, turn: { kind: 'selection', count, ask } };
+  // Неполный профиль запрещает личный подбор. Дальнейший ход выбирает модель.
+  return { ...base, turn: { kind: 'selection', count, needsQuestion: true } };
 }

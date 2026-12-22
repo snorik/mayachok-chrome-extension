@@ -88,6 +88,7 @@ export function resolveSubject(d: Dialogue, text: string, m: Meaning): Resolutio
             : simple || m.reply === 'holdings'
               ? 'focus'
               : undefined));
+  if (ref === 'named' && !d.list.length) return;
   if (ref === 'list' && !d.list.length)
     return { kind: 'chat', answer: 'Я ещё не показывал фонды. Какие фонды сравнить? Укажите названия или группу.' };
   if (!ref || ref === 'new' || ref === 'page') return;
